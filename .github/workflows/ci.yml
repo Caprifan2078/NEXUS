@@ -22,7 +22,7 @@ jobs:
         run: |
           if [ -f flow/go.mod ]; then
             echo "mode=source" >> "$GITHUB_OUTPUT"
-          elif [ -f nexus-source-0.12.zip ] || [ -f nexus-source-0.14.zip ] || [ -f nexus-source-0.15.zip ] || [ -f nexus-source-0.16.zip ] || [ -f nexus-source-0.17.zip ]; then
+          elif [ -f nexus-source-0.12.zip ] || [ -f nexus-source-0.14.zip ] || [ -f nexus-source-0.15.zip ] || [ -f nexus-source-0.16.zip ] || [ -f nexus-source-0.17.zip ] || [ -f nexus-source-0.18.zip ]; then
             echo "mode=archive" >> "$GITHUB_OUTPUT"
           else
             echo "mode=bootstrap" >> "$GITHUB_OUTPUT"
@@ -110,7 +110,10 @@ jobs:
         shell: bash
         run: |
           set -eu
-          if [ -f nexus-source-0.17.zip ]; then
+          if [ -f nexus-source-0.18.zip ]; then
+            archive=nexus-source-0.18.zip
+            branch=import/flow-0.18
+          elif [ -f nexus-source-0.17.zip ]; then
             archive=nexus-source-0.17.zip
             branch=import/flow-0.17
           elif [ -f nexus-source-0.16.zip ]; then

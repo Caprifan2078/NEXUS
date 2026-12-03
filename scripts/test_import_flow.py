@@ -78,3 +78,9 @@ class ImportSafety(unittest.TestCase):
         with self.assertRaises(SystemExit):
             m.main()
         self.assertFalse((self.root / "flow").exists())
+
+    def test_018_wrong_digest_does_not_create_tree(self):
+        (self.root / "nexus-source-0.18.zip").write_bytes(b"bad")
+        with self.assertRaises(SystemExit):
+            m.main()
+        self.assertFalse((self.root / "flow").exists())
