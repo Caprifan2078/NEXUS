@@ -123,3 +123,38 @@ class ImportSafety(unittest.TestCase):
         (self.root / "nexus-source-0.23.zip").write_bytes(b"new")
         with self.assertRaisesRegex(SystemExit, "exactly one"):
             m.select_archive()
+
+    def fixture_archive(self, names):
+        import hashlib
+        import stat
+        p = self.root / "nexus-source-0.28.zip"
+        old = m.APPROVED[p.name]
+        self.addCleanup(m.APPROVED.__setitem__, p.name, old)
+        with zipfile.ZipFile(p, "w") as z:
+            for name in names:
+                info = zipfile.ZipInfo(name)
+                info.create_system = 3
+                info.external_attr = (stat.S_IFREG | 0o644) << 16
+                z.writestr(info, "module test")
+        m.APPROVED[p.name] = (hashlib.sha256(p.read_bytes()).hexdigest(), len(names))
+
+    def test_exact_demo_subfolder_allowed(self):
+        names = ["flow/go.mod", "flow/examples/workbench-demo/договор.txt",
+                 "flow/examples/workbench-demo/копия.txt",
+                 "flow/examples/workbench-demo/план.txt"]
+        self.fixture_archive(names)
+        m.main()
+        for name in names:
+            self.assertTrue((self.root / name).is_file())
+
+    def test_unapproved_nested_path_rejected(self):
+        self.fixture_archive(["flow/go.mod", "flow/examples/workbench-demo/extra.txt"])
+        with self.assertRaisesRegex(SystemExit, "Unexpected source subdirectory"):
+            m.main()
+        self.assertFalse((self.root / "flow").exists())
+
+    def test_028_wrong_digest(self):
+        (self.root / "nexus-source-0.28.zip").write_bytes(b"bad")
+        with self.assertRaises(SystemExit):
+            m.main()
+        self.assertFalse((self.root / "flow").exists())

@@ -23,6 +23,11 @@ APPROVED = {
     'nexus-source-0.21.zip': ('bbb83c0f153a0aeafc06f7cce46369ef8af95967b0043489dba85e7e83a023cd', 86),
     'nexus-source-0.22.zip': ('2b41cbfae42009754626d93b9ffdfe3cde5ea2327b4fdb7372af57997aef03bd', 89),
     'nexus-source-0.23.zip': ('6a30c8863f995d864ad315b1e1edd22d9b1f35f9867ea6760f0e2170881950e0', 92),
+    'nexus-source-0.24.zip': ('df8a801ea45b48a51a11a9ae27848f5ba64b44704d0282f23fbf11f57abf9efc', 105),
+    'nexus-source-0.25.zip': ('d34bc78617012d6b5ada2454404ad6bf3dcf0d50f080a2e502a71b835e90f04b', 106),
+    'nexus-source-0.26.zip': ('ecf42d587603df1e32b164a70f93330e5c788b624ff063bae8684b8c416633fb', 109),
+    'nexus-source-0.27.zip': ('5dedc24ca200bd9265ff684f07e1029b15236785c55010344c1535c44cce2b2e', 114),
+    'nexus-source-0.28.zip': ('da995554c8992d6256575c01e7f2b980967ec1a2186efcbfb66007266232696b', 119),
 }
 MAX_ARCHIVE = 2 * 1024 * 1024
 MAX_TOTAL = 4 * 1024 * 1024
@@ -59,7 +64,8 @@ def main():
                     i.filename.casefold() in seen or not stat.S_ISREG(mode)):
                     raise SystemExit('Unexpected archive entry')
                 seen.add(i.filename.casefold())
-                if len(parts) > 2 and (len(parts) != 3 or parts[1] not in ('examples', 'control90', 'searchrank')):
+                demo = len(parts) == 4 and parts[1:3] == ['examples', 'workbench-demo'] and parts[3] in ('договор.txt', 'копия.txt', 'план.txt')
+                if len(parts) > 2 and not demo and (len(parts) != 3 or parts[1] not in ('examples', 'control90', 'searchrank')):
                     raise SystemExit('Unexpected source subdirectory')
                 target = stage.joinpath(*parts[1:])
                 target.parent.mkdir(parents=True, exist_ok=True)
