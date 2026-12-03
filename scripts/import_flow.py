@@ -4,6 +4,7 @@ import io
 import pathlib
 import shutil
 import stat
+import sys
 import tempfile
 import zipfile
 
@@ -20,18 +21,24 @@ APPROVED = {
     'nexus-source-0.19.zip': ('c8a44e001dffd89a9dd5dd85766e4f647d880ff5578674dc763f1197d6443b2e', 76),
     'nexus-source-0.20.zip': ('3e8208db9329dca5656f9bdacfddebb3748abbc287435b3dc280334405d07558', 80),
     'nexus-source-0.21.zip': ('bbb83c0f153a0aeafc06f7cce46369ef8af95967b0043489dba85e7e83a023cd', 86),
+    'nexus-source-0.22.zip': ('2b41cbfae42009754626d93b9ffdfe3cde5ea2327b4fdb7372af57997aef03bd', 89),
+    'nexus-source-0.23.zip': ('6a30c8863f995d864ad315b1e1edd22d9b1f35f9867ea6760f0e2170881950e0', 92),
 }
 MAX_ARCHIVE = 2 * 1024 * 1024
 MAX_TOTAL = 4 * 1024 * 1024
 
 
-def main():
-    if (ROOT / 'flow').exists() or (ROOT / 'flow').is_symlink():
-        raise SystemExit('Refusing to overwrite flow/')
+def select_archive():
     available = [ROOT / name for name in APPROVED if (ROOT / name).exists()]
     if len(available) > 1:
         raise SystemExit('Select exactly one approved source archive')
-    selected = available[0] if available else ARCHIVE
+    return available[0] if available else None
+
+
+def main():
+    if (ROOT / 'flow').exists() or (ROOT / 'flow').is_symlink():
+        raise SystemExit('Refusing to overwrite flow/')
+    selected = select_archive() or ARCHIVE
     expected, count = APPROVED[selected.name]
     with selected.open('rb') as f:
         data = f.read(MAX_ARCHIVE + 1)
@@ -66,4 +73,11 @@ def main():
     print(f'Verified and imported {count} files into flow/')
 
 if __name__ == '__main__':
-    main()
+    if sys.argv[1:] == ['--select']:
+        selected = select_archive()
+        if selected is not None:
+            print(selected.name)
+    elif not sys.argv[1:]:
+        main()
+    else:
+        raise SystemExit('usage: import_flow.py [--select]')

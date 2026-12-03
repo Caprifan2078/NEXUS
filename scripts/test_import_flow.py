@@ -102,3 +102,24 @@ class ImportSafety(unittest.TestCase):
         with self.assertRaises(SystemExit):
             m.main()
         self.assertFalse((self.root / "flow").exists())
+
+    def test_select_latest_snapshot(self):
+        self.assertIsNone(m.select_archive())
+        p = self.root / "nexus-source-0.23.zip"
+        p.write_bytes(b"bad")
+        self.assertEqual(m.select_archive(), p)
+        with self.assertRaises(SystemExit):
+            m.main()
+        self.assertFalse((self.root / "flow").exists())
+
+    def test_022_wrong_digest(self):
+        (self.root / "nexus-source-0.22.zip").write_bytes(b"bad")
+        with self.assertRaises(SystemExit):
+            m.main()
+        self.assertFalse((self.root / "flow").exists())
+
+    def test_ambiguous_current_snapshots(self):
+        (self.root / "nexus-source-0.22.zip").write_bytes(b"old")
+        (self.root / "nexus-source-0.23.zip").write_bytes(b"new")
+        with self.assertRaisesRegex(SystemExit, "exactly one"):
+            m.select_archive()
