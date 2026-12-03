@@ -45,6 +45,16 @@ func Terms(q string) ([]string, error) {
 	return terms, nil
 }
 func Snippet(s string, start int) string {
+	// Clamp external byte offsets and align to the start of a UTF-8 rune.
+	if start < 0 {
+		start = 0
+	}
+	if start > len(s) {
+		start = len(s)
+	}
+	for start > 0 && start < len(s) && !utf8.RuneStart(s[start]) {
+		start--
+	}
 	a := start
 	for i := 0; i < 80 && a > 0; i++ {
 		_, n := utf8.DecodeLastRuneInString(s[:a])
