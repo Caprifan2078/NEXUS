@@ -19,6 +19,7 @@ APPROVED = {
     'nexus-source-0.18.zip': ('48650531e37a27bfc3b261465a4b0c896d322b0eae6d2130de60ccd0937337d9', 71),
     'nexus-source-0.19.zip': ('c8a44e001dffd89a9dd5dd85766e4f647d880ff5578674dc763f1197d6443b2e', 76),
     'nexus-source-0.20.zip': ('3e8208db9329dca5656f9bdacfddebb3748abbc287435b3dc280334405d07558', 80),
+    'nexus-source-0.21.zip': ('bbb83c0f153a0aeafc06f7cce46369ef8af95967b0043489dba85e7e83a023cd', 86),
 }
 MAX_ARCHIVE = 2 * 1024 * 1024
 MAX_TOTAL = 4 * 1024 * 1024

@@ -39,7 +39,7 @@ jobs:
         run: |
           if [ -f flow/go.mod ]; then
             echo "mode=source" >> "$GITHUB_OUTPUT"
-          elif [ -f nexus-source-0.12.zip ] || [ -f nexus-source-0.14.zip ] || [ -f nexus-source-0.15.zip ] || [ -f nexus-source-0.16.zip ] || [ -f nexus-source-0.17.zip ] || [ -f nexus-source-0.18.zip ] || [ -f nexus-source-0.19.zip ] || [ -f nexus-source-0.20.zip ]; then
+          elif [ -f nexus-source-0.12.zip ] || [ -f nexus-source-0.14.zip ] || [ -f nexus-source-0.15.zip ] || [ -f nexus-source-0.16.zip ] || [ -f nexus-source-0.17.zip ] || [ -f nexus-source-0.18.zip ] || [ -f nexus-source-0.19.zip ] || [ -f nexus-source-0.20.zip ] || [ -f nexus-source-0.21.zip ]; then
             echo "mode=archive" >> "$GITHUB_OUTPUT"
           else
             echo "mode=bootstrap" >> "$GITHUB_OUTPUT"
@@ -85,6 +85,10 @@ jobs:
           if [ -f flow/searchrank/postings.go ]; then
             cmp flow/searchrank/postings.go components/searchrank/postings.go
             cmp flow/searchrank/postings_test.go components/searchrank/postings_test.go
+          fi
+          if [ -f flow/searchrank/shingles.go ]; then
+            cmp flow/searchrank/shingles.go components/searchrank/shingles.go
+            cmp flow/searchrank/shingles_test.go components/searchrank/shingles_test.go
           fi
       - name: Unit and regression tests
         working-directory: flow
@@ -138,7 +142,10 @@ jobs:
         shell: bash
         run: |
           set -eu
-          if [ -f nexus-source-0.20.zip ]; then
+          if [ -f nexus-source-0.21.zip ]; then
+            archive=nexus-source-0.21.zip
+            branch=import/flow-0.21
+          elif [ -f nexus-source-0.20.zip ]; then
             archive=nexus-source-0.20.zip
             branch=import/flow-0.20
           elif [ -f nexus-source-0.19.zip ]; then
