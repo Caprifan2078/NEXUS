@@ -13,6 +13,7 @@ EXPECTED = '402bdf74e6f63ce1ba100b2d5aa659afe368e94c1b41d8fd31b923cd83b6b9e8'
 APPROVED = {
     'nexus-source-0.12.zip': (EXPECTED, 56),
     'nexus-source-0.14.zip': ('6fc04da34ef9917d8f2479d2b8a513640c44e2c60cc4f9228424e9e4f4b9b7cf', 61),
+    'nexus-source-0.15.zip': ('e304a84932ecbc55ec43edfe9333becee6829c944254ca1bda98755168601534', 64),
 }
 MAX_ARCHIVE = 2 * 1024 * 1024
 MAX_TOTAL = 4 * 1024 * 1024
@@ -21,10 +22,10 @@ MAX_TOTAL = 4 * 1024 * 1024
 def main():
     if (ROOT / 'flow').exists() or (ROOT / 'flow').is_symlink():
         raise SystemExit('Refusing to overwrite flow/')
-    latest = ROOT / 'nexus-source-0.14.zip'
-    if ARCHIVE.exists() and latest.exists():
+    available = [ROOT / name for name in APPROVED if (ROOT / name).exists()]
+    if len(available) > 1:
         raise SystemExit('Select exactly one approved source archive')
-    selected = latest if latest.exists() else ARCHIVE
+    selected = available[0] if available else ARCHIVE
     expected, count = APPROVED[selected.name]
     with selected.open('rb') as f:
         data = f.read(MAX_ARCHIVE + 1)

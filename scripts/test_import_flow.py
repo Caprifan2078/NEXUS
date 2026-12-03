@@ -53,3 +53,16 @@ class ImportSafety(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "exactly one"):
             m.main()
         self.assertFalse((self.root / "flow").exists())
+
+    def test_015_wrong_digest_does_not_create_tree(self):
+        (self.root / "nexus-source-0.15.zip").write_bytes(b"bad")
+        with self.assertRaises(SystemExit):
+            m.main()
+        self.assertFalse((self.root / "flow").exists())
+
+    def test_multiple_new_snapshots_rejected(self):
+        (self.root / "nexus-source-0.14.zip").write_bytes(b"old")
+        (self.root / "nexus-source-0.15.zip").write_bytes(b"new")
+        with self.assertRaisesRegex(SystemExit, "exactly one"):
+            m.main()
+        self.assertFalse((self.root / "flow").exists())
