@@ -22,7 +22,7 @@ jobs:
         run: |
           if [ -f flow/go.mod ]; then
             echo "mode=source" >> "$GITHUB_OUTPUT"
-          elif [ -f nexus-source-0.12.zip ]; then
+          elif [ -f nexus-source-0.12.zip ] || [ -f nexus-source-0.14.zip ]; then
             echo "mode=archive" >> "$GITHUB_OUTPUT"
           else
             echo "mode=bootstrap" >> "$GITHUB_OUTPUT"
@@ -109,7 +109,13 @@ jobs:
         shell: bash
         run: |
           set -eu
-          branch=import/flow-0.12
+          if [ -f nexus-source-0.14.zip ]; then
+            archive=nexus-source-0.14.zip
+            branch=import/flow-0.14
+          else
+            archive=nexus-source-0.12.zip
+            branch=import/flow-0.12
+          fi
           if git ls-remote --exit-code --heads origin "refs/heads/$branch"; then
             echo "::error::Import branch already exists; refusing to overwrite it."
             exit 1
@@ -118,7 +124,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- flow/
-          git rm -- nexus-source-0.12.zip
-          git commit -m "Import verified NEXUS Flow 0.12 sources"
+          git rm -- "$archive"
+          git commit -m "Import verified $archive sources"
           git push origin "HEAD:refs/heads/$branch"
           echo "Source branch created; open a pull request before merging into main."
