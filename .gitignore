@@ -10,3 +10,6 @@
 !/.github/workflows/*.yml
 *.log
 .flow-import-*/
+
+# Full-text index contains private extracted document content
+*.nxi

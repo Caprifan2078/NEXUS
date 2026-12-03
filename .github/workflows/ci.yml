@@ -39,7 +39,7 @@ jobs:
         run: |
           if [ -f flow/go.mod ]; then
             echo "mode=source" >> "$GITHUB_OUTPUT"
-          elif [ -f nexus-source-0.12.zip ] || [ -f nexus-source-0.14.zip ] || [ -f nexus-source-0.15.zip ] || [ -f nexus-source-0.16.zip ] || [ -f nexus-source-0.17.zip ] || [ -f nexus-source-0.18.zip ] || [ -f nexus-source-0.19.zip ]; then
+          elif [ -f nexus-source-0.12.zip ] || [ -f nexus-source-0.14.zip ] || [ -f nexus-source-0.15.zip ] || [ -f nexus-source-0.16.zip ] || [ -f nexus-source-0.17.zip ] || [ -f nexus-source-0.18.zip ] || [ -f nexus-source-0.19.zip ] || [ -f nexus-source-0.20.zip ]; then
             echo "mode=archive" >> "$GITHUB_OUTPUT"
           else
             echo "mode=bootstrap" >> "$GITHUB_OUTPUT"
@@ -75,12 +75,16 @@ jobs:
             sudo apt-get install -y poppler-utils
           fi
           pdftotext -v
-      - name: Confirm matching ranking implementation for 0.19
+      - name: Confirm matching ranking implementation
         if: runner.os == 'Linux'
         run: |
           if [ -f flow/searchrank/rank.go ]; then
             cmp flow/searchrank/rank.go components/searchrank/rank.go
             cmp flow/searchrank/rank_test.go components/searchrank/rank_test.go
+          fi
+          if [ -f flow/searchrank/postings.go ]; then
+            cmp flow/searchrank/postings.go components/searchrank/postings.go
+            cmp flow/searchrank/postings_test.go components/searchrank/postings_test.go
           fi
       - name: Unit and regression tests
         working-directory: flow
@@ -134,7 +138,10 @@ jobs:
         shell: bash
         run: |
           set -eu
-          if [ -f nexus-source-0.19.zip ]; then
+          if [ -f nexus-source-0.20.zip ]; then
+            archive=nexus-source-0.20.zip
+            branch=import/flow-0.20
+          elif [ -f nexus-source-0.19.zip ]; then
             archive=nexus-source-0.19.zip
             branch=import/flow-0.19
           elif [ -f nexus-source-0.18.zip ]; then
