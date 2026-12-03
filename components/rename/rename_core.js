@@ -27,17 +27,17 @@ function record(size){const b=new Uint8Array(size),v=new DataView(b.buffer);retu
 // STORE-only ZIP; files are read once, CRC32 checked by ordinary ZIP readers.
 async function archive(files,entries,progress=()=>{}){
  if(files.length!==entries.length||!files.length||files.length>MAX_FILES)throw Error('Неверный список.');
- const used=new Set();let total=0;
- for(let i=0;i<files.length;i++){const f=files[i],e=entries[i];validateName(e.name);const key=e.name.normalize('NFKC').toUpperCase();if(used.has(key)||e.source!==f.name||e.size!==f.size||!Number.isSafeInteger(f.size)||f.size<0||(total+=f.size)>MAX_BYTES)throw Error('Конфликт или изменённый список.');used.add(key)}
+ const used=new Set();let total=0;const jobs=[];
+ for(let i=0;i<files.length;i++){const f=files[i],e=entries[i];validateName(e.name);const key=e.name.normalize('NFKC').toUpperCase();if(used.has(key)||e.source!==f.name||e.size!==f.size||!Number.isSafeInteger(f.size)||f.size<0||(total+=f.size)>MAX_BYTES)throw Error('Конфликт или изменённый список.');used.add(key);jobs.push({file:f,name:e.name,source:e.source,size:e.size})}
  const chunks=[],central=[];let offset=0,centralSize=0;
- for(let i=0;i<files.length;i++){
-  const f=files[i],e=entries[i],name=enc.encode(e.name),bytes=new Uint8Array(await f.arrayBuffer());if(bytes.length!==e.size)throw Error('Размер файла изменился: '+e.source);
+ for(let i=0;i<jobs.length;i++){
+  const e=jobs[i],name=enc.encode(e.name),bytes=new Uint8Array(await e.file.arrayBuffer());if(bytes.length!==e.size)throw Error('Размер файла изменился: '+e.source);
   const crc=crc32(bytes),h=record(30),c=record(46);
   h.u32(0,0x04034b50);h.u16(4,20);h.u16(6,0x800);h.u16(12,33);h.u32(14,crc);h.u32(18,bytes.length);h.u32(22,bytes.length);h.u16(26,name.length);
   c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(14,33);c.u32(16,crc);c.u32(20,bytes.length);c.u32(24,bytes.length);c.u16(28,name.length);c.u32(42,offset);
-  chunks.push(h.b,name,bytes);central.push(c.b,name);offset+=30+name.length+bytes.length;centralSize+=46+name.length;progress(i+1,files.length);
+  chunks.push(h.b,name,bytes);central.push(c.b,name);offset+=30+name.length+bytes.length;centralSize+=46+name.length;progress(i+1,jobs.length);
  }
- const end=record(22);end.u32(0,0x06054b50);end.u16(8,files.length);end.u16(10,files.length);end.u32(12,centralSize);end.u32(16,offset);
+ const end=record(22);end.u32(0,0x06054b50);end.u16(8,jobs.length);end.u16(10,jobs.length);end.u32(12,centralSize);end.u32(16,offset);
  return new Blob([...chunks,...central,end.b],{type:'application/zip'});
 }
 if(typeof module!=='undefined')module.exports={plan,archive,crc32,validateName,MAX_BYTES,MAX_FILES};
