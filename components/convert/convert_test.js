@@ -23,3 +23,9 @@ assert.equal(JSON.parse(quality.text)[0].ID,'001');
 const many=convert('id\n'+Array.from({length:300},(_,i)=>'id'+i).join('\n'),'csv','json').columnStats[0];assert.equal(many.distinctAtLeast,256);assert.equal(many.distinctCapped,true);
 const exact=convert('id\n'+Array.from({length:256},(_,i)=>'id'+i).join('\n'),'csv','json').columnStats[0];assert.equal(exact.distinctCapped,false);
 console.log('PASS column quality profile and bounded cardinality');
+
+const {detectFormat}=require('./convert_core.js');
+for(const [input,format] of [['a,b\n1,2','csv'],['a;b\n1;2','scsv'],['a\tb\n1\t2','tsv'],['[{"a":1,"b":2}]','json'],['a,b;c\n1,2;3',null],['a\n1',null],['[{"x":1,}]',null],['a,b\n"one,two",3','csv']])assert.equal(detectFormat(input).format,format,input);
+assert.equal(convert('id;value\n001;тест','auto','json').text,convert('id;value\n001;тест','scsv','json').text);
+assert.throws(()=>convert('a,b;c\n1,2;3','auto','json'),/однозначно/);
+console.log('PASS conservative auto detection and ambiguous cases');

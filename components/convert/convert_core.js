@@ -32,7 +32,20 @@ function columnProfile(h,rows){
  }
  return columns.map(({distinct,capped,...c})=>({...c,distinctAtLeast:distinct.size,distinctCapped:capped}));
 }
-function convert(s,from,to,allow=false){if(typeof allow!=='boolean')fail('Подтверждение риска должно быть явным.');if(from===to||!(from==='json'||Object.hasOwn(delimiters,from))||!(to==='json'||Object.hasOwn(delimiters,to)))fail('Выберите два разных формата.');const {h,rows,typed}=from==='json'?parseJSON(s):parseDelimited(s,delimiters[from]);let chunks=[],size=0,danger=0;function add(x){size+=encoder.encode(x).length;if(size>OUT)fail('Лимит результата: 8 МиБ.');chunks.push(x)}
+// Automatic detection only if one structured interpretation is unambiguous.
+function detectFormat(s){
+ s=bounded(s);
+ if(s.trimStart().startsWith('[')){
+  try{const t=parseJSON(s);return {format:'json',candidates:['json'],rows:t.rows.length,cols:t.h.length}}catch(e){return {format:null,candidates:[],reason:'invalid_json'}}
+ }
+ const candidates=[];
+ for(const [format,d] of Object.entries(delimiters)){
+  try{const t=parseDelimited(s,d);if(t.h.length>=2)candidates.push({format,rows:t.rows.length,cols:t.h.length})}catch(e){}
+ }
+ if(candidates.length!==1)return {format:null,candidates:candidates.map(c=>c.format),reason:candidates.length?'ambiguous':'manual_required'};
+ return {...candidates[0],candidates:[candidates[0].format]};
+}
+function convert(s,from,to,allow=false){if(typeof allow!=='boolean')fail('Подтверждение риска должно быть явным.');if(from==='auto'){const found=detectFormat(s);if(!found.format)fail('Не удалось однозначно определить формат. Выберите его вручную.');from=found.format}if(from===to||!(from==='json'||Object.hasOwn(delimiters,from))||!(to==='json'||Object.hasOwn(delimiters,to)))fail('Выберите два разных формата.');const {h,rows,typed}=from==='json'?parseJSON(s):parseDelimited(s,delimiters[from]);let chunks=[],size=0,danger=0;function add(x){size+=encoder.encode(x).length;if(size>OUT)fail('Лимит результата: 8 МиБ.');chunks.push(x)}
  if(to==='json'){add('[\n');rows.forEach((r,i)=>{const pairs=h.map((k,j)=>JSON.stringify(k)+': '+JSON.stringify(r[j]));add('  {'+pairs.join(', ')+'}'+(i===rows.length-1?'\n':',\n'))});add(']\n')}else{const d=delimiters[to];for(const row of [h,...rows]){for(const v of row)if(risky(v))danger++;if(danger&&!allow)fail('Найдены поля, похожие на формулы (включая отрицательные числа). Экспорт заблокирован. Для точного экспорта подтвердите риск и открывайте как текст.');add(row.map(v=>'"'+v.replace(/"/g,'""')+'"').join(d)+'\r\n')}}return {text:chunks.join(''),rows:rows.length,cols:h.length,typed,danger,bytes:size,header:h,preview:rows.slice(0,20),columnStats:columnProfile(h,rows)}}
-if(typeof module!=='undefined')module.exports={convert,parseDelimited,parseJSON};
+if(typeof module!=='undefined')module.exports={convert,parseDelimited,parseJSON,detectFormat};
 
