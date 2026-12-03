@@ -6,6 +6,33 @@ on:
 permissions:
   contents: read
 jobs:
+  rename-copies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test offline rename and ZIP engine
+        working-directory: components/rename
+        run: |
+          mkdir -p evidence
+          node rename_test.js
+      - name: Independent ZIP verification
+        working-directory: components/rename
+        run: |
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('evidence/rename-test.zip') as z:
+              assert z.testzip() is None
+              assert len(z.namelist()) == 1000
+              for i, n in enumerate(z.namelist()):
+                  assert n == f'{i:03d}_Архив_Файл {i}.bin'
+                  assert z.read(n) == bytes([i % 256, i >> 8])
+          PY
   table-convert:
     runs-on: ubuntu-latest
     timeout-minutes: 5
