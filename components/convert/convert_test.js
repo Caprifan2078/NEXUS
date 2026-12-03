@@ -16,3 +16,10 @@ const alphabet=['a','б','🙂',',',';','\t','\n','\r','"',' ','001',''];const v
 for(let i=0;i<2000;i++){const keys=['A','Б','C'];const data=Array.from({length:rand(7)+1},()=>Object.fromEntries(keys.map(k=>[k,v()])));for(const d of ['csv','tsv','scsv']){const x=convert(JSON.stringify(data),'json',d,true);assert.deepEqual(JSON.parse(convert(x.text,d,'json').text),data)}}
 assert.equal(convert('id,name\n'+Array.from({length:20000},(_,i)=>i+',строка '+i).join('\n'),'csv','json').rows,20000);
 console.log('PASS 6000 round trips and boundary cases');
+
+const quality=convert('ID,Name,Value\n001,Аня,3\n001,,=2\n002, ,4','csv','json');
+assert.deepEqual(quality.columnStats,[{name:'ID',blank:0,nonBlank:3,formulaLike:0,maxLength:3,distinctAtLeast:2,distinctCapped:false},{name:'Name',blank:2,nonBlank:1,formulaLike:0,maxLength:3,distinctAtLeast:3,distinctCapped:false},{name:'Value',blank:0,nonBlank:3,formulaLike:1,maxLength:2,distinctAtLeast:3,distinctCapped:false}]);
+assert.equal(JSON.parse(quality.text)[0].ID,'001');
+const many=convert('id\n'+Array.from({length:300},(_,i)=>'id'+i).join('\n'),'csv','json').columnStats[0];assert.equal(many.distinctAtLeast,256);assert.equal(many.distinctCapped,true);
+const exact=convert('id\n'+Array.from({length:256},(_,i)=>'id'+i).join('\n'),'csv','json').columnStats[0];assert.equal(exact.distinctCapped,false);
+console.log('PASS column quality profile and bounded cardinality');
