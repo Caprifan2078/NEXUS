@@ -17,6 +17,7 @@ APPROVED = {
     'nexus-source-0.16.zip': ('5ea448f4dbf0ed180f4e670272cefd5529ae80722117799c6ab855f394a8ca8c', 66),
     'nexus-source-0.17.zip': ('5d291eeee10b44a50a35de4acd55473f138221886bdf39e8d15f264fcc36a3e0', 68),
     'nexus-source-0.18.zip': ('48650531e37a27bfc3b261465a4b0c896d322b0eae6d2130de60ccd0937337d9', 71),
+    'nexus-source-0.19.zip': ('c8a44e001dffd89a9dd5dd85766e4f647d880ff5578674dc763f1197d6443b2e', 76),
 }
 MAX_ARCHIVE = 2 * 1024 * 1024
 MAX_TOTAL = 4 * 1024 * 1024
@@ -49,7 +50,7 @@ def main():
                     i.filename.casefold() in seen or not stat.S_ISREG(mode)):
                     raise SystemExit('Unexpected archive entry')
                 seen.add(i.filename.casefold())
-                if len(parts) > 2 and (len(parts) != 3 or parts[1] not in ('examples', 'control90')):
+                if len(parts) > 2 and (len(parts) != 3 or parts[1] not in ('examples', 'control90', 'searchrank')):
                     raise SystemExit('Unexpected source subdirectory')
                 target = stage.joinpath(*parts[1:])
                 target.parent.mkdir(parents=True, exist_ok=True)

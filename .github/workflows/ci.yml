@@ -6,6 +6,23 @@ on:
 permissions:
   contents: read
 jobs:
+  shared-searchrank:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: components/searchrank/go.mod
+          cache: false
+      - name: Test reusable search code
+        working-directory: components/searchrank
+        run: go test -race -count=1 -v ./...
+      - name: Static analysis
+        working-directory: components/searchrank
+        run: go vet ./...
   detect:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -22,7 +39,7 @@ jobs:
         run: |
           if [ -f flow/go.mod ]; then
             echo "mode=source" >> "$GITHUB_OUTPUT"
-          elif [ -f nexus-source-0.12.zip ] || [ -f nexus-source-0.14.zip ] || [ -f nexus-source-0.15.zip ] || [ -f nexus-source-0.16.zip ] || [ -f nexus-source-0.17.zip ] || [ -f nexus-source-0.18.zip ]; then
+          elif [ -f nexus-source-0.12.zip ] || [ -f nexus-source-0.14.zip ] || [ -f nexus-source-0.15.zip ] || [ -f nexus-source-0.16.zip ] || [ -f nexus-source-0.17.zip ] || [ -f nexus-source-0.18.zip ] || [ -f nexus-source-0.19.zip ]; then
             echo "mode=archive" >> "$GITHUB_OUTPUT"
           else
             echo "mode=bootstrap" >> "$GITHUB_OUTPUT"
@@ -58,6 +75,13 @@ jobs:
             sudo apt-get install -y poppler-utils
           fi
           pdftotext -v
+      - name: Confirm matching ranking implementation for 0.19
+        if: runner.os == 'Linux'
+        run: |
+          if [ -f flow/searchrank/rank.go ]; then
+            cmp flow/searchrank/rank.go components/searchrank/rank.go
+            cmp flow/searchrank/rank_test.go components/searchrank/rank_test.go
+          fi
       - name: Unit and regression tests
         working-directory: flow
         run: go test -count=1 -v ./...
@@ -110,7 +134,10 @@ jobs:
         shell: bash
         run: |
           set -eu
-          if [ -f nexus-source-0.18.zip ]; then
+          if [ -f nexus-source-0.19.zip ]; then
+            archive=nexus-source-0.19.zip
+            branch=import/flow-0.19
+          elif [ -f nexus-source-0.18.zip ]; then
             archive=nexus-source-0.18.zip
             branch=import/flow-0.18
           elif [ -f nexus-source-0.17.zip ]; then
