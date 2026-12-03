@@ -1,0 +1,12 @@
+**/dist/
+**/__pycache__/
+**/.env
+**/.env.*
+**/*.nxv
+**/*.nxb
+**/*.gguf
+**/workflows/
+!/.github/workflows/
+!/.github/workflows/*.yml
+*.log
+.flow-import-*/

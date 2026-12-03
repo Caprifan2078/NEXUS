@@ -1,0 +1,122 @@
+name: NEXUS CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.state.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: state
+        shell: bash
+        run: |
+          if [ -f flow/go.mod ]; then
+            echo "mode=source" >> "$GITHUB_OUTPUT"
+          elif [ -f nexus-source-0.12.zip ]; then
+            echo "mode=archive" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=bootstrap" >> "$GITHUB_OUTPUT"
+            echo "::notice::Repository initialized; source import pending. No product tests ran."
+          fi
+  test-build:
+    needs: detect
+    if: needs.detect.outputs.mode != 'bootstrap'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      GOMAXPROCS: '2'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify and extract baseline if needed
+        if: needs.detect.outputs.mode == 'archive'
+        run: python scripts/import_flow.py
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Install native PDF test dependency (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y poppler-utils
+          fi
+          pdftotext -v
+      - name: Unit and regression tests
+        working-directory: flow
+        run: go test -count=1 -v ./...
+      - name: Static analysis
+        working-directory: flow
+        run: go vet ./...
+      - name: Race detector (Linux)
+        if: runner.os == 'Linux'
+        working-directory: flow
+        run: go test -race -count=1 ./...
+      - name: Build and execute native Linux binary
+        if: runner.os == 'Linux'
+        working-directory: flow
+        run: |
+          mkdir -p dist
+          go build -trimpath -o dist/nexus-flow-linux-x64 .
+          ./dist/nexus-flow-linux-x64 capabilities
+      - name: Build and execute native Windows binary
+        if: runner.os == 'Windows'
+        working-directory: flow
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          go build -trimpath -o dist/NEXUS-Flow-Windows-x64.exe .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\dist\NEXUS-Flow-Windows-x64.exe capabilities
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: nexus-flow-${{ runner.os }}
+          path: |
+            flow/dist/
+            flow/start-*
+            flow/README.md
+          if-no-files-found: error
+          retention-days: 14
+  publish-import-branch:
+    needs: [detect, test-build]
+    if: needs.detect.outputs.mode == 'archive' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: true
+      - name: Publish reviewed source to a new branch only
+        shell: bash
+        run: |
+          set -eu
+          branch=import/flow-0.12
+          if git ls-remote --exit-code --heads origin "refs/heads/$branch"; then
+            echo "::error::Import branch already exists; refusing to overwrite it."
+            exit 1
+          fi
+          python scripts/import_flow.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- flow/
+          git rm -- nexus-source-0.12.zip
+          git commit -m "Import verified NEXUS Flow 0.12 sources"
+          git push origin "HEAD:refs/heads/$branch"
+          echo "Source branch created; open a pull request before merging into main."
