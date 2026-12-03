@@ -45,3 +45,22 @@ func TestSnippet(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSnippetOffsets(t *testing.T) {
+	s := strings.Repeat("🙂", 300) + " ключ " + strings.Repeat("🙂", 300)
+	for _, offset := range []int{-10, 0, 1, 79, 323, 1202, len(s)-1, len(s), len(s)+1, 1<<30} {
+		got := Snippet(s, offset)
+		if !utf8.ValidString(got) || utf8.RuneCountInString(got) > 242 {
+			t.Fatalf("invalid snippet at %d", offset)
+		}
+	}
+	for offset := -3; offset <= len(s)+3; offset++ {
+		got := Snippet(s, offset)
+		if !utf8.ValidString(got) || utf8.RuneCountInString(got) > 242 {
+			t.Fatalf("invalid snippet at %d", offset)
+		}
+	}
+	if got := Snippet("", -1); got != "" {
+		t.Fatal(got)
+	}
+}
