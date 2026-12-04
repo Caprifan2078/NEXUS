@@ -1,6 +1,12 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
+ const sections=['convert','rename','duplicates','integrity'];
+ function navigate(){
+  const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'convert';
+  for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
+ }
+ window.addEventListener('hashchange',navigate);navigate();
  let result=null,entries=null,selected=[],busy=false,readGeneration=0;
  function table(target,head,rows){
   const root=$(target);root.replaceChildren();if(!rows.length)return;
@@ -60,4 +66,27 @@
   finally{dupBusy=false;$('dupScan').disabled=false;$('dupCancel').disabled=true;$('dupFiles').disabled=false;if(!current())$('dupStatus').textContent='Проверка отменена.'}
  };
  $('dupSave').onclick=()=>{if(dupResult)download(new Blob([JSON.stringify(dupResult,null,2)],{type:'application/json'}),'nexus-duplicates.json')};
+ let hashResult=null,hashBusy=false,hashGeneration=0;
+ const hashLabels={match:'Совпадает',changed:'Изменён',new:'Новый',missing:'Отсутствует',hashed:'Вычислено'};
+ function clearHash(){hashResult=null;$('hashSave').disabled=true;$('hashRows').replaceChildren();$('hashSummary').hidden=true;$('hashSummary').replaceChildren()}
+ for(const id of ['hashFiles','hashManifest'])$(id).onchange=()=>{hashGeneration++;clearHash();$('hashStatus').textContent='Выбор изменился.'};
+ $('hashCancel').onclick=()=>{hashGeneration++;$('hashStatus').textContent='Отмена…'};
+ $('hashRun').onclick=async()=>{
+  if(hashBusy)return;clearHash();hashBusy=true;const gen=++hashGeneration,current=()=>gen===hashGeneration;
+  for(const id of ['hashFiles','hashManifest','hashRun'])$(id).disabled=true;$('hashCancel').disabled=false;
+  try{
+   let expected=null;const file=$('hashManifest').files[0];
+   if(file){if(file.size>2*1024*1024)throw Error('Отчёт больше 2 МиБ.');expected=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));validateIntegrityManifest(expected)}
+   if(!current())return;
+   const report=await calculateIntegrity(Array.from($('hashFiles').files),expected,(n,total)=>{if(current())$('hashStatus').textContent='SHA-256: '+n+'/'+total},()=>!current());
+   if(!current())return;
+   hashResult=report;
+   for(const [key,value] of Object.entries(report.counts)){if(!expected&&key!=='hashed'||expected&&key==='hashed')continue;const div=document.createElement('div'),num=document.createElement('strong'),label=document.createElement('span');num.textContent=String(value);label.textContent=hashLabels[key];div.append(num,label);$('hashSummary').append(div)}
+   $('hashSummary').hidden=false;
+   table('hashRows',['Файл','Статус','SHA-256'],report.rows.map(r=>[r.name,hashLabels[r.status],r.sha256]));
+   $('hashStatus').textContent='Готово: '+report.manifest.files.length+' файлов.';$('hashSave').disabled=false;
+  }catch(e){if(current())$('hashStatus').textContent=e.message}
+  finally{hashBusy=false;for(const id of ['hashFiles','hashManifest','hashRun'])$(id).disabled=false;$('hashCancel').disabled=true;if(!current())$('hashStatus').textContent='Проверка отменена.'}
+ };
+ $('hashSave').onclick=()=>{if(hashResult)download(new Blob([JSON.stringify(hashResult.manifest,null,2)],{type:'application/json'}),'nexus-sha256.json')};
 })();
