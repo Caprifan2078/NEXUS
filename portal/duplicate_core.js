@@ -27,6 +27,10 @@ async function scanExactDuplicates(files,progress=()=>{},cancel=()=>false){
   if(group.entries.length<2)continue;
   const first=new Uint8Array(await group.entries[0].file.arrayBuffer());
   if(first.length!==group.size)throw Error('Размер файла изменился.');
+  if(cancel())throw Error('Проверка отменена.');
+  const confirmed=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',first)),b=>b.toString(16).padStart(2,'0')).join('');
+  if(confirmed!==group.sha256)throw Error('Содержимое файла изменилось. Повторите проверку.');
+  if(cancel())throw Error('Проверка отменена.');
   for(const entry of group.entries.slice(1)){
    if(cancel())throw Error('Проверка отменена.');
    const bytes=new Uint8Array(await entry.file.arrayBuffer());
