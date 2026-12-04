@@ -1,0 +1,18 @@
+package main
+import("context";"errors";"fmt";"os";"os/signal";"strings";"syscall";"time")
+func main(){var e error;if len(os.Args)>1&&os.Args[1]=="discover"{e=discover()}else{e=run()};if e!=nil&&!errors.Is(e,context.Canceled){fmt.Fprintln(os.Stderr,e);os.Exit(1)}}
+func token()string{return strings.TrimSpace(os.Getenv("NEXUS_TELEGRAM_BOT_TOKEN"))}
+func discover()error{
+ t,e:=NewTelegram(token());if e!=nil{return e};ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
+ me,e:=t.GetMe(ctx);if e!=nil||!me.IsBot{return errors.New("Telegram authentication failed")}
+ w,e:=t.GetWebhook(ctx);if e!=nil{return e};if w.URL!=""{return errors.New("webhook exists; disable it manually")}
+ ids,e:=t.Discover(ctx);if e!=nil{return e};if len(ids)==0{fmt.Println("No private chat IDs. Send /start to the bot and run discover again.");return nil}
+ fmt.Println("Private chat IDs (message text was not logged):");for _,id:=range ids{fmt.Println(id)};return nil
+}
+func run()error{
+ t,e:=NewTelegram(token());if e!=nil{return errors.New("set NEXUS_TELEGRAM_BOT_TOKEN securely; never commit it")}
+ ids,e:=parseIDs(os.Getenv("NEXUS_TELEGRAM_ALLOWED_CHAT_IDS"));if e!=nil{return e}
+ o,e:=NewOllama(os.Getenv("NEXUS_OLLAMA_URL"));if e!=nil{return e}
+ b:=NewBridge(t,o,ids,strings.TrimSpace(os.Getenv("NEXUS_TELEGRAM_DEFAULT_MODEL")))
+ ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop();return b.Run(ctx)
+}
