@@ -84,9 +84,9 @@
    for(const [key,value] of Object.entries(report.counts)){if(!expected&&key!=='hashed'||expected&&key==='hashed')continue;const div=document.createElement('div'),num=document.createElement('strong'),label=document.createElement('span');num.textContent=String(value);label.textContent=hashLabels[key];div.append(num,label);$('hashSummary').append(div)}
    $('hashSummary').hidden=false;
    table('hashRows',['Файл','Статус','SHA-256'],report.rows.map(r=>[r.name,hashLabels[r.status],r.sha256]));
-   $('hashStatus').textContent='Готово: '+report.manifest.files.length+' файлов.';$('hashSave').disabled=false;
+   $('hashStatus').textContent=report.manifest.files.length?'Готово: '+report.manifest.files.length+' файлов.':'Ни одного файла не выбрано: все записи отчёта отсутствуют в текущем выборе.';$('hashSave').disabled=!report.manifest.files.length;
   }catch(e){if(current())$('hashStatus').textContent=e.message}
   finally{hashBusy=false;for(const id of ['hashFiles','hashManifest','hashRun'])$(id).disabled=false;$('hashCancel').disabled=true;if(!current())$('hashStatus').textContent='Проверка отменена.'}
  };
- $('hashSave').onclick=()=>{if(hashResult)download(new Blob([JSON.stringify(hashResult.manifest,null,2)],{type:'application/json'}),'nexus-sha256.json')};
+ $('hashSave').onclick=()=>{if(hashResult?.manifest.files.length)download(new Blob([JSON.stringify(hashResult.manifest,null,2)],{type:'application/json'}),'nexus-sha256.json')};
 })();
