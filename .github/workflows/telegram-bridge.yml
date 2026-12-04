@@ -1,0 +1,42 @@
+name: NEXUS Telegram Bridge isolated QA v2
+on:
+  push:
+    branches: [nexus/telegram-local-ollama-bridge]
+    paths: ['integrations/telegram-bridge/**', '.github/workflows/telegram-bridge.yml']
+  pull_request:
+    paths: ['integrations/telegram-bridge/**', '.github/workflows/telegram-bridge.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: integrations/telegram-bridge
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.2'
+      - name: Format Go sources before compiling
+        run: gofmt -w *.go
+      - run: go test -count=1 ./...
+      - run: go test -race -count=1 ./...
+      - run: go vet ./...
+      - run: GOOS=linux GOARCH=amd64 go build -trimpath -o /tmp/nexus-telegram-bridge-linux .
+      - run: GOOS=windows GOARCH=amd64 go build -trimpath -o /tmp/nexus-telegram-bridge.exe .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NEXUS-Telegram-Bridge-binaries
+          path: |
+            /tmp/nexus-telegram-bridge-linux
+            /tmp/nexus-telegram-bridge.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NEXUS-Telegram-Bridge-formatted-source
+          path: integrations/telegram-bridge/
