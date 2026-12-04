@@ -1,4 +1,4 @@
-name: NEXUS Telegram Bridge isolated QA
+name: NEXUS Telegram Bridge isolated QA v2
 on:
   push:
     branches: [nexus/telegram-local-ollama-bridge]
