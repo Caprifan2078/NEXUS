@@ -18,6 +18,7 @@ import(
 const(
  telegramBase="https://api.telegram.org"
  maxHistory=12
+ maxContextChars=12000
  maxIncoming=4000
  maxReply=12000
  maxChunk=3900
@@ -120,12 +121,26 @@ func NewBridge(t *Telegram,o *Ollama,ids map[int64]bool,defaultModel string)*Bri
  return &Bridge{tg:t,ollama:o,allowed:a,defaultModel:defaultModel,selected:map[int64]string{},history:map[int64][]Msg{}}
 }
 func(b *Bridge)send(ctx context.Context,id int64,text string)error{for _,part:=range splitText(text){if e:=b.tg.Send(ctx,id,part);e!=nil{return e}};return nil}
+// Count UTF-16 units conservatively so emoji-heavy replies fit Telegram limits.
 func splitText(s string)[]string{
  s=strings.TrimSpace(s);if s==""{return []string{"Пустой ответ модели."}}
  r:=[]rune(s);var out []string
- for len(r)>0{n:=maxChunk;if len(r)<n{n=len(r)};if n<len(r){cut:=-1;for i,x:=range r[:n]{if x=='\n'||x==' '||x=='\t'{cut=i}};if cut>n/2{n=cut+1}}
+ for len(r)>0{n,units:=0,0;for n<len(r){cost:=1;if r[n]>0xffff{cost=2};if units+cost>maxChunk{break};units+=cost;n++}
+  if n<len(r){cut:=-1;for i,x:=range r[:n]{if x=='\n'||x==' '||x=='\t'{cut=i}};if cut>n/2{n=cut+1}}
   out=append(out,string(r[:n]));r=r[n:]}
  return out
+}
+// Keep whole recent dialogue pairs, never truncate or omit the new user question.
+// Character budget bounds allocations; it is not a model-specific token guarantee.
+func recentHistory(h []Msg,budget int)[]Msg{
+ start:=len(h);if start%2!=0{return nil}
+ for start>=2&&len(h)-start<maxHistory{
+  a,b:=h[start-2],h[start-1]
+  if a.Role!="user"||b.Role!="assistant"{break}
+  cost:=utf8.RuneCountInString(a.Content)+utf8.RuneCountInString(b.Content)
+  if cost>budget{break};budget-=cost;start-=2
+ }
+ return append([]Msg(nil),h[start:]...)
 }
 func(b *Bridge)handle(ctx context.Context,u Update)error{
  if u.Message==nil||u.Message.Chat.Type!="private"||!b.allowed[u.Message.Chat.ID]{return nil}
@@ -156,9 +171,9 @@ func(b *Bridge)model(id int64)string{if x:=b.selected[id];x!=""{return x};return
 func(b *Bridge)ask(ctx context.Context,id int64,q string)error{
  models,e:=b.ollama.Models(ctx);if e!=nil{return b.send(ctx,id,"Локальная модель недоступна.")}
  if !contains(models,b.model(id)){return b.send(ctx,id,"Выбранная модель не установлена. Используйте /models и /model ИМЯ.")}
- msg:=[]Msg{{"system",systemPrompt}};msg=append(msg,b.history[id]...);msg=append(msg,Msg{"user",q})
+ msg:=[]Msg{{"system",systemPrompt}};msg=append(msg,recentHistory(b.history[id],maxContextChars-utf8.RuneCountInString(systemPrompt)-utf8.RuneCountInString(q))...);msg=append(msg,Msg{"user",q})
  answer,e:=b.ollama.Chat(ctx,b.model(id),msg);if e!=nil{return b.send(ctx,id,"Модель не ответила. Проверьте память и Ollama.")}
- h:=append(b.history[id],Msg{"user",q},Msg{"assistant",answer});if len(h)>maxHistory{h=append([]Msg(nil),h[len(h)-maxHistory:]...)};b.history[id]=h
+ h:=append(b.history[id],Msg{"user",q},Msg{"assistant",answer});b.history[id]=recentHistory(h,maxContextChars)
  return b.send(ctx,id,answer)
 }
 func(b *Bridge)compare(ctx context.Context,id int64,q string)error{

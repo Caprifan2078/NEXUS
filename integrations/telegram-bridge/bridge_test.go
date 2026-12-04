@@ -66,3 +66,13 @@ func TestTextSplittingAndWebhookGuard(t *testing.T){
 func TestLocalTransportNeverUsesProxy(t *testing.T){
  o,e:=NewOllama("http://127.0.0.1:11434");if e!=nil{t.Fatal(e)};tr,ok:=o.http.Transport.(*http.Transport);if !ok||tr.Proxy!=nil{t.Fatal("local model transport must not use a proxy")}
 }
+
+func TestEmojiAndHistoryBudget(t *testing.T){
+ original:=strings.Repeat("🙂",4000);parts:=splitText(original);if len(parts)<3||strings.Join(parts,"")!=original{t.Fatal("emoji split changed text")}
+ for _,p:=range parts{units:=0;for _,r:=range p{units++;if r>0xffff{units++}};if units>maxChunk{t.Fatal("UTF-16 budget exceeded")}}
+ h:=[]Msg{{"user","old"},{"assistant",strings.Repeat("а",12000)},{"user","новый"},{"assistant","ответ"}}
+ got:=recentHistory(h,20);if len(got)!=2||got[0].Content!="новый"{t.Fatalf("history %v",got)}
+ if len(recentHistory(h,2))!=0||len(recentHistory(h[:3],20000))!=0{t.Fatal("partial turn retained")}
+ for i:=0;i<1000;i++{h=recentHistory(append(h,Msg{"user",strings.Repeat("я",200)},Msg{"assistant",strings.Repeat("б",2000)}),maxContextChars)}
+ n:=0;for _,m:=range h{n+=utf8.RuneCountInString(m.Content)};if n>maxContextChars||len(h)>maxHistory||len(h)%2!=0{t.Fatal("history stress bound")}
+}
