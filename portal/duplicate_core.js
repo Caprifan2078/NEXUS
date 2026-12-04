@@ -1,0 +1,40 @@
+'use strict';
+// Exact duplicates by size and SHA-256, with byte-for-byte confirmation.
+// Local only; never modify, delete or move a selected file.
+async function scanExactDuplicates(files,progress=()=>{},cancel=()=>false){
+ if(!Array.isArray(files)||files.length<1||files.length>1000)throw Error('Выберите от 1 до 1000 файлов.');
+ if(!globalThis.crypto?.subtle)throw Error('SHA-256 недоступен. Откройте портал локально в современном браузере.');
+ const jobs=files.map((f,i)=>{
+  if(typeof f.name!=='string'||f.name.length>1024||!Number.isSafeInteger(f.size)||f.size<0)throw Error('Неверный файл.');
+  return {file:f,name:f.name,size:f.size,index:i};
+ });
+ if(jobs.reduce((sum,j)=>sum+j.size,0)>64*1024*1024)throw Error('Лимит исходников: 64 МиБ.');
+ const bySize=new Map();for(const j of jobs){if(!bySize.has(j.size))bySize.set(j.size,[]);bySize.get(j.size).push(j)}
+ const candidates=[...bySize.values()].filter(g=>g.length>1).flat(),groups=new Map();
+ let completed=0;
+ for(const j of candidates){
+  if(cancel())throw Error('Проверка отменена.');
+  const bytes=new Uint8Array(await j.file.arrayBuffer());if(bytes.length!==j.size)throw Error('Размер файла изменился.');
+  if(cancel())throw Error('Проверка отменена.');
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  const key=j.size+':'+digest;
+  if(!groups.has(key))groups.set(key,{sha256:digest,size:j.size,entries:[]});
+  groups.get(key).entries.push(j);
+  progress(++completed,candidates.length);
+ }
+ const duplicates=[];
+ for(const group of groups.values()){
+  if(group.entries.length<2)continue;
+  const first=new Uint8Array(await group.entries[0].file.arrayBuffer());
+  if(first.length!==group.size)throw Error('Размер файла изменился.');
+  for(const entry of group.entries.slice(1)){
+   if(cancel())throw Error('Проверка отменена.');
+   const bytes=new Uint8Array(await entry.file.arrayBuffer());
+   if(bytes.length!==first.length||bytes.some((v,i)=>v!==first[i]))throw Error('Файлы изменились или не совпадают побайтово.');
+  }
+  duplicates.push({sha256:group.sha256,size:group.size,files:group.entries.map(({index,name})=>({index,name}))});
+ }
+ if(cancel())throw Error('Проверка отменена.');
+ return {checked:jobs.length,hashed:candidates.length,duplicateGroups:duplicates.length,duplicateCopies:duplicates.reduce((n,g)=>n+g.files.length-1,0),duplicateBytes:duplicates.reduce((n,g)=>n+g.size*(g.files.length-1),0),groups:duplicates};
+}
+if(typeof module!=='undefined')module.exports={scanExactDuplicates};
