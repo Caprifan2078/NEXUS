@@ -47,9 +47,9 @@ func TestCompareAtMostThreeModels(t *testing.T){
  calls:=[]string{};sends:=0
  ts:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){sends++;w.Header().Set("Content-Type","application/json");fmt.Fprint(w,`{"ok":true,"result":true}`)}));defer ts.Close()
  os:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.Header().Set("Content-Type","application/json");if r.URL.Path=="/api/tags"{fmt.Fprint(w,`{"models":[{"name":"a:1"},{"name":"b:1"},{"name":"c:1"},{"name":"d:1"}]}`);return};var x chatReq;_=json.NewDecoder(r.Body).Decode(&x);calls=append(calls,x.Model);fmt.Fprint(w,`{"done":true,"message":{"role":"assistant","content":"ok"}}`)}));defer os.Close()
- b:=NewBridge(telegramTest(ts.URL,"token",ts.Client()),ollamaTest(os.URL,os.Client()),map[int64]bool{1:true},"a:1")
+ b:=NewBridge(telegramTest(ts.URL,"token",ts.Client()),ollamaTest(os.URL,os.Client()),map[int64]bool{1:true},"d:1")
  if e:=b.compare(context.Background(),1,"same question");e!=nil{t.Fatal(e)}
- if len(calls)!=3||sends<2{t.Fatalf("calls=%v sends=%d",calls,sends)}
+ if strings.Join(calls,",")!="d:1,a:1,b:1"||sends!=5{t.Fatalf("calls=%v sends=%d",calls,sends)}
 }
 func TestTextSplittingAndWebhookGuard(t *testing.T){
  original:=strings.Repeat("ёж🙂\n",1200);parts:=splitText(original);if len(parts)<2{t.Fatal("not split")}
@@ -61,4 +61,8 @@ func TestTextSplittingAndWebhookGuard(t *testing.T){
  ctx,cancel:=context.WithTimeout(context.Background(),time.Second);defer cancel()
  if e:=b.Run(ctx);e==nil||!strings.Contains(e.Error(),"webhook"){t.Fatalf("expected webhook guard: %v",e)}
  if calls!=2{t.Fatalf("unexpected Telegram calls: %d",calls)}
+}
+
+func TestLocalTransportNeverUsesProxy(t *testing.T){
+ o,e:=NewOllama("http://127.0.0.1:11434");if e!=nil{t.Fatal(e)};tr,ok:=o.http.Transport.(*http.Transport);if !ok||tr.Proxy!=nil{t.Fatal("local model transport must not use a proxy")}
 }

@@ -84,7 +84,8 @@ func NewOllama(raw string)(*Ollama,error){
  if raw==""{raw="http://127.0.0.1:11434"};u,e:=url.Parse(raw)
  if e!=nil||u.Scheme!="http"||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||(u.Path!=""&&u.Path!="/"){return nil,errors.New("Ollama URL must be a plain local HTTP origin")}
  ip:=net.ParseIP(u.Hostname());if ip==nil||!ip.IsLoopback()||u.Port()==""{return nil,errors.New("Ollama must bind to 127.0.0.1 or ::1 with an explicit port")}
- return &Ollama{strings.TrimRight(u.String(),"/"),&http.Client{Timeout:90*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}},nil
+ transport:=&http.Transport{Proxy:nil,DialContext:(&net.Dialer{Timeout:5*time.Second}).DialContext,MaxIdleConns:2,MaxIdleConnsPerHost:2,IdleConnTimeout:30*time.Second}
+ return &Ollama{strings.TrimRight(u.String(),"/"),&http.Client{Transport:transport,Timeout:90*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}},nil
 }
 func ollamaTest(base string,h *http.Client)*Ollama{return &Ollama{strings.TrimRight(base,"/"),h}}
 func validModel(s string)bool{
@@ -162,12 +163,14 @@ func(b *Bridge)ask(ctx context.Context,id int64,q string)error{
 }
 func(b *Bridge)compare(ctx context.Context,id int64,q string)error{
  models,e:=b.ollama.Models(ctx);if e!=nil||len(models)==0{return b.send(ctx,id,"Локальные модели не найдены.")}
- if len(models)>3{models=models[:3]};if e=b.send(ctx,id,fmt.Sprintf("Сравниваю %d модели последовательно. Это может занять несколько минут.",len(models)));e!=nil{return e}
- var out strings.Builder;out.WriteString("Сравнение моделей · одинаковый вопрос\n")
- for _,name:=range models{start:=time.Now();c,cancel:=context.WithTimeout(ctx,90*time.Second);answer,err:=b.ollama.Chat(c,name,[]Msg{{"system",systemPrompt},{"user",q}});cancel()
-  fmt.Fprintf(&out,"\n[%s] · %s\n",name,time.Since(start).Round(time.Millisecond))
-  if err!=nil{out.WriteString("Модель не ответила.\n")}else{out.WriteString(answer+"\n")}}
- return b.send(ctx,id,out.String())
+ // Prefer the active model; keep the other choices deterministic and bounded.
+ selected:=[]string{};if contains(models,b.model(id)){selected=append(selected,b.model(id))}
+ for _,name:=range models{if !contains(selected,name){selected=append(selected,name)};if len(selected)>=3{break}}
+ if e=b.send(ctx,id,fmt.Sprintf("Сравнение: %s. Каждая модель получит одинаковый вопрос без истории.",strings.Join(selected,", ")));e!=nil{return e}
+ for _,name:=range selected{if ctx.Err()!=nil{return ctx.Err()};start:=time.Now();c,cancel:=context.WithTimeout(ctx,90*time.Second);answer,err:=b.ollama.Chat(c,name,[]Msg{{"system",systemPrompt},{"user",q}});cancel()
+  if err!=nil{answer="Модель не ответила."}
+  if e=b.send(ctx,id,fmt.Sprintf("[%s] · %s\n%s",name,time.Since(start).Round(time.Millisecond),answer));e!=nil{return e}}
+ return b.send(ctx,id,"Сравнение завершено. История основного чата не изменена.")
 }
 func(b *Bridge)Run(ctx context.Context)error{
  if len(b.allowed)==0{return errors.New("no allowed Telegram private chats configured")}

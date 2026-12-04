@@ -31,5 +31,12 @@ jobs:
       - run: GOOS=windows GOARCH=amd64 go build -trimpath -o /tmp/nexus-telegram-bridge.exe .
       - uses: actions/upload-artifact@v4
         with:
+          name: NEXUS-Telegram-Bridge-binaries
+          path: |
+            /tmp/nexus-telegram-bridge-linux
+            /tmp/nexus-telegram-bridge.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
           name: NEXUS-Telegram-Bridge-formatted-source
           path: integrations/telegram-bridge/
