@@ -66,6 +66,13 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.go_back()
     assert page.locator("#integrity").is_visible()
     assert page.locator("#hashRows tbody tr").count()==3
+    page.locator("#hashManifest").set_input_files({"name":"bad.json","mimeType":"application/json","buffer":b"null"})
+    page.locator("#hashRun").click()
+    page.wait_for_function("document.getElementById('hashStatus').textContent.includes('Неверный формат')")
+    assert page.locator("#hashSave").is_disabled()
+    page.locator("#hashManifest").set_input_files({"name":"manifest.json","mimeType":"application/json","buffer":manifest})
+    page.locator("#hashRun").click()
+    page.wait_for_function("!document.getElementById('hashSave').disabled")
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
         for name in ("convert","rename","duplicates","integrity"):
@@ -73,6 +80,9 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
             assert page.locator("#"+name).is_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert page.locator("nav a[aria-current=page]").count()==1
+        if width==390:
+            assert page.locator("#hashRows tbody tr").first.evaluate("(e)=>getComputedStyle(e).display")=="grid"
+            assert page.locator("#hashRows tbody tr td:nth-child(3)").first.evaluate("(e)=>getComputedStyle(e).gridColumn")=="1 / -1"
         page.screenshot(path=f"portal-{width}.png",full_page=True)
     assert not errors,errors
     assert not network,network

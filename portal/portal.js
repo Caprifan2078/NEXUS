@@ -76,7 +76,7 @@
   for(const id of ['hashFiles','hashManifest','hashRun'])$(id).disabled=true;$('hashCancel').disabled=false;
   try{
    let expected=null;const file=$('hashManifest').files[0];
-   if(file){if(file.size>2*1024*1024)throw Error('Отчёт больше 2 МиБ.');expected=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()))}
+   if(file){if(file.size>2*1024*1024)throw Error('Отчёт больше 2 МиБ.');expected=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));validateIntegrityManifest(expected)}
    if(!current())return;
    const report=await calculateIntegrity(Array.from($('hashFiles').files),expected,(n,total)=>{if(current())$('hashStatus').textContent='SHA-256: '+n+'/'+total},()=>!current());
    if(!current())return;
