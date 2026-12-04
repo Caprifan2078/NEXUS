@@ -11,8 +11,8 @@ function validateIntegrityManifest(raw){
  return out;
 }
 async function calculateIntegrity(files,expected=null,progress=()=>{},cancel=()=>false){
- if(!Array.isArray(files)||files.length<1||files.length>1000)throw Error('Выберите от 1 до 1000 файлов.');
- if(!globalThis.crypto?.subtle)throw Error('SHA-256 недоступен в этом браузере.');
+ if(!Array.isArray(files)||(files.length<1&&expected===null)||files.length>1000)throw Error('Выберите от 1 до 1000 файлов.');
+ if(files.length&&!globalThis.crypto?.subtle)throw Error('SHA-256 недоступен в этом браузере.');
  const seen=new Set();let total=0;
  for(const f of files){if(typeof f.name!=='string'||!f.name||f.name.length>1024||seen.has(f.name)||!Number.isSafeInteger(f.size)||f.size<0)throw Error('Имена файлов должны быть уникальными; проверьте выбор.');seen.add(f.name);total+=f.size;if(total>64*1024*1024)throw Error('Лимит исходников: 64 МиБ.')}
  const target=expected===null?null:new Map(validateIntegrityManifest(expected).map(x=>[x.name,x]));

@@ -16,5 +16,12 @@ const file=(name,text)=>{const b=Buffer.from(text);return {name,size:b.length,ar
  const large=await calculateIntegrity(Array.from({length:1000},(_,i)=>file('f'+i,String(i))));
  assert.equal(large.counts.hashed,1000);
  await assert.rejects(calculateIntegrity([{name:'large',size:64*1024*1024+1,arrayBuffer:async()=>{throw Error('must not read')}}]),/Лимит/);
+ const missing=await calculateIntegrity([],baseline.manifest);
+ assert.deepEqual(missing.counts,{match:0,changed:0,new:0,missing:3,hashed:0});
+ assert.equal(missing.rows.length,3);
+ assert.equal(missing.manifest.files.length,0);
+ await assert.rejects(calculateIntegrity([]),/Выберите/);
+ await assert.rejects(calculateIntegrity([],{schema:'wrong',files:[]}));
+ await assert.rejects(calculateIntegrity([],baseline.manifest,()=>{},()=>true),/отменена/);
  console.log('PASS known SHA-256, four comparison states, duplicate names, malformed manifests, cancel and 1000-file stress');
 })().catch(e=>{console.error(e);process.exit(1)});
