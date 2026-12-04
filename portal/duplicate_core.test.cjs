@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {webcrypto}=require('node:crypto');
-globalThis.crypto=webcrypto;
+if(!globalThis.crypto?.subtle)Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true});
 const {scanExactDuplicates}=require('./duplicate_core.js');
 function file(name,first,second=first){
  let reads=0;
