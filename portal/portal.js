@@ -39,4 +39,25 @@
   catch(e){$('renameStatus').textContent=e.message}
   finally{busy=false;for(const id of ['files',...opts,'preview'])$(id).disabled=false;$('zipBtn').disabled=!entries}
  };
+ let dupResult=null,dupBusy=false,dupGeneration=0;
+ function clearDuplicates(){dupResult=null;$('dupSave').disabled=true;$('dupRows').replaceChildren()}
+ $('dupFiles').onchange=()=>{dupGeneration++;clearDuplicates();$('dupStatus').textContent='Выбор изменился.'};
+ $('dupCancel').onclick=()=>{dupGeneration++;$('dupStatus').textContent='Отмена…'};
+ $('dupScan').onclick=async()=>{
+  if(dupBusy)return;
+  clearDuplicates();dupBusy=true;const generation=++dupGeneration;
+  $('dupScan').disabled=true;$('dupCancel').disabled=false;$('dupFiles').disabled=true;
+  const current=()=>generation===dupGeneration;
+  try{
+   $('dupStatus').textContent='Проверка файлов…';
+   const report=await scanExactDuplicates(Array.from($('dupFiles').files),(n,total)=>{if(current())$('dupStatus').textContent='SHA-256: '+n+'/'+total},()=>!current());
+   if(!current())return;
+   dupResult=report;
+   $('dupStatus').textContent=report.checked+' файлов · '+report.duplicateGroups+' групп · '+report.duplicateCopies+' лишних копий · '+report.duplicateBytes+' байт';
+   table('dupRows',['Группа','Файл','Размер'],report.groups.flatMap((g,i)=>g.files.map(f=>[i+1,f.name,g.size])));
+   $('dupSave').disabled=false;
+  }catch(e){if(current())$('dupStatus').textContent=e.message}
+  finally{dupBusy=false;$('dupScan').disabled=false;$('dupCancel').disabled=true;$('dupFiles').disabled=false;if(!current())$('dupStatus').textContent='Проверка отменена.'}
+ };
+ $('dupSave').onclick=()=>{if(dupResult)download(new Blob([JSON.stringify(dupResult,null,2)],{type:'application/json'}),'nexus-duplicates.json')};
 })();
