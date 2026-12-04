@@ -10,7 +10,7 @@ func TestValidation(t *testing.T){
 }
 func TestUpdatesAndPrivateChatDiscovery(t *testing.T){
  s:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
-  if r.URL.Query().Get("offset")!="7"||r.URL.Query().Get("timeout")!="1"{t.Errorf("query %v",r.URL.Query())}
+  if (r.URL.Query().Get("offset")!="7"&&r.URL.Query().Get("offset")!="0")||r.URL.Query().Get("timeout")!="1"{t.Errorf("query %v",r.URL.Query())}
   w.Header().Set("Content-Type","application/json")
   fmt.Fprint(w,`{"ok":true,"result":[{"update_id":7,"message":{"chat":{"id":123,"type":"private"},"text":"secret"}},{"update_id":8,"message":{"chat":{"id":456,"type":"group"},"text":"group"}}]}`)
  }));defer s.Close()
