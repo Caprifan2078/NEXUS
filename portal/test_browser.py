@@ -23,6 +23,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator("#saveTable").is_disabled()
     page.locator("#to").select_option("tsv");page.locator("#convertBtn").click()
     assert page.locator("#saveTable").is_disabled()
+    page.locator("nav a[href='#rename']").click()
     page.locator("#files").set_input_files([{"name":"А.txt","mimeType":"text/plain","buffer":b"alpha"},{"name":"B.txt","mimeType":"text/plain","buffer":b"beta"}])
     page.locator("#prefix").fill("Копия_");page.locator("#number").check();page.locator("#preview").click()
     assert page.locator("#renameRows tbody tr").count()==2
@@ -33,6 +34,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         assert z.read(z.namelist()[0])==b"alpha" and z.read(z.namelist()[1])==b"beta"
     page.locator("#prefix").fill("../");page.locator("#preview").click()
     assert page.locator("#zipBtn").is_disabled()
+    page.locator("nav a[href='#duplicates']").click()
     page.locator("#dupFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":b"alpha"},{"name":"copy.txt","mimeType":"text/plain","buffer":b"alpha"},{"name":"other.txt","mimeType":"text/plain","buffer":b"bravo"},{"name":"empty.txt","mimeType":"text/plain","buffer":b""},{"name":"empty-copy.txt","mimeType":"text/plain","buffer":b""}])
     page.locator("#dupScan").click()
     page.wait_for_function("!document.getElementById('dupSave').disabled")
@@ -45,9 +47,33 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert sorted(g["size"] for g in report["groups"])==[0,5]
     page.locator("#dupFiles").set_input_files([])
     assert page.locator("#dupSave").is_disabled()
+    page.locator("nav a[href='#integrity']").click()
+    page.locator("#hashFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":b"alpha"},{"name":"b.txt","mimeType":"text/plain","buffer":b"beta"}])
+    page.locator("#hashRun").click()
+    page.wait_for_function("!document.getElementById('hashSave').disabled")
+    with page.expect_download() as d:page.locator("#hashSave").click()
+    manifest=Path(d.value.path()).read_bytes()
+    import hashlib
+    assert json.loads(manifest)["files"][0]["sha256"]==hashlib.sha256(b"alpha").hexdigest()
+    page.locator("#hashManifest").set_input_files({"name":"manifest.json","mimeType":"application/json","buffer":manifest})
+    page.locator("#hashFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":b"changed"},{"name":"c.txt","mimeType":"text/plain","buffer":b"gamma"}])
+    page.locator("#hashRun").click()
+    page.wait_for_function("!document.getElementById('hashSave').disabled")
+    assert [r.inner_text() for r in page.locator("#hashRows tbody tr td:nth-child(2)").all()]==["Изменён","Новый","Отсутствует"]
+    page.locator("nav a[href='#convert']").click()
+    assert page.locator("#source").input_value()=="x,y\n=1,2"
+    assert page.locator("#integrity").is_hidden()
+    page.go_back()
+    assert page.locator("#integrity").is_visible()
+    assert page.locator("#hashRows tbody tr").count()==3
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        for name in ("convert","rename","duplicates","integrity"):
+            page.locator(f"nav a[href='#{name}']").click()
+            assert page.locator("#"+name).is_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert page.locator("nav a[aria-current=page]").count()==1
+        page.screenshot(path=f"portal-{width}.png",full_page=True)
     assert not errors,errors
     assert not network,network
     browser.close()

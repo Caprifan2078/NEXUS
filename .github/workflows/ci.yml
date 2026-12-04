@@ -26,8 +26,14 @@ jobs:
             portal/index.html
             portal/portal.js
             portal/duplicate_core.js
+            portal/integrity_core.js
             components/convert/convert_core.js
             components/rename/rename_core.js
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: nexus-portal-screenshots
+          path: portal-*.png
           if-no-files-found: error
   rename-copies:
     runs-on: ubuntu-latest
@@ -65,6 +71,8 @@ jobs:
           persist-credentials: false
       - name: Test offline converter engine
         run: node components/convert/convert_test.js
+      - name: Check checksum manifest engine
+        run: node portal/integrity_core.test.cjs
       - name: Test duplicate scanner snapshot integrity
         run: node portal/duplicate_core.test.cjs
   shared-searchrank:

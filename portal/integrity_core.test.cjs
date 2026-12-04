@@ -1,0 +1,20 @@
+const assert=require('node:assert/strict'),{webcrypto,createHash}=require('node:crypto');
+if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const {calculateIntegrity,validateIntegrityManifest}=require('./integrity_core.js');
+const file=(name,text)=>{const b=Buffer.from(text);return {name,size:b.length,arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)}};
+(async()=>{
+ const baseline=await calculateIntegrity([file('a','alpha'),file('b','beta'),file('empty','')]);
+ assert.equal(baseline.manifest.files[0].sha256,createHash('sha256').update('alpha').digest('hex'));
+ assert.equal(baseline.counts.hashed,3);
+ const report=await calculateIntegrity([file('a','alpha'),file('b','changed'),file('c','new')],baseline.manifest);
+ assert.deepEqual(report.counts,{match:1,changed:1,new:1,missing:1,hashed:0});
+ await assert.rejects(calculateIntegrity([file('a','1'),file('a','2')]),/уникальными/);
+ await assert.rejects(calculateIntegrity([file('a','1')],{schema:'wrong',files:[]}));
+ assert.throws(()=>validateIntegrityManifest({schema:'nexus-sha256-v1',files:[{name:'bad',size:1,sha256:'bad'}]}));
+ let cancel=false;
+ await assert.rejects(calculateIntegrity([file('a','1'),file('b','2')],null,()=>{cancel=true},()=>cancel),/отменена/);
+ const large=await calculateIntegrity(Array.from({length:1000},(_,i)=>file('f'+i,String(i))));
+ assert.equal(large.counts.hashed,1000);
+ await assert.rejects(calculateIntegrity([{name:'large',size:64*1024*1024+1,arrayBuffer:async()=>{throw Error('must not read')}}]),/Лимит/);
+ console.log('PASS known SHA-256, four comparison states, duplicate names, malformed manifests, cancel and 1000-file stress');
+})().catch(e=>{console.error(e);process.exit(1)});
