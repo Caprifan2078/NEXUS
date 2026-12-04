@@ -33,6 +33,18 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         assert z.read(z.namelist()[0])==b"alpha" and z.read(z.namelist()[1])==b"beta"
     page.locator("#prefix").fill("../");page.locator("#preview").click()
     assert page.locator("#zipBtn").is_disabled()
+    page.locator("#dupFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":b"alpha"},{"name":"copy.txt","mimeType":"text/plain","buffer":b"alpha"},{"name":"other.txt","mimeType":"text/plain","buffer":b"bravo"},{"name":"empty.txt","mimeType":"text/plain","buffer":b""},{"name":"empty-copy.txt","mimeType":"text/plain","buffer":b""}])
+    page.locator("#dupScan").click()
+    page.wait_for_function("!document.getElementById('dupSave').disabled")
+    assert page.locator("#dupRows tbody tr").count()==4
+    with page.expect_download() as d:page.locator("#dupSave").click()
+    report=json.loads(Path(d.value.path()).read_text())
+    assert report["checked"]==5 and report["duplicateGroups"]==2
+    assert report["duplicateCopies"]==2 and report["duplicateBytes"]==5
+    assert report["hashed"]==5
+    assert sorted(g["size"] for g in report["groups"])==[0,5]
+    page.locator("#dupFiles").set_input_files([])
+    assert page.locator("#dupSave").is_disabled()
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

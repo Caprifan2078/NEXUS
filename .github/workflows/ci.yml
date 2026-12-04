@@ -25,6 +25,7 @@ jobs:
           path: |
             portal/index.html
             portal/portal.js
+            portal/duplicate_core.js
             components/convert/convert_core.js
             components/rename/rename_core.js
           if-no-files-found: error
