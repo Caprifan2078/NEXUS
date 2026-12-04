@@ -14,5 +14,11 @@ function file(name,first,second=first){
  assert.equal(stable.duplicateGroups,1);assert.equal(stable.duplicateBytes,1);
  assert.equal(stable.groups[0].sha256,'4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a');
  await assert.rejects(scanExactDuplicates([file('a',[1]),file('b',[1])],()=>{},()=>true),/отменена/);
+ let cancelled=false,reads=0;
+ const changing={name:'b',size:1,arrayBuffer:async()=>{if(++reads===2){cancelled=true;return Uint8Array.of(2).buffer}return Uint8Array.of(1).buffer}};
+ await assert.rejects(scanExactDuplicates([file('a',[1]),changing],()=>{},()=>cancelled),/отменена/);
+ const many=await scanExactDuplicates(Array.from({length:1000},(_,i)=>file('f'+i,[i%10])));
+ assert.equal(many.duplicateGroups,10);assert.equal(many.duplicateCopies,990);
+ for(const n of [0,1,3,4,5,1023,1024,1025]){const data=new Uint8Array(n).fill(17);const pair=await scanExactDuplicates([file('a',data),file('b',data)]);assert.equal(pair.duplicateCopies,1);if(n){const changed=data.slice();changed[n-1]=18;await assert.rejects(scanExactDuplicates([file('a',data),file('b',data,changed)]),/не совпадают/);}}
  console.log('PASS duplicate snapshot integrity, real SHA-256, cancellation');
 })().catch(e=>{console.error(e);process.exitCode=1});
