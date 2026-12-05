@@ -16,6 +16,7 @@ import (
 
 type Backend interface {
  Models(context.Context)([]string,error)
+ Diagnostics(context.Context)(Diagnostics,error)
  Generate(context.Context,string,string)(Plan,error)
 }
 type Workspace struct{
@@ -47,7 +48,7 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   fail:=func(status int,msg string){send(status,map[string]string{"error":msg})}
   if r.Host!=host||r.URL.RawQuery!=""||r.URL.RawPath!=""||r.URL.ForceQuery{fail(404,"Not found");return}
   if r.Method=="GET"&&r.URL.Path==path{w.Header().Set("Content-Type","text/html; charset=utf-8");_,_=w.Write(page);return}
-  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"plan"){fail(404,"Not found");return}
+  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"plan"){fail(404,"Not found");return}
   header:=func(k,v string)bool{a:=r.Header.Values(k);return len(a)==1&&subtle.ConstantTimeCompare([]byte(a[0]),[]byte(v))==1}
   if !header("Origin",origin)||!header("X-Nexus-Session",token){fail(403,"Invalid local session");return}
   if !header("Content-Type","application/json")||len(r.TransferEncoding)!=0{fail(415,"Expected JSON");return}
@@ -55,8 +56,9 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   data,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,16<<10));if e!=nil||int64(len(data))!=r.ContentLength{fail(400,"Invalid body");return}
   value,e:=strictValue(data,16<<10);if e!=nil{fail(400,"Некорректный JSON.");return}
   discovery:=r.URL.Path==path+"models"
+  diagnostics:=r.URL.Path==path+"diagnostics"
   var task,model string
-  if discovery{
+  if discovery||diagnostics{
    if _,ok:=object(value);!ok{fail(400,"Invalid discovery request");return}
   }else{
    m,ok:=object(value,"task","model");if !ok{fail(400,"Некорректная задача.");return}
@@ -68,7 +70,12 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   // Ollama may continue inference after transport cancellation.
   duration:=timeout;if discovery&&duration>5*time.Second{duration=5*time.Second}
   ctx,cancel:=context.WithTimeout(r.Context(),duration);defer cancel()
-  if discovery{
+  if discovery||diagnostics{
+   if diagnostics{
+    result,e:=backend.Diagnostics(ctx)
+    if e!=nil{fail(503,"Не удалось проверить оборудование и локальные модели.");return}
+    send(200,result);return
+   }
    names,e:=backend.Models(ctx);if e!=nil{fail(503,"Ollama недоступна. Запустите локальный сервер и обновите список.");return}
    if names==nil{names=[]string{}}
    var selected any
