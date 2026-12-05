@@ -15,7 +15,8 @@ PLAN = {"schema": p.SCHEMA, "steps": [{"tool":"search","query":"договор",
 class PlannerTests(unittest.TestCase):
     def setUp(self):
         self.calls = []
-        self.tags = {"models":[{"name":MODEL}]}
+        self.tags = {"models":[{"name":MODEL,"size":4096,"details":{"parameter_size":"small","quantization_level":"Q4_K_M"}}]}
+        self.ps = {"models":[{"name":MODEL,"size":8192,"size_vram":4096,"context_length":4096}]}
         self.reply = {"done":True,"done_reason":"stop","message":{"role":"assistant","content":json.dumps(PLAN)}}
         self.status = 200
         self.raw = None
@@ -25,7 +26,7 @@ class PlannerTests(unittest.TestCase):
                 pass
             def do_GET(self):
                 owner.calls.append((self.path, None))
-                self.respond(owner.tags)
+                self.respond(owner.ps if self.path == "/api/ps" else owner.tags)
             def do_POST(self):
                 data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 owner.calls.append((self.path, data))
@@ -50,6 +51,37 @@ class PlannerTests(unittest.TestCase):
 
     def run_plan(self, task="Найди дубликаты и слово договор", model=MODEL):
         return p.generate_plan(task, model, port=self.server.server_port, timeout=2)
+
+    def test_nvidia_smi_parser_handles_memory_and_n_a(self):
+        rows = p.parse_nvidia_smi(
+            '"NVIDIA GPU, Laptop", 8192, 4096, 4096, 25, 560.94\n'
+            'NVIDIA GPU 2, N/A, N/A, N/A, N/A, N/A\n'
+        )
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["name"], "NVIDIA GPU, Laptop")
+        self.assertEqual(rows[0]["memoryTotalBytes"], 8192 * 1024 * 1024)
+        self.assertEqual(rows[0]["memoryFreeBytes"], 4096 * 1024 * 1024)
+        self.assertEqual(rows[0]["utilizationPercent"], 25)
+        self.assertFalse(rows[1]["memoryKnown"])
+        self.assertFalse(rows[1]["utilizationKnown"])
+        for invalid in ("", "GPU,1,2", "GPU,18446744073709551615,1,1,2,1",
+                        "GPU,1024,2048,1,2,1"):
+            with self.subTest(invalid=invalid), self.assertRaises(p.PlanError):
+                p.parse_nvidia_smi(invalid)
+
+    def test_diagnostics_reports_runtime_vram_without_loading_models(self):
+        with patch.object(p, "_physical_memory", return_value=(16 * 1024**3, 8 * 1024**3, True)), \
+             patch.object(p, "detect_gpus", return_value=(
+                 [{"vendor":"NVIDIA","name":"Mock RTX","memoryTotalBytes":8*1024**3,
+                   "memoryFreeBytes":6*1024**3,"memoryUsedBytes":2*1024**3,"memoryKnown":True,
+                   "utilizationKnown":True,"utilizationPercent":20}], "detected", "mock")):
+            result = p.get_diagnostics(port=self.server.server_port, timeout=2)
+        self.assertEqual([x[0] for x in self.calls], ["/api/tags", "/api/ps"])
+        self.assertEqual(result["system"]["gpus"][0]["name"], "Mock RTX")
+        self.assertEqual(result["models"][0]["name"], MODEL)
+        self.assertTrue(result["runtimeModelsKnown"])
+        self.assertEqual(result["runtimeModels"][0]["vramBytes"], 4096)
+        self.assertEqual(result["runtimeModels"][0]["contextLength"], 4096)
 
     def test_benchmark_metrics_and_request_are_bounded(self):
         self.reply = {
