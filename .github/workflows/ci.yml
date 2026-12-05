@@ -94,6 +94,7 @@ jobs:
             portal/integrity_core.js
             portal/text_diff.js
             portal/document_search.js
+            portal/docx_reader.js
             portal/notes_core.js
             components/convert/convert_core.js
             components/rename/rename_core.js

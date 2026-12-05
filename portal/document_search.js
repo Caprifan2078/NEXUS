@@ -8,14 +8,18 @@ async function searchNexusDocuments(files,query,caseSensitive=false,progress=()=
  let total=0;
  for(const f of files){if(!f||typeof f.name!=='string'||!Number.isSafeInteger(f.size)||f.size<0||f.size>l.fileBytes)throw Error('Лимит одного файла: 1 МиБ.');total+=f.size;if(total>l.totalBytes)throw Error('Лимит всех файлов: 8 МиБ.')}
  const re=new RegExp(query.replace(/[.*+?^\x24{}()|[\]\\]/g,'\\$&'),caseSensitive?'u':'iu');
- const rows=[],skipped=[];let matchedLines=0,checked=0;
+ const rows=[],skipped=[];let matchedLines=0,checked=0,decodedBytes=0;
  for(let i=0;i<files.length;i++){
   if(cancelled())return null;
   const f=files[i];let content;
   try{
    const bytes=await f.arrayBuffer();
    if(bytes.byteLength!==f.size)throw Error('Размер файла изменился.');
-   content=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+   const docx=/\.docx$/i.test(f.name);
+   content=docx?await readNexusDocx(bytes):new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+   const decoded=new TextEncoder().encode(content).length;
+   if(decodedBytes+decoded>l.totalBytes)throw Error('Лимит извлечённого текста всех файлов: 8 МиБ.');
+   decodedBytes+=decoded;
    if(content.includes('\0'))throw Error('Двоичные данные не поддерживаются.');
   }catch(e){if(cancelled())return null;skipped.push({file:f.name,reason:String(e.message||e)});progress(i+1,files.length);continue}
   if(cancelled())return null;

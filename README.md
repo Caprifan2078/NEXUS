@@ -26,7 +26,7 @@ Run `python portal/bundle.py` to generate `dist/NEXUS.html`, then double-click t
 
 Text comparison uses exact line-level LCS, normalizes CRLF/CR, preserves whitespace, limits input to 256 KiB and 2,000 lines per side, and exports complete JSON results. The screen previews up to 400 rows.
 
-Local document search scans explicitly selected UTF-8 text files (100 files, 1 MiB per file, 8 MiB total). Literal phrase matching, optional case sensitivity, line/UTF-16 column locations, cancellation and JSON export of at most 500 matching lines; totals and skipped files are explicit. No persistence or PDF/DOCX parser yet.
+Local document search scans explicitly selected UTF-8 text files (100 files, 1 MiB per file, 8 MiB total). Literal phrase matching, optional case sensitivity, line/UTF-16 column locations, cancellation and JSON export of at most 500 matching lines; totals and skipped files are explicit. No persistence or PDF parser yet.
 
 Notebook: explicit plaintext JSON backup and conflict-safe import; no browser storage because file URL persistence is browser-dependent. Maximum 200 notes, 2 MiB serialized. The editor warns on unsaved changes; downloads must be verified by the user. No encryption or automatic recovery.
 
@@ -39,3 +39,5 @@ The standalone portal is tested on Windows and Linux with Chromium, including a 
 The home screen supports task search by Russian/English keywords. Backup downloads remain unconfirmed until the user explicitly confirms saving the file; a new edit invalidates the previous confirmation. Tests read JSON explicitly as UTF-8 on Windows and Linux, and source/standalone screenshots use distinct filenames.
 
 Document search uses an incremental line scan rather than splitting the entire file into an array, with time-based cooperative yielding. A result can be copied into an editable notebook draft with source filename, selection index and location; the user explicitly saves it. The stress regression scans 4,194,304 matching lines across 8 MiB while retaining only 500 results.
+
+DOCX search reads only standard `word/document.xml` in a bounded ZIP, using the browser's raw deflate support and CRC32 verification. It extracts plain text in XML order, including paragraphs in tables, and rejects DTDs, malformed archives and oversized XML. It does not resolve alternate package relationships or include headers, footnotes, embedded objects, page positions or formatting. Input remains limited to 1 MiB per file, 8 MiB total; extracted text has the same bounds, and main XML is limited to 2 MiB. Browser tests cover STORE/DEFLATE, split runs, tables, invalid archives and oversized XML.
