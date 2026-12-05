@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding','tableprofile','decimalcalc'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding','tableprofile','decimalcalc','tablediff'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -36,7 +36,7 @@
  $('toolSearch').addEventListener('input',filterTools);
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';setCategory('all')}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
  filterTools();
- const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование',tableprofile:'Качество данных',decimalcalc:'Точный калькулятор'};
+ const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование',tableprofile:'Качество данных',decimalcalc:'Точный калькулятор',tablediff:'Сравнение и объединение таблиц'};
  const shortcutIds=sections.filter(id=>id!=='home');
  let shortcutStorage=null;try{shortcutStorage=window.localStorage}catch(_){}
  let shortcuts=readShortcutState(shortcutStorage,shortcutIds);
@@ -94,6 +94,73 @@
  $('taskSuggest').onclick=suggestTask;
  $('taskRequest').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();suggestTask()}});
  $('taskRequest').addEventListener('input',()=>$('taskSuggestions').replaceChildren());
+ let tdParsed=null,tdReport=null,tjReport=null;
+ function resetJoinReport(){tjReport=null;$('tjJSON').disabled=true;$('tjCSV').disabled=true;$('tjRows').replaceChildren();$('tjStatus').textContent='Результат ещё не рассчитан.'}
+ const tdRaw={A:null,B:null},tdReads={A:0,B:0},tdBusy={A:false,B:false};
+ const tdNames={added:'Добавлена',removed:'Отсутствует',changed:'Изменена'};
+ function resetTableDiffReport(){
+  resetJoinReport();tdReport=null;$('tdSave').disabled=true;$('tdSummary').hidden=true;$('tdSummary').replaceChildren();$('tdRows').replaceChildren();
+ }
+ function resetTableDiff(){
+  tdParsed=null;resetTableDiffReport();$('tdRun').disabled=true;$('tjRun').disabled=true;$('tdKeys').replaceChildren();$('tdStatus').textContent='Входные данные изменились.';
+ }
+ for(const side of ['A','B']){
+  $('td'+side).addEventListener('input',()=>{tdRaw[side]=null;tdReads[side]++;resetTableDiff()});
+  $('tdFormat'+side).addEventListener('input',resetTableDiff);
+  $('tdFile'+side).onchange=async()=>{
+   const input=$('tdFile'+side),file=input.files[0];if(!file)return;
+   const version=++tdReads[side];tdRaw[side]=null;resetTableDiff();$('td'+side).value='';tdBusy[side]=true;input.disabled=true;$('tdPrepare').disabled=true;
+   try{
+    if(file.size>2*1024*1024)throw Error('Файл больше 2 МиБ.');
+    const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(tdReads[side]!==version)return;
+    tdRaw[side]=text;$('td'+side).value=text;$('tdStatus').textContent='Файл прочитан.';
+   }catch(e){if(tdReads[side]===version)$('tdStatus').textContent=e.message}
+   finally{tdBusy[side]=false;input.disabled=false;input.value='';$('tdPrepare').disabled=tdBusy.A||tdBusy.B}
+  };
+ }
+ $('tdPrepare').onclick=()=>{
+  if(tdBusy.A||tdBusy.B)return;resetTableDiff();
+  try{
+   const d={csv:',',scsv:';',tsv:'\t'},a=parseDelimited(tdRaw.A??$('tdA').value,d[$('tdFormatA').value]),b=parseDelimited(tdRaw.B??$('tdB').value,d[$('tdFormatB').value]);
+   if(!a.h.some(x=>b.h.includes(x)))throw Error('Нет общих ключевых столбцов.');
+   tdParsed={a,b};const p=document.createElement('p');p.textContent='Выберите 1–4 ключевых столбца:';$('tdKeys').append(p);
+   for(const [i,name] of a.h.entries()){if(!b.h.includes(name))continue;const label=document.createElement('label'),box=document.createElement('input');box.type='checkbox';box.value=String(i);box.onchange=()=>{resetTableDiffReport();$('tdStatus').textContent='Выбор ключей изменился.'};label.append(box,document.createTextNode(' '+name));$('tdKeys').append(label)}
+   $('tdRun').disabled=a.h.length!==b.h.length||a.h.some(x=>!b.h.includes(x));$('tjRun').disabled=false;$('tdStatus').textContent='Таблицы прочитаны: '+a.rows.length+' и '+b.rows.length+' строк.'+($('tdRun').disabled?' Заголовки различаются: доступно объединение.':'');
+  }catch(e){$('tdStatus').textContent=e.message}
+ };
+ function renderTableDiff(){
+  if(!tdReport)return;
+  const filter=$('tdFilter').value,rows=tdReport.rows.filter(r=>filter==='all'||r.status===filter);
+  const clip=s=>s.length>240?s.slice(0,240)+'…':s;
+  table('tdRows',['Ключ','Статус','Строка до / после','Изменения'],rows.slice(0,200).map(r=>[clip(JSON.stringify(r.key)),tdNames[r.status],(r.beforeLine??'—')+' / '+(r.afterLine??'—'),r.changes?clip(r.changes.map(c=>tdReport.header[c.column]+': '+JSON.stringify(c.before)+' → '+JSON.stringify(c.after)).join(' | ')):'Полная строка в JSON']));
+  $('tdStatus').textContent='Изменений: '+tdReport.rows.length+'. В категории: '+rows.length+'. Показано: '+Math.min(rows.length,200)+'.';
+ }
+ $('tdFilter').onchange=renderTableDiff;
+ $('tdRun').onclick=()=>{
+  if(!tdParsed)return;resetTableDiffReport();
+  try{
+   const keys=[...$('tdKeys').querySelectorAll('input:checked')].map(x=>tdParsed.a.h[Number(x.value)]);
+   tdReport=compareNexusTables(tdParsed.a,tdParsed.b,keys);
+   for(const [name,value] of [['Добавлены',tdReport.counts.added],['Отсутствуют',tdReport.counts.removed],['Изменены',tdReport.counts.changed],['Без изменений',tdReport.counts.same]]){
+    const div=document.createElement('div'),num=document.createElement('strong'),label=document.createElement('span');num.textContent=String(value);label.textContent=name;div.append(num,label);$('tdSummary').append(div)
+   }
+   $('tdSummary').hidden=false;renderTableDiff();$('tdSave').disabled=false;
+  }catch(e){$('tdStatus').textContent=e.message}
+ };
+ $('tdSave').onclick=()=>{if(tdReport)download(new Blob([JSON.stringify(tdReport)],{type:'application/json'}),'nexus-table-diff.json')};
+ $('tjMode').onchange=resetJoinReport;
+ $('tjRun').onclick=()=>{
+  if(!tdParsed)return;resetJoinReport();
+  try{
+   const keys=[...$('tdKeys').querySelectorAll('input:checked')].map(x=>tdParsed.a.h[Number(x.value)]);
+   tjReport=joinNexusTables(tdParsed.a,tdParsed.b,keys,$('tjMode').value);
+   table('tjRows',tjReport.header.slice(0,16),tjReport.rows.slice(0,50).map(r=>r.slice(0,16).map(v=>v===null?'(нет строки)':v.length>240?v.slice(0,240)+'…':v)));
+   const c=tjReport.counts;$('tjStatus').textContent='Совпадений: '+c.matched+'; только A: '+c.leftOnly+'; только B: '+c.rightOnly+'. Результат: '+tjReport.rows.length+' строк.';
+   $('tjJSON').disabled=false;$('tjCSV').disabled=false;
+  }catch(e){$('tjStatus').textContent=e.message}
+ };
+ $('tjJSON').onclick=()=>{if(tjReport)download(new Blob([JSON.stringify(tjReport)],{type:'application/json'}),'nexus-table-join.json')};
+ $('tjCSV').onclick=()=>{if(tjReport)try{download(new Blob([exportNexusJoinCSV(tjReport)],{type:'text/csv;charset=utf-8'}),'nexus-table-join.csv')}catch(e){$('tjStatus').textContent=e.message}};
  let dcResult=null;
  function resetDecimal(){
   dcResult=null;$('dcOutput').value='';$('dcSave').disabled=true;$('dcReuse').disabled=true;$('dcDivision').hidden=$('dcOp').value!=='divide';$('dcStatus').textContent='Входные данные изменились.';
