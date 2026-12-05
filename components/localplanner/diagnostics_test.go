@@ -17,6 +17,7 @@ func TestAssessModel(t *testing.T){
   {"unknown",10,100,false,"unknown"},
   {"missing-size",0,100,true,"unknown"},
   {"missing-memory",10,0,true,"unknown"},
+  {"small-boundary",3,3,true,"pressure"},
  }
  for _,tt:=range tests{t.Run(tt.name,func(t *testing.T){if got:=assessModel(tt.size,tt.available,tt.known);got!=tt.want{t.Fatalf("got %s want %s",got,tt.want)}})}
 }
