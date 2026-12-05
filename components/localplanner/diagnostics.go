@@ -20,11 +20,11 @@ type BenchmarkResult struct{
 }
 type RuntimeModelInfo struct {
  Name string `json:"name"`
- SizeBytes uint64 `json:"sizeBytes,omitempty"`
+ SizeBytes uint64 `json:"sizeBytes"`
  SizeKnown bool `json:"sizeKnown"`
- VRAMBytes uint64 `json:"vramBytes,omitempty"`
+ VRAMBytes uint64 `json:"vramBytes"`
  VRAMKnown bool `json:"vramKnown"`
- ContextLength uint64 `json:"contextLength,omitempty"`
+ ContextLength uint64 `json:"contextLength"`
  ContextKnown bool `json:"contextKnown"`
 }
 type Diagnostics struct{
