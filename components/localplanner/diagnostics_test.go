@@ -80,7 +80,7 @@ func TestDiagnosticsKeepsInventoryWhenRuntimeTelemetryIsUnavailable(t *testing.T
 	if len(result.Models) != 1 || result.Models[0].Name != "qwen:local" {
 		t.Fatalf("model inventory was lost: %+v", result.Models)
 	}
-	if result.RuntimeModelsKnown || len(result.RuntimeModels) != 0 || result.RuntimeNote == "" {
+	if result.RuntimeModelsKnown || result.RuntimeModels == nil || len(result.RuntimeModels) != 0 || result.RuntimeNote == "" {
 		t.Fatalf("unsupported runtime telemetry was misreported: %+v", result)
 	}
 	if result.System.GPUStatus == "" || result.System.GPUs == nil {
