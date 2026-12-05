@@ -2,6 +2,7 @@ import json
 import subprocess
 import shutil
 import sys
+import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -66,6 +67,108 @@ class PlannerTests(unittest.TestCase):
             self.assertTrue(adapter["name"])
             self.assertLessEqual(len(adapter["name"]), 256)
             self.assertFalse(adapter["memoryKnown"])
+
+    def test_linux_drm_sysfs_reports_amd_vram_and_intel_unknown_memory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            fixtures = [
+                ("card0", "vendor", "0x1002"), ("card0", "device", "0x73bf"),
+                ("card0", "product_name", "AMD Radeon RX Test"),
+                ("card0", "mem_info_vram_total", "8589934592"),
+                ("card0", "mem_info_vram_used", "2147483648"),
+                ("card0", "gpu_busy_percent", "37"),
+                ("card1", "vendor", "0x8086"), ("card1", "device", "0x56a0"),
+                ("card0-DP-1", "vendor", "0x1002"), ("card0-DP-1", "device", "0x73bf"),
+                ("cardX", "vendor", "0x1002"), ("cardX", "device", "0x73bf"),
+            ]
+            for card, filename, value in fixtures:
+                target = root / card / "device" / filename
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(value, encoding="ascii")
+            adapters = p.read_linux_drm_adapters(str(root))
+        self.assertEqual(len(adapters), 2)
+        amd, intel = adapters
+        self.assertEqual(amd["vendor"], "AMD")
+        self.assertEqual(amd["name"], "AMD Radeon RX Test")
+        self.assertEqual(amd["memoryTotalBytes"], 8 * 1024**3)
+        self.assertEqual(amd["memoryUsedBytes"], 2 * 1024**3)
+        self.assertEqual(amd["memoryFreeBytes"], 6 * 1024**3)
+        self.assertEqual(amd["utilizationPercent"], 37)
+        self.assertEqual(intel["vendor"], "Intel")
+        self.assertFalse(intel["memoryKnown"])
+        self.assertFalse(intel["utilizationKnown"])
+
+    def test_linux_drm_sysfs_caps_adapter_count(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for index in range(37):
+                device = root / f"card{index}" / "device"
+                device.mkdir(parents=True, exist_ok=True)
+                (device / "vendor").write_text("0x1002", encoding="ascii")
+                (device / "device").write_text("0x73bf", encoding="ascii")
+            adapters = p.read_linux_drm_adapters(str(root))
+        self.assertEqual(len(adapters), 32)
+
+    def test_linux_drm_sysfs_does_not_accept_uint64_overflow(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            fixtures = [
+                ("vendor", "0x1002"), ("device", "0x73bf"),
+                ("mem_info_vram_total", "18446744073709551616"),
+                ("mem_info_vram_used", "1"),
+            ]
+            for filename, value in fixtures:
+                target = root / "card0" / "device" / filename
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(value, encoding="ascii")
+            adapters = p.read_linux_drm_adapters(str(root))
+        self.assertEqual(len(adapters), 1)
+        self.assertFalse(adapters[0]["memoryKnown"])
+
+    def test_detect_gpus_uses_linux_adapter_fallback_without_nvidia_smi(self):
+        adapters = [{"vendor":"AMD","name":"AMD Radeon","memoryKnown":False,"utilizationKnown":False}]
+        with patch.object(p, "detect_platform_display_adapters", return_value=adapters), \
+             patch.object(p.shutil, "which", return_value=None):
+            gpus, status, note = p.detect_gpus()
+        self.assertEqual(gpus, adapters)
+        self.assertEqual(status, "detected")
+        self.assertIn("системный интерфейс", note)
+
+    def test_linux_drm_sysfs_rejects_bad_memory_metrics(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            fixtures = [
+                ("card0", "vendor", "0x1002"), ("card0", "device", "0x73bf"),
+                ("card0", "mem_info_vram_total", "1024"),
+                ("card0", "mem_info_vram_used", "2048"),
+                ("card0", "gpu_busy_percent", "101"),
+            ]
+            for card, filename, value in fixtures:
+                target = root / card / "device" / filename
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(value, encoding="ascii")
+            adapters = p.read_linux_drm_adapters(str(root))
+        self.assertEqual(len(adapters), 1)
+        self.assertFalse(adapters[0]["memoryKnown"])
+        self.assertFalse(adapters[0]["utilizationKnown"])
+
+    def test_detect_gpus_combines_nvidia_measurements_with_other_vendors(self):
+        adapters = [
+            {"vendor":"NVIDIA","name":"NVIDIA PCI adapter","memoryKnown":False,"utilizationKnown":False},
+            {"vendor":"AMD","name":"AMD Radeon","memoryKnown":True,"memoryTotalBytes":4096,
+             "memoryUsedBytes":1024,"memoryFreeBytes":3072,"utilizationKnown":False},
+        ]
+        output = '"NVIDIA GeForce RTX", 8192, 4096, 4096, 25, 560.94\n'
+        result = type("CommandResult", (), {"returncode":0, "stdout":output})()
+        with patch.object(p, "detect_platform_display_adapters", return_value=adapters), \
+             patch.object(p.shutil, "which", return_value="/mock/nvidia-smi"), \
+             patch.object(p.subprocess, "run", return_value=result):
+            gpus, status, note = p.detect_gpus()
+        self.assertEqual(status, "detected")
+        self.assertEqual([gpu["vendor"] for gpu in gpus], ["NVIDIA", "AMD"])
+        self.assertTrue(gpus[0]["memoryKnown"])
+        self.assertTrue(gpus[1]["memoryKnown"])
+        self.assertIn("дополнительные адаптеры", note)
 
     def test_windows_adapter_names_are_classified_without_guessing_memory(self):
         cases = [

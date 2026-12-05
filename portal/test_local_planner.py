@@ -66,6 +66,7 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#localPlannerModel")).to_have_value("mock:local")
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
             expect(page.locator("#localPlannerSystemStatus")).to_contain_text("Mock RTX")
+            expect(page.locator("#localPlannerSystemStatus")).to_contain_text("mock")
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("сейчас нет загруженных моделей")
             expect(page.locator("#localPlannerBenchmark")).to_be_enabled()
             page.locator("#localPlannerBenchmark").click()

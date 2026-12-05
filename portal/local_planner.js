@@ -21,7 +21,8 @@
    return (typeof g.name==='string'?g.name:'NVIDIA GPU')+' ('+memory+utilization+')';
   }).join('; '):system.gpuStatus==='unavailable'?' · GPU: не удалось прочитать телеметрию':
     ' · NVIDIA GPU: телеметрия не обнаружена; другие GPU могут присутствовать';
-  systemStatus.textContent=system.os+' / '+system.arch+' · '+cpu+memory+gpuText;
+  const gpuNote=typeof system.gpuStatusNote==='string'?system.gpuStatusNote.trim():'';
+  systemStatus.textContent=system.os+' / '+system.arch+' · '+cpu+memory+gpuText+(gpuNote?' · '+gpuNote:'');
   runtimeInventory=new Map();
   if(Array.isArray(loadedModels)){
    for(const item of loadedModels)if(item&&typeof item.name==='string')runtimeInventory.set(item.name,item);
