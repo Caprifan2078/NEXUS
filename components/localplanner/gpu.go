@@ -77,6 +77,17 @@ func classifyAdapterVendor(name string) string {
 	}
 }
 
+
+func isVirtualDisplayAdapter(name string) bool {
+	lower := strings.ToLower(name)
+	for _, token := range []string{"remote display", "indirect display", "mirroring", "basic render driver"} {
+		if strings.Contains(lower, token) {
+			return true
+		}
+	}
+	return false
+}
+
 func parseNvidiaSMI(output []byte) ([]GPUInfo, error) {
 	reader := csv.NewReader(strings.NewReader(string(output)))
 	reader.TrimLeadingSpace = true
