@@ -47,4 +47,9 @@ const emptyDiff=draft('diff',{added:0,removed:0,unchanged:1,rows:[{kind:'same',t
 assert.ok(emptyDiff.body.includes('0 из 0'));
 for(const [i,d] of [diffDraft,dupDraft,big,many,emptyDiff].entries())assert.equal(w(empty,{id:'draft'+i,...d}).notes[0].body,d.body);
 assert.throws(()=>draft('bad',{}),/Неизвестный/);
+const searchDraft=draft('search',{query:'мир',caseSensitive:false,checked:2,matchedLines:501,shown:500,truncated:true,skipped:[{file:'bad',fileIndex:2,reason:'invalid'}],fileStats:[{file:'same.txt',fileIndex:1,matchedLines:500,shown:500},{file:'same.txt',fileIndex:3,matchedLines:1,shown:0}]});
+assert.ok(searchDraft.body.includes('Выбор №3'));assert.ok(searchDraft.body.includes('совпадений: 1; фрагментов: 0'));assert.ok(searchDraft.body.includes('Пропущен'));assert.ok(searchDraft.body.includes('500 строками'));
+const qualityDraft=draft('quality',{to:'json',rows:2,cols:1,bytes:15,columnStats:[{name:'field',blank:1,nonBlank:1,formulaLike:1,distinctAtLeast:2,distinctCapped:false,maxLength:6}],text:'SECRET_CELL_VALUE'});
+assert.ok(qualityDraft.body.includes('похожих на формулы (данные): 1'));assert.ok(!qualityDraft.body.includes('SECRET_CELL_VALUE'));
+for(const [i,d] of [searchDraft,qualityDraft].entries())assert.equal(w(empty,{id:'extra'+i,...d}).notes[0].body,d.body);
 console.log('PASS notebook: merge, limits, and bounded report drafts');
