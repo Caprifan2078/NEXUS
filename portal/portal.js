@@ -106,6 +106,7 @@
    const file=$('iwFile').files[0],format=$('iwFormat').value,quality=Number($('iwQuality').value),w=Number($('iwWidth').value),h=Number($('iwHeight').value),up=$('iwUpscale').checked;
    if(!file||file.size>NEXUS_IMAGE_BYTES)throw Error('Выберите файл до 12 МиБ.');
    if(!['image/png','image/jpeg','image/webp'].includes(format)||!Number.isInteger(quality)||quality<1||quality>100)throw Error('Некорректный формат или качество.');
+   if(!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w>NEXUS_IMAGE_EDGE||h>NEXUS_IMAGE_EDGE)throw Error('Укажите целые размеры 1–8192.');
    const bytes=new Uint8Array(await file.arrayBuffer());if(generation!==iwGeneration)return;
    const source=inspectNexusRaster(bytes);
    bitmap=await createImageBitmap(new Blob([bytes],{type:source.mime}),{imageOrientation:'from-image'});if(generation!==iwGeneration)return;
@@ -120,6 +121,7 @@
    const check=inspectNexusRaster(new Uint8Array(await blob.arrayBuffer()));if(generation!==iwGeneration)return;
    if(check.mime!==format||check.width!==out.width||check.height!==out.height)throw Error('Формат или размер результата не совпадает.');
    preview=await createImageBitmap(blob);if(generation!==iwGeneration)return;
+   if(preview.width!==out.width||preview.height!==out.height)throw Error('Размер повторно декодированного результата не совпадает.');
    const target=$('iwPreview'),d=fitNexusRaster(out.width,out.height,640,640);target.width=d.width;target.height=d.height;const p=target.getContext('2d');if(p)p.drawImage(preview,0,0,d.width,d.height);target.hidden=false;
    iwResult={blob,format};table('iwRows',['Показатель','Значение'],[['Исходный размер',source.width+' × '+source.height],['Результат',out.width+' × '+out.height],['Исходный файл, Б',file.size],['Результат, Б',blob.size],['Формат',format]]);
    $('iwSave').disabled=false;$('iwStatus').textContent='Готово.';

@@ -600,6 +600,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#iwFile").set_input_files({"name":"fixture.png","mimeType":"image/png","buffer":png})
     page.locator("#iwWidth").fill("2")
     page.locator("#iwHeight").fill("2")
+    encoded_images={}
     for mime,signature in [("image/png",b"\x89PNG"),("image/jpeg",b"\xff\xd8"),("image/webp",b"RIFF")]:
         page.locator("#iwFormat").select_option(mime)
         page.locator("#iwRun").click()
@@ -607,7 +608,25 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         expect(page.locator("#iwPreview")).to_have_attribute("width","2")
         expect(page.locator("#iwPreview")).to_have_attribute("height","1")
         with page.expect_download() as d:page.locator("#iwSave").click()
-        assert Path(d.value.path()).read_bytes().startswith(signature)
+        encoded_images[mime]=Path(d.value.path()).read_bytes()
+        assert encoded_images[mime].startswith(signature)
+        pixel=page.locator("#iwPreview").evaluate("(e)=>Array.from(e.getContext('2d').getImageData(0,0,1,1).data)")
+        if mime=="image/jpeg":
+            assert pixel[3]==255 and pixel[0]>=245 and abs(pixel[1]-127)<=12 and abs(pixel[2]-127)<=12,pixel
+        else:
+            assert abs(pixel[3]-128)<=1 and pixel[0]>=240 and pixel[1]<=15 and pixel[2]<=15,pixel
+    for mime,encoded in encoded_images.items():
+        page.locator("#iwFile").set_input_files({"name":"roundtrip."+{"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[mime],"mimeType":mime,"buffer":encoded})
+        page.locator("#iwFormat").select_option("image/png")
+        page.locator("#iwRun").click()
+        expect(page.locator("#iwSave")).to_be_enabled(timeout=10000)
+        expect(page.locator("#iwPreview")).to_have_attribute("width","2")
+        expect(page.locator("#iwPreview")).to_have_attribute("height","1")
+    huge=b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",struct.pack(">IIBBBBB",8192,8192,8,6,0,0,0))+png_chunk(b"IDAT",b"x")+png_chunk(b"IEND",b"")
+    page.locator("#iwFile").set_input_files({"name":"huge.png","mimeType":"image/png","buffer":huge})
+    page.locator("#iwRun").click()
+    expect(page.locator("#iwStatus")).to_contain_text("16 Мп")
+    expect(page.locator("#iwSave")).to_be_disabled()
     page.locator("#iwFile").set_input_files({"name":"bad.png","mimeType":"image/png","buffer":b"<svg onload=alert(1)>"})
     expect(page.locator("#iwSave")).to_be_disabled()
     page.locator("#iwRun").click()

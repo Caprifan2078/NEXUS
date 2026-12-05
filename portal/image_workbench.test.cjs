@@ -31,3 +31,20 @@ function testRaster(inspect,fit){
  return {fixtures:9,rejected,seeded:5000};
 }
 console.log('PASS raster preflight',testRaster(inspectNexusRaster,fitNexusRaster));
+
+function testRasterMutations(inspect){
+ const check=(v,m)=>{if(!v)throw Error(m)};
+ // Structurally sufficient header fixtures, intentionally not complete decodable payloads.
+ const png=Uint8Array.from([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,4,0,0,0,2,8,6,0,0,0,0,0,0,0,0,0,0,1,73,68,65,84,1,0,0,0,0,0,0,0,0,73,69,78,68,0,0,0,0]);
+ const jpeg=Uint8Array.from([255,216,255,192,0,8,8,0,2,0,4,0,255,218,0,2,255,217]);
+ const webp=Uint8Array.from([82,73,70,70,18,0,0,0,87,69,66,80,86,80,56,76,5,0,0,0,47,3,64,0,0,0]);
+ let seed=12345678,accepted=0,rejected=0;const rnd=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed/4294967296*n)};
+ for(let i=0;i<6000;i++){
+  const src=[png,jpeg,webp][i%3],b=src.slice(0,rnd(4)===0?rnd(src.length):src.length);
+  for(let n=1+rnd(4);n>0;n--)if(b.length)b[rnd(b.length)]=rnd(256);
+  let r;try{r=inspect(b)}catch(e){if(e instanceof RangeError||e instanceof TypeError)throw e;rejected++;continue}
+  check(Number.isInteger(r.width)&&Number.isInteger(r.height)&&r.width>=1&&r.height>=1&&r.width<=8192&&r.height<=8192&&r.width*r.height<=16000000,'bounded accepted dimensions');accepted++;
+ }
+ return {accepted,rejected,total:accepted+rejected};
+}
+console.log('PASS raster header mutation bounds',testRasterMutations(inspectNexusRaster));
