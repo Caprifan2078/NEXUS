@@ -11,13 +11,15 @@ async function searchNexusDocuments(files,query,caseSensitive=false,progress=()=
  const rows=[],skipped=[];let matchedLines=0,checked=0,decodedBytes=0;
  for(let i=0;i<files.length;i++){
   if(cancelled())return null;
-  const f=files[i];let content;
+  const f=files[i];let content,pageStarts=null;
   try{
    const bytes=await f.arrayBuffer();
    if(bytes.byteLength!==f.size)throw Error('Размер файла изменился.');
    const docx=/\.docx$/i.test(f.name);
-   content=docx?await readNexusDocx(bytes):new TextDecoder('utf-8',{fatal:true}).decode(bytes);
-   const decoded=docx?new TextEncoder().encode(content).length:bytes.byteLength;
+   const pdf=/\.pdf$/i.test(f.name);
+   if(pdf){if(typeof readNexusPdf!=='function')throw Error('PDF доступен только в экспериментальной сборке.');const parsed=await readNexusPdf(bytes,cancelled);content=parsed.text;pageStarts=parsed.pageStarts}
+   else content=docx?await readNexusDocx(bytes):new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+   const decoded=(docx||pdf)?new TextEncoder().encode(content).length:bytes.byteLength;
    if(decodedBytes+decoded>l.totalBytes)throw Error('Лимит извлечённого текста всех файлов: 8 МиБ.');
    decodedBytes+=decoded;
    if(content.includes('\0'))throw Error('Двоичные данные не поддерживаются.');
@@ -26,7 +28,7 @@ async function searchNexusDocuments(files,query,caseSensitive=false,progress=()=
   checked++;
   content=content.replace(/\r\n?/g,'\n');
   // Scan one line at a time: avoid allocating millions of array entries for newline-heavy files.
-  let deadline=performance.now()+12;
+  let deadline=performance.now()+12,pageIndex=0;
   for(let offset=0,n=0;offset<=content.length;n++){
    if(n%1024===0){
     if(cancelled())return null;
@@ -37,10 +39,11 @@ async function searchNexusDocuments(files,query,caseSensitive=false,progress=()=
    const match=re.exec(line);if(!match)continue;
    matchedLines++;
    if(rows.length<l.results){
+    if(pageStarts)while(pageIndex+1<pageStarts.length&&pageStarts[pageIndex+1]<=n)pageIndex++;
     let start=Math.max(0,match.index-45),end=Math.min(line.length,Math.max(start+240,match.index+match[0].length));
     if(start>0&&/[\uDC00-\uDFFF]/.test(line[start]))start--;
     if(end<line.length&&/[\uDC00-\uDFFF]/.test(line[end]))end++;
-    rows.push({file:f.name,fileIndex:i+1,line:n+1,column:match.index+1,snippet:(start?'…':'')+line.slice(start,end)+(end<line.length?'…':'')});
+    rows.push({file:f.name,fileIndex:i+1,line:pageStarts?n-pageStarts[pageIndex]+1:n+1,...(pageStarts?{page:pageIndex+1}:{}),column:match.index+1,snippet:(start?'…':'')+line.slice(start,end)+(end<line.length?'…':'')});
    }
   }
   progress(i+1,files.length);
