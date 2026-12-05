@@ -165,6 +165,18 @@ jobs:
           name: NEXUS-Plan-Windows-x64
           path: components/localplanner/NEXUS-Plan-Windows-x64.exe
           if-no-files-found: error
+      - if: runner.os == 'Linux'
+        working-directory: components/localplanner
+        run: go build -trimpath -o nexus-ai-workspace ./cmd/nexus-workspace
+      - run: python -m pip install playwright==1.51.0
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - if: runner.os == 'Linux'
+        run: python portal/test_native_workspace.py components/localplanner/nexus-ai-workspace
+      - if: runner.os == 'Windows'
+        run: python portal/test_native_workspace.py components/localplanner/NEXUS-AI-Workspace-x64.exe
       - if: runner.os == 'Windows'
         uses: actions/upload-artifact@v6
         with:
