@@ -37,6 +37,7 @@ jobs:
             portal/portal.js
             portal/duplicate_core.js
             portal/integrity_core.js
+            portal/text_diff.js
             components/convert/convert_core.js
             components/rename/rename_core.js
           if-no-files-found: error
@@ -83,6 +84,8 @@ jobs:
         run: node components/convert/convert_test.js
       - name: Check checksum manifest engine
         run: node portal/integrity_core.test.cjs
+      - name: Test exact text comparison
+        run: node portal/text_diff.test.cjs
       - name: Test duplicate scanner snapshot integrity
         run: node portal/duplicate_core.test.cjs
   shared-searchrank:
