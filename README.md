@@ -69,3 +69,14 @@ Run against explicitly installed local models (replace MODEL_A and MODEL_B with 
 python scripts\planner_benchmark.py --model MODEL_A --model MODEL_B > planner-benchmark.json
 ```
 One to four models, 48 requests per model, sequential execution; no automatic model download or plan execution. Progress goes to stderr, final JSON to stdout. Report includes corpus and planner source SHA-256, model digest before/after when available, per-language/category metrics, and elapsed request times including installed-model checks. A digest mismatch invalidates a fair comparison. Timing includes loading and transport, not just inference; repeat runs and use comparable hardware/settings. Correctness requires exact tool set, literal query and case-sensitivity flag. Only explicit structurally valid empty plans count as refusals. Transport/malformed-response failures are errors, never correct refusals. The false-accept rate counts valid executable plans on unsupported cases. Tests validate evaluation arithmetic with synthetic oracle and deliberately incorrect outputs; those tests do not measure real model accuracy. Use cloud-disabled local Ollama; socket timeout is not a hard total runtime deadline.
+
+### Optional integrated local planner workspace
+With Python 3.10+ and an already-installed, cloud-disabled local Ollama model, run from the repository root (replace MODEL with its exact installed name):
+
+```cmd
+python scripts\local_planner_workspace.py --model MODEL
+```
+
+This optional mode opens a browser workspace on a random loopback port. In "Комплексная проверка файлов", enter the task and choose "Сформировать план". The returned plan is placed in the existing editable JSON draft; review it, explicitly apply it and separately run the audit on selected files. No manual copying is needed. The standard standalone HTML and Windows EXE still have network-disabled CSP and do not include this server. There are no additional Python runtime dependencies. Stop the optional server with Ctrl+C; do not share its session URL.
+
+The server exposes only the session page and its JSON planning endpoint, checks exact Host and Origin plus a random session token, rejects oversized and malformed requests, disables caching and framing, and permits one inference request at a time. Only task text is sent to Ollama; selected files and audit results remain inside the browser. The planner still needs user review, and localhost is not isolation from other software on the same machine. Disable Ollama cloud features and restrict its network access if confidentiality is required. Cancelling the browser wait does not guarantee cancellation of model inference. Browser and HTTP regression tests use mock inference; actual model accuracy and native interactive launch are not established by these tests.

@@ -75,6 +75,7 @@ jobs:
       - if: runner.os == 'Windows'
         run: python -m playwright install chromium
       - run: python portal/test_browser.py
+      - run: python portal/test_local_planner.py
       - run: python portal/bundle.py
       - name: Test standalone HTML from a separate directory
         run: |
