@@ -9,6 +9,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
 calls=[]
+benchmark_calls=[]
 class Ollama(BaseHTTPRequestHandler):
     def log_message(self,*_):
         pass
@@ -23,20 +24,38 @@ class Ollama(BaseHTTPRequestHandler):
         if self.path!="/api/tags":
             self.send_error(404)
             return
-        self.send_json({"models":[{"name":"mock:local"},{"name":"skip-cloud"}]})
+        self.send_json({"models":[{"name":"mock:local","size":1024,"details":{"parameter_size":"tiny","quantization_level":"Q4"}},{"name":"skip-cloud"}]})
     def do_POST(self):
+        body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path=="/api/generate":
+            benchmark_calls.append(body)
+            self.send_json({"done":True,"total_duration":1500000000,"load_duration":500000000,
+                "prompt_eval_count":15,"prompt_eval_duration":200000000,
+                "eval_count":96,"eval_duration":800000000})
+            return
         if self.path!="/api/chat":
             self.send_error(404)
             return
-        body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         calls.append(body)
         self.send_json({"done":True,"done_reason":"stop","message":{"role":"assistant",
             "content":json.dumps({"schema":"nexus-audit-plan-v1","steps":[{"tool":"search","query":"hello","caseSensitive":False}]})}})
 
 exe=Path(sys.argv[1]).resolve(strict=True)
+planner_exe=Path(sys.argv[2]).resolve(strict=True)
 with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
     thread=threading.Thread(target=server.serve_forever,daemon=True)
     thread.start()
+    cli=subprocess.run([str(planner_exe),"-list","-port",str(server.server_port),"-timeout","10"],
+                       capture_output=True,text=True,encoding="utf-8",timeout=15)
+    assert cli.returncode==0,cli.stderr
+    diagnostics=json.loads(cli.stdout)
+    assert diagnostics["system"]["cpuThreads"]>=1
+    assert any(item["name"]=="mock:local" for item in diagnostics["models"])
+    cli=subprocess.run([str(planner_exe),"-benchmark","-model","mock:local","-port",str(server.server_port),"-timeout","10"],
+                       capture_output=True,text=True,encoding="utf-8",timeout=15)
+    assert cli.returncode==0,cli.stderr
+    assert json.loads(cli.stdout)["tokensPerSecond"]==120.0
+    assert len(benchmark_calls)==1
     process=subprocess.Popen([str(exe),"-no-open","-ollama-port",str(server.server_port),"-timeout","10"],
                              stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf-8")
     lines=queue.Queue()
@@ -55,8 +74,16 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             page.goto(url+"#audit")
             expect(page.locator("#audit")).to_be_visible()
             expect(page.locator("#localPlannerModelsStatus")).to_contain_text("Доступно локальных моделей: 1")
+            expect(page.locator("#localPlannerSystemStatus")).to_contain_text("потоков CPU")
             expect(page.locator("#localPlannerGenerate")).to_be_disabled()
             page.locator("#localPlannerModel").select_option("mock:local")
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("Размер файла")
+            page.locator("#localPlannerBenchmark").click()
+            expect(page.locator("#localPlannerBenchmarkStatus")).to_contain_text("Скорость генерации: 120.0 токенов/с")
+            assert len(benchmark_calls)==2 and benchmark_calls[-1]["model"]=="mock:local"
+            expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("mock:local")
+            assert benchmark_calls[-1]["options"]["num_predict"]==96
+            assert "find hello" not in json.dumps(benchmark_calls)
             page.locator("#auditFiles").set_input_files({"name":"private.txt","mimeType":"text/plain","buffer":b"hello"})
             page.locator("#localPlannerTask").fill("find hello")
             page.locator("#localPlannerGenerate").click()

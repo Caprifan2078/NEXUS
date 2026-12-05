@@ -12,6 +12,8 @@ import (
 )
 type mockWorkspaceBackend struct{}
 func(mockWorkspaceBackend)Models(context.Context)([]string,error){return []string{"test:local"},nil}
+func(mockWorkspaceBackend)Diagnostics(context.Context)(Diagnostics,error){return Diagnostics{System:System(),Models:[]ModelInfo{{Name:"test:local",SizeBytes:100,Fit:"headroom"}},Note:"test"},nil}
+func(mockWorkspaceBackend)Benchmark(_ context.Context,model string)(BenchmarkResult,error){if model!="test:local"{return BenchmarkResult{},errors.New("unknown model")};return BenchmarkResult{Model:model,TotalDurationMs:10,LoadDurationMs:2,PromptTokens:12,PromptEvalDurationMs:1,OutputTokens:32,GenerationDurationMs:4,TokensPerSecond:8000},nil}
 func(mockWorkspaceBackend)Generate(ctx context.Context,model,task string)(Plan,error){
  switch task{
  case "unsupported":return Plan{},ErrUnsupported
@@ -37,8 +39,12 @@ func TestWorkspace(t *testing.T){
   b,e:=io.ReadAll(r.Body);if e!=nil{t.Fatal(e)};return r.StatusCode,b
  }
  status,b:=post("models","{}",origin,token,"");if status!=200||!strings.Contains(string(b),"test:local"){t.Fatalf("models %d %s",status,b)}
+ status,b=post("diagnostics","{}",origin,token,"");if status!=200||!strings.Contains(string(b),`"fit":"headroom"`)||!strings.Contains(string(b),`"preferred":"test:local"`){t.Fatalf("diagnostics %d %s",status,b)}
+ status,b=post("benchmark",`{"model":"test:local"}`,origin,token,"");if status!=200||!strings.Contains(string(b),`"tokensPerSecond":8000`){t.Fatalf("benchmark %d %s",status,b)}
  for _,test:=range []struct{path,body,origin,token,host string;code int}{
   {"models","{}","https://example.invalid",token,"",403},
+  {"benchmark",`{"model":"cloud:latest"}`,origin,token,"",400},
+  {"benchmark",`{"model":"test:local","extra":true}`,origin,token,"",400},
   {"models","{}",origin,"wrong","",403},
   {"models","{}",origin,token,"example.invalid",404},
   {"models",`{"x":1}`,origin,token,"",400},

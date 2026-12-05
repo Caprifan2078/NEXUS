@@ -16,6 +16,8 @@ import (
 
 type Backend interface {
  Models(context.Context)([]string,error)
+ Diagnostics(context.Context)(Diagnostics,error)
+ Benchmark(context.Context,string)(BenchmarkResult,error)
  Generate(context.Context,string,string)(Plan,error)
 }
 type Workspace struct{
@@ -26,7 +28,7 @@ type Workspace struct{
 func (w *Workspace) Serve()error{e:=w.server.Serve(w.listener);if errors.Is(e,http.ErrServerClosed){return nil};return e}
 func (w *Workspace) Close()error{return w.server.Close()}
 
-// Start binds only loopback, and serves the embedded page and two authenticated endpoints.
+// Start binds only loopback, and serves the embedded page and four authenticated endpoints.
 func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.Duration)(*Workspace,error){
  if len(html)==0||len(html)>4<<20||backend==nil||timeout<time.Second||timeout>600*time.Second||preferred!=""&&!validName(preferred){return nil,errors.New("invalid workspace settings")}
  var secret [32]byte
@@ -47,7 +49,7 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   fail:=func(status int,msg string){send(status,map[string]string{"error":msg})}
   if r.Host!=host||r.URL.RawQuery!=""||r.URL.RawPath!=""||r.URL.ForceQuery{fail(404,"Not found");return}
   if r.Method=="GET"&&r.URL.Path==path{w.Header().Set("Content-Type","text/html; charset=utf-8");_,_=w.Write(page);return}
-  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"plan"){fail(404,"Not found");return}
+  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"benchmark"&&r.URL.Path!=path+"plan"){fail(404,"Not found");return}
   header:=func(k,v string)bool{a:=r.Header.Values(k);return len(a)==1&&subtle.ConstantTimeCompare([]byte(a[0]),[]byte(v))==1}
   if !header("Origin",origin)||!header("X-Nexus-Session",token){fail(403,"Invalid local session");return}
   if !header("Content-Type","application/json")||len(r.TransferEncoding)!=0{fail(415,"Expected JSON");return}
@@ -55,9 +57,14 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   data,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,16<<10));if e!=nil||int64(len(data))!=r.ContentLength{fail(400,"Invalid body");return}
   value,e:=strictValue(data,16<<10);if e!=nil{fail(400,"Некорректный JSON.");return}
   discovery:=r.URL.Path==path+"models"
+  diagnostics:=r.URL.Path==path+"diagnostics"
+  benchmark:=r.URL.Path==path+"benchmark"
   var task,model string
-  if discovery{
+  if discovery||diagnostics{
    if _,ok:=object(value);!ok{fail(400,"Invalid discovery request");return}
+  }else if benchmark{
+   m,ok:=object(value,"model");if !ok{fail(400,"Некорректная модель.");return}
+   var valid bool;model,valid=m["model"].(string);if !valid||!validName(model){fail(400,"Некорректная модель.");return}
   }else{
    m,ok:=object(value,"task","model");if !ok{fail(400,"Некорректная задача.");return}
    var valid bool;task,valid=m["task"].(string);if !valid||jsTrim(task)==""||len(task)>MaxTask||strings.ContainsRune(task,0){fail(400,"Некорректная задача.");return}
@@ -66,14 +73,25 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   select{case slots<-struct{}{}:defer func(){<-slots}();default:fail(429,"Модель ещё обрабатывает запрос.");return}
   // Keep the slot until the upstream request ends, even if the browser aborts.
   // Ollama may continue inference after transport cancellation.
-  duration:=timeout;if discovery&&duration>5*time.Second{duration=5*time.Second}
+  duration:=timeout;if (discovery||diagnostics)&&duration>5*time.Second{duration=5*time.Second}
   ctx,cancel:=context.WithTimeout(r.Context(),duration);defer cancel()
-  if discovery{
+  if discovery||diagnostics{
+   if diagnostics{
+    result,e:=backend.Diagnostics(ctx)
+    if e==nil{for _,item:=range result.Models{if item.Name==preferred{result.Preferred=preferred;break}}}
+    if e!=nil{fail(503,"Не удалось проверить оборудование и локальные модели.");return}
+    send(200,result);return
+   }
    names,e:=backend.Models(ctx);if e!=nil{fail(503,"Ollama недоступна. Запустите локальный сервер и обновите список.");return}
    if names==nil{names=[]string{}}
    var selected any
    for _,name:=range names{if name==preferred{selected=name}}
    send(200,map[string]any{"models":names,"preferred":selected});return
+  }
+  if benchmark{
+   result,e:=backend.Benchmark(ctx,model)
+   if e!=nil{fail(502,"Не удалось измерить производительность локальной модели.");return}
+   send(200,result);return
   }
   plan,e:=backend.Generate(ctx,model,task)
   if errors.Is(e,ErrUnsupported){fail(422,"Модель не предложила поддерживаемый план.");return}

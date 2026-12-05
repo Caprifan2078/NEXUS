@@ -13,7 +13,6 @@ import (
  "net/http"
  "regexp"
  "strconv"
- "sort"
  "strings"
  "time"
  "unicode/utf16"
@@ -142,18 +141,9 @@ func(c *Client)request(ctx context.Context,method,path string,body any)(map[stri
 func validName(s string)bool{return namePattern.MatchString(s)&&!strings.Contains(strings.ToLower(s),"cloud")}
 func remote(v any)bool{if v==nil{return false};s,ok:=v.(string);return !ok||s!=""}
 func(c *Client)Models(ctx context.Context)([]string,error){
- r,e:=c.request(ctx,"GET","/api/tags",nil);if e!=nil{return nil,e}
- entries,ok:=r["models"].([]any);if !ok{return nil,errors.New("invalid installed model list")}
- count:=map[string]int{};allowed:=map[string]bool{}
- for _,v:=range entries{
-  m,ok:=v.(map[string]any);if !ok{continue}
-  name,ok:=m["name"].(string);if !ok||!validName(name){continue}
-  count[name]++;allowed[name]=!remote(m["remote_host"])&&!remote(m["remote_model"])
- }
- names:=[]string{}
- for n,num:=range count{if num==1&&allowed[n]{names=append(names,n)}}
- // Stable order is part of the discovery contract.
- sort.Strings(names)
+ inventory,e:=c.Inventory(ctx);if e!=nil{return nil,e}
+ names:=make([]string,0,len(inventory))
+ for _,model:=range inventory{names=append(names,model.Name)}
  return names,nil
 }
 
