@@ -5,13 +5,13 @@ const delimiters={csv:',',scsv:';',tsv:'\t'};
 function fail(s){throw new Error(s)}
 function bounded(s){if(typeof s!=='string')fail('Ожидался исходный текст.');if(s.length>MAX||encoder.encode(s).length>MAX)fail('Лимит исходного текста: 2 МиБ.');if(s.includes('\0')||/[\uD800-\uDFFF]/u.test(s))fail('Недопустимый символ в исходном тексте.');return s.replace(/^\uFEFF/,'')}
 function headers(h){if(!h.length||h.length>COLS||h.some(x=>!x.trim())||new Set(h).size!==h.length)fail('Заголовки должны быть непустыми, уникальными (до 128).');return h}
-function parseDelimited(s,d){s=bounded(s);if(!s.length)fail('Нет данных.');let rows=[],row=[],field='',state=0,ended=false,cells=0;
+function parseDelimited(s,d,{allowEmptyRows=false}={}){if(!Object.values(delimiters).includes(d)||typeof allowEmptyRows!=='boolean')fail('Некорректный разделитель или режим.');s=bounded(s);if(!s.length)fail('Нет данных.');let rows=[],row=[],field='',state=0,ended=false,cells=0;
  function put(){if(row.length>=COLS||++cells>CELLS)fail('Превышен лимит столбцов или ячеек.');row.push(field);field='';state=0}
  function line(){put();if(rows.length>=ROWS+1)fail('Лимит 20 000 строк данных.');rows.push(row);row=[];ended=true}
  for(let i=0;i<s.length;i++){const c=s[i];ended=false;if(state===2){if(c==='"'){if(s[i+1]==='"'){field+='"';i++}else state=3}else field+=c;continue}
  if(c===d){put();continue}if(c==='\r'||c==='\n'){if(c==='\r'&&s[i+1]==='\n')i++;line();continue}
  if(state===3)fail('Лишний символ после закрывающей кавычки: строка '+(rows.length+1));if(c==='"'){if(state!==0)fail('Кавычка внутри неэкранированного поля.');state=2}else{field+=c;state=1}}
- if(state===2)fail('Незакрытая кавычка.');if(!ended)line();const h=headers(rows.shift());if(!rows.length)fail('Нужна хотя бы одна строка данных.');if(rows.some(r=>r.length!==h.length))fail('Число полей не совпадает с заголовком.');return {h,rows,typed:0}}
+ if(state===2)fail('Незакрытая кавычка.');if(!ended)line();const h=headers(rows.shift());if(!rows.length&&!allowEmptyRows)fail('Нужна хотя бы одна строка данных.');if(rows.some(r=>r.length!==h.length))fail('Число полей не совпадает с заголовком.');return {h,rows,typed:0}}
 // Restricted JSON table grammar: scalar tokens only. Preserve numeric lexemes exactly.
 function parseJSON(s){s=bounded(s);let i=0,h=null,rows=[],typed=0,cells=0;
  const ws=/[\x20\t\r\n]*/y, str=/"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/y, scalar=/-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;

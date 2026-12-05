@@ -1,6 +1,25 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
+ function bindTextSource(inputId,fileId,statusId,limit,invalidate,setBusy,validate=()=>{},preserveBom=false){
+  const buffer=createNexusTextBuffer(),input=$(inputId),picker=$(fileId);let busy=false;
+  input.addEventListener('input',()=>{buffer.edit();invalidate()});
+  picker.addEventListener('change',async()=>{
+   const f=picker.files[0];if(!f||busy)return;
+   const token=buffer.begin();invalidate();busy=true;picker.disabled=true;setBusy(true);
+   $(statusId).textContent='Чтение файла…';
+   try{
+    if(f.size>limit)throw Error('Файл превышает лимит '+limit+' байт.');
+    const bytes=await f.arrayBuffer();if(bytes.byteLength!==f.size)throw Error('Размер файла изменился.');
+    if(!buffer.current(token))return;
+    const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:preserveBom}).decode(bytes);
+    validate(text);
+    if(buffer.commit(token,text)){input.value=text;$(statusId).textContent='Файл прочитан. Переносы сохранены до редактирования.'}
+   }catch(e){if(buffer.current(token))$(statusId).textContent='Импорт не выполнен: '+e.message+' Предыдущий текст сохранён.'}
+   finally{busy=false;picker.value='';picker.disabled=false;setBusy(false)}
+  });
+  return {value:()=>buffer.value(input.value),busy:()=>busy};
+ }
  const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding','tableprofile','decimalcalc','tablediff','datecalc','uuidwork','colorwork','imagework'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
@@ -193,7 +212,7 @@
  $('dtSave').onclick=()=>{if(dtReport)download(new Blob([JSON.stringify(dtReport,null,2)],{type:'application/json'}),'nexus-date-calculation.json')};
  let tdParsed=null,tdReport=null,tjReport=null;
  function resetJoinReport(){tjReport=null;$('tjJSON').disabled=true;$('tjCSV').disabled=true;$('tjRows').replaceChildren();$('tjStatus').textContent='Результат ещё не рассчитан.'}
- const tdRaw={A:null,B:null},tdReads={A:0,B:0},tdBusy={A:false,B:false};
+ const tdSources={},tdBusy={A:false,B:false};
  const tdNames={added:'Добавлена',removed:'Отсутствует',changed:'Изменена'};
  function resetTableDiffReport(){
   resetJoinReport();tdReport=null;$('tdSave').disabled=true;$('tdSummary').hidden=true;$('tdSummary').replaceChildren();$('tdRows').replaceChildren();
@@ -202,23 +221,13 @@
   tdParsed=null;resetTableDiffReport();$('tdRun').disabled=true;$('tjRun').disabled=true;$('tdKeys').replaceChildren();$('tdStatus').textContent='Входные данные изменились.';
  }
  for(const side of ['A','B']){
-  $('td'+side).addEventListener('input',()=>{tdRaw[side]=null;tdReads[side]++;resetTableDiff()});
+  tdSources[side]=bindTextSource('td'+side,'tdFile'+side,'tdStatus',2*1024*1024,resetTableDiff,b=>{tdBusy[side]=b;$('tdPrepare').disabled=tdBusy.A||tdBusy.B});
   $('tdFormat'+side).addEventListener('input',resetTableDiff);
-  $('tdFile'+side).onchange=async()=>{
-   const input=$('tdFile'+side),file=input.files[0];if(!file)return;
-   const version=++tdReads[side];tdRaw[side]=null;resetTableDiff();$('td'+side).value='';tdBusy[side]=true;input.disabled=true;$('tdPrepare').disabled=true;
-   try{
-    if(file.size>2*1024*1024)throw Error('Файл больше 2 МиБ.');
-    const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(tdReads[side]!==version)return;
-    tdRaw[side]=text;$('td'+side).value=text;$('tdStatus').textContent='Файл прочитан.';
-   }catch(e){if(tdReads[side]===version)$('tdStatus').textContent=e.message}
-   finally{tdBusy[side]=false;input.disabled=false;input.value='';$('tdPrepare').disabled=tdBusy.A||tdBusy.B}
-  };
  }
  $('tdPrepare').onclick=()=>{
   if(tdBusy.A||tdBusy.B)return;resetTableDiff();
   try{
-   const d={csv:',',scsv:';',tsv:'\t'},a=parseDelimited(tdRaw.A??$('tdA').value,d[$('tdFormatA').value]),b=parseDelimited(tdRaw.B??$('tdB').value,d[$('tdFormatB').value]);
+   const d={csv:',',scsv:';',tsv:'\t'},a=parseDelimited(tdSources.A.value(),d[$('tdFormatA').value],{allowEmptyRows:true}),b=parseDelimited(tdSources.B.value(),d[$('tdFormatB').value],{allowEmptyRows:true});
    if(!a.h.some(x=>b.h.includes(x)))throw Error('Нет общих ключевых столбцов.');
    tdParsed={a,b};const p=document.createElement('p');p.textContent='Выберите 1–4 ключевых столбца:';$('tdKeys').append(p);
    for(const [i,name] of a.h.entries()){if(!b.h.includes(name))continue;const label=document.createElement('label'),box=document.createElement('input');box.type='checkbox';box.value=String(i);box.onchange=()=>{resetTableDiffReport();$('tdStatus').textContent='Выбор ключей изменился.'};label.append(box,document.createTextNode(' '+name));$('tdKeys').append(label)}
@@ -290,30 +299,21 @@
   }catch(e){$('deStatus').textContent=e.message}
  };
  $('deSave').onclick=()=>{if(deResult)download(new Blob([JSON.stringify(deResult,null,2)],{type:'application/json'}),'nexus-expression.json')};
- let tpParsed=null,tpReport=null,tpGeneration=0,tpLoading=false;
+ let tpParsed=null,tpReport=null;
  function resetProfileReport(){
   tpReport=null;$('tpSave').disabled=true;$('tpSummary').hidden=true;$('tpSummary').replaceChildren();$('tpRows').replaceChildren();$('tpDistribution').hidden=true;$('tpHistogramColumn').replaceChildren();$('tpHistogram').replaceChildren();
  }
  function resetProfile(){
-  tpGeneration++;tpParsed=null;resetProfileReport();$('tpRun').disabled=true;$('tpColumns').replaceChildren();$('tpStatus').textContent='Входные данные изменились.';
+  tpParsed=null;resetProfileReport();$('tpRun').disabled=true;$('tpColumns').replaceChildren();$('tpStatus').textContent='Входные данные изменились.';
  }
- for(const id of ['tpInput','tpFormat'])$(id).addEventListener('input',resetProfile);
+ const profileSource=bindTextSource('tpInput','tpFile','tpStatus',2*1024*1024,resetProfile,b=>{$('tpPrepare').disabled=b});
+ $('tpFormat').addEventListener('input',resetProfile);
  $('tpDecimal').addEventListener('input',()=>{resetProfileReport();$('tpStatus').textContent='Рассчитайте статистику заново.'});
- $('tpFile').onchange=async()=>{
-  resetProfile();const file=$('tpFile').files[0],generation=tpGeneration;if(!file)return;
-  tpLoading=true;$('tpPrepare').disabled=true;$('tpFile').disabled=true;$('tpInput').value='';
-  try{
-   if(file.size>2*1024*1024)throw Error('Файл больше 2 МиБ.');
-   const s=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(generation!==tpGeneration)return;
-   $('tpInput').value=s;$('tpStatus').textContent='Файл прочитан. Выберите разделитель.';
-  }catch(e){if(generation===tpGeneration)$('tpStatus').textContent=e.message}
-  finally{tpLoading=false;$('tpPrepare').disabled=false;$('tpFile').disabled=false}
- };
  $('tpPrepare').onclick=()=>{
-  if(tpLoading)return;resetProfile();
+  if(profileSource.busy())return;resetProfile();
   try{
    const d={csv:',',scsv:';',tsv:'\t'}[$('tpFormat').value];
-   tpParsed=parseDelimited($('tpInput').value,d);
+   tpParsed=parseDelimited(profileSource.value(),d);
    const p=document.createElement('p');p.textContent='Выберите столбцы для приблизительной числовой статистики (необязательно):';$('tpColumns').append(p);
    for(const [i,name] of tpParsed.h.entries()){
     const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=String(i);
@@ -353,15 +353,16 @@
   }catch(e){$('tpStatus').textContent=e.message}
  };
  $('tpSave').onclick=()=>{if(tpReport)download(new Blob([JSON.stringify(tpReport,null,2)],{type:'application/json'}),'nexus-table-profile.json')};
- let encodingResult=null;
+ let encodingResult=null;const encodingSource=createNexusTextBuffer();
  function resetEncoding(){
   encodingResult=null;$('encOutput').value='';$('encSave').disabled=true;$('encSwap').disabled=true;$('encStatus').textContent='Входные данные изменились.';
  }
- for(const id of ['encInput','encFormat','encDirection'])$(id).addEventListener('input',resetEncoding);
+ $('encInput').addEventListener('input',()=>{encodingSource.edit();resetEncoding()});
+ for(const id of ['encFormat','encDirection'])$(id).addEventListener('input',resetEncoding);
  $('encRun').onclick=()=>{
   resetEncoding();
   try{
-   encodingResult=transformNexusEncoding($('encInput').value,$('encFormat').value,$('encDirection').value);
+   encodingResult=transformNexusEncoding(encodingSource.value($('encInput').value),$('encFormat').value,$('encDirection').value);
    $('encOutput').value=encodingResult.text;
    $('encStatus').textContent='Готово: '+encodingResult.inputUnits+' → '+encodingResult.outputUnits+' единиц UTF-16.';
    $('encSave').disabled=false;$('encSwap').disabled=encodingResult.outputUnits>ENCODING_LIMIT;
@@ -369,7 +370,7 @@
  };
  $('encSwap').onclick=()=>{
   if(!encodingResult||encodingResult.outputUnits>ENCODING_LIMIT)return;
-  $('encInput').value=encodingResult.text;
+  encodingSource.commit(encodingSource.begin(),encodingResult.text);$('encInput').value=encodingResult.text;
   $('encDirection').value=encodingResult.direction==='encode'?'decode':'encode';
   resetEncoding();$('encStatus').textContent='Обратная операция подготовлена. Нажмите «Преобразовать».';
  };
@@ -465,50 +466,32 @@
   }catch(e){if(rxJob)stopRegex(e.message);else{if(worker)worker.terminate();if(url)URL.revokeObjectURL(url);$('rxStatus').textContent=e.message}}
  };
  $('rxSave').onclick=()=>{if(rxReport)download(new Blob([JSON.stringify(rxReport,null,2)],{type:'application/json'}),'nexus-regex.json')};
- let jwResult=null,jwGeneration=0,jwLoading=false;
- function resetJSONWork(){jwGeneration++;jwResult=null;$('jwOutput').value='';$('jwStats').replaceChildren();$('jwSave').disabled=true;$('jwStatus').textContent='Входные данные изменились.'}
- $('jwInput').addEventListener('input',resetJSONWork);$('jwMode').addEventListener('change',resetJSONWork);
- $('jwFile').onchange=async()=>{
-  resetJSONWork();const generation=jwGeneration,file=$('jwFile').files[0];if(!file)return;
-  $('jwInput').value='';jwLoading=true;$('jwRun').disabled=true;$('jwFile').disabled=true;
-  try{
-   if(file.size>JSON_WORK_LIMIT)throw Error('Файл больше 256 КиБ.');
-   const input=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(generation!==jwGeneration)return;
-   $('jwInput').value=input;$('jwStatus').textContent='Файл прочитан. Проверьте JSON.';
-  }catch(e){if(generation===jwGeneration)$('jwStatus').textContent=e.message}
-  finally{jwLoading=false;$('jwRun').disabled=false;$('jwFile').disabled=false}
- };
+ let jwResult=null;
+ function resetJSONWork(){jwResult=null;$('jwOutput').value='';$('jwStats').replaceChildren();$('jwSave').disabled=true;$('jwStatus').textContent='Входные данные изменились.'}
+ const jsonSource=bindTextSource('jwInput','jwFile','jwStatus',JSON_WORK_LIMIT,resetJSONWork,b=>{$('jwRun').disabled=b});
+ $('jwMode').addEventListener('change',resetJSONWork);
  $('jwRun').onclick=()=>{
-  if(jwLoading)return;resetJSONWork();
-  try{const r=formatNexusJSON($('jwInput').value,$('jwMode').value);jwResult=r;$('jwOutput').value=r.text;
+  if(jsonSource.busy())return;resetJSONWork();
+  try{const r=formatNexusJSON(jsonSource.value(),$('jwMode').value);jwResult=r;$('jwOutput').value=r.text;
    table('jwStats',['Показатель','Значение'],[['Значения',r.stats.values],['Объекты',r.stats.objects],['Массивы',r.stats.arrays],['Ключи',r.stats.keys],['Глубина',r.stats.maxDepth],['Входные байты',r.inputBytes],['Выходные байты',r.outputBytes]]);
    $('jwStatus').textContent='JSON корректен. Оригинал не изменён.';$('jwSave').disabled=false;
   }catch(e){$('jwStatus').textContent=e.message}
  };
  $('jwSave').onclick=()=>{if(jwResult)download(new Blob([jwResult.text],{type:'application/json'}),'nexus-formatted.json')};
- let twResult=null,twGeneration=0;
- function invalidateTextWork(){twGeneration++;twResult=null;$('twOutput').value='';$('twStats').replaceChildren();$('twSave').disabled=true;$('twStatus').textContent='Входные данные изменились.'}
- $('twInput').addEventListener('input',invalidateTextWork);
+ let twResult=null;
+ function invalidateTextWork(){twResult=null;$('twOutput').value='';$('twStats').replaceChildren();$('twSave').disabled=true;$('twStatus').textContent='Входные данные изменились.'}
+ const textSource=bindTextSource('twInput','twFile','twStatus',TEXT_WORK_LIMIT,invalidateTextWork,b=>{$('twRun').disabled=b},textWorkStats,true);
  $('twOp').addEventListener('change',invalidateTextWork);
- $('twFile').onchange=async()=>{
-  invalidateTextWork();const generation=twGeneration,file=$('twFile').files[0];if(!file)return;
-  $('twInput').value='';
-  try{
-   if(file.size>TEXT_WORK_LIMIT)throw Error('Файл больше 256 КиБ.');
-   const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(generation!==twGeneration)return;
-   textWorkStats(text);$('twInput').value=text;$('twStatus').textContent='Файл прочитан. Выберите операцию.';
-  }catch(e){if(generation===twGeneration)$('twStatus').textContent=e.message}
- };
  $('twRun').onclick=()=>{
-  invalidateTextWork();
+  if(textSource.busy())return;invalidateTextWork();
   try{
-   const r=transformNexusText($('twInput').value,$('twOp').value);twResult=r;$('twOutput').value=r.text;
+   const r=transformNexusText(textSource.value(),$('twOp').value);twResult=r;$('twOutput').value=r.text;
    table('twStats',['Показатель','До','После'],[['Байты UTF-8',r.before.bytes,r.after.bytes],['Символы',r.before.characters,r.after.characters],['Слова',r.before.words,r.after.words],['Строки',r.before.lines,r.after.lines]]);
    $('twStatus').textContent=r.changed?'Предпросмотр изменённого текста. Оригинал не изменён.':'Текст не изменился.';$('twSave').disabled=false;
   }catch(e){$('twStatus').textContent=e.message}
  };
  $('twSave').onclick=()=>{if(twResult)download(new Blob([twResult.text],{type:'text/plain;charset=utf-8'}),'nexus-text.txt')};
- let notebook={version:1,notes:[]},noteId=null,noteDirty=false,bookDirty=false,noteBusy=false,backupPending=false;
+ let notebook={version:1,notes:[]},noteId=null,noteTitleRaw=null,noteBodyRaw=null,noteDirty=false,bookDirty=false,noteBusy=false,backupPending=false;
  const noteMsg=s=>$('noteStatus').textContent=s;
  document.addEventListener('nexus-knowledge-search',e=>{const d=e.detail;if(!d||typeof d.query!=='string')return;try{d.results=rankKnowledge(notebook.notes,d.query,{morphology:d.morphology!==false})}catch(err){d.error=err.message}});
  document.addEventListener('nexus-knowledge-browse',e=>{const d=e.detail;if(!d)return;try{d.result=browseKnowledge(notebook.notes,d.page)}catch(err){d.error=err.message}});
@@ -531,7 +514,7 @@
  }
  function noteOpen(id){
   const n=notebook.notes.find(x=>x.id===id);noteId=n?n.id:null;
-  $('noteTitle').value=n?n.title:'';$('noteBody').value=n?n.body:'';
+  noteTitleRaw=n?n.title:null;$('noteTitle').value=n?n.title:'';noteBodyRaw=n?n.body:null;$('noteBody').value=n?n.body:'';
   noteDirty=false;noteList();
  }
  function allowNoteSwitch(){return !noteDirty||window.confirm('Отменить несохранённые изменения заметки?')}
@@ -539,7 +522,7 @@
   if(noteBusy||!allowNoteSwitch())return false;
   noteOpen(null);
   $('noteTitle').value=title.slice(0,NOTE_LIMITS.title);
-  $('noteBody').value=body.slice(0,NOTE_LIMITS.body);
+  noteBodyRaw=body.slice(0,NOTE_LIMITS.body);$('noteBody').value=noteBodyRaw;
   noteDirty=true;noteControls();noteMsg(origin+' Проверьте текст и сохраните заметку.');
   location.hash='notes';navigate();$('noteTitle').focus();return true;
  }
@@ -556,13 +539,13 @@
   noteDirty=true;noteControls();noteMsg('Черновик из поиска. Проверьте текст и сохраните заметку.');
   location.hash='notes';navigate();$('noteTitle').focus();
  }
- for(const id of ['noteTitle','noteBody'])$(id).addEventListener('input',()=>{noteDirty=true;noteControls();noteMsg('Есть несохранённые изменения. Сначала сохраните заметку.')});
+ for(const id of ['noteTitle','noteBody'])$(id).addEventListener('input',()=>{if(id==='noteBody')noteBodyRaw=null;else noteTitleRaw=null;noteDirty=true;noteControls();noteMsg('Есть несохранённые изменения. Сначала сохраните заметку.')});
  $('noteQuery').oninput=noteList;
  $('noteList').onchange=()=>{const id=$('noteList').value;if(allowNoteSwitch()){noteOpen(id);noteMsg('Заметка открыта.')}else noteList()};
  $('noteNew').onclick=()=>{if(allowNoteSwitch()){noteOpen(null);noteMsg('Новая заметка.')}};
  $('noteSave').onclick=()=>{if(noteBusy||!noteDirty)return;try{
   const id=noteId||crypto.randomUUID();
-  notebook=writeNotebookNote(notebook,{id,title:$('noteTitle').value,body:$('noteBody').value});
+  notebook=writeNotebookNote(notebook,{id,title:noteTitleRaw??$('noteTitle').value,body:noteBodyRaw??$('noteBody').value});
   bookDirty=true;backupPending=false;knowledgeChanged();noteOpen(id);noteMsg('Сохранено в памяти страницы. Скачайте блокнот JSON для постоянного хранения.');
  }catch(e){noteMsg(e.message)}};
  $('noteDelete').onclick=()=>{if(noteBusy||noteDirty||!noteId||!window.confirm('Удалить выбранную заметку из блокнота?'))return;
@@ -629,7 +612,7 @@
   $('diffSave').disabled=false;
  }catch(e){$('diffStatus').textContent=e.message}};
  $('diffSave').onclick=()=>{if(diffResult)download(new Blob([JSON.stringify(diffResult,null,2)],{type:'application/json'}),'nexus-text-diff.json')};
- let result=null,entries=null,selected=[],busy=false,readGeneration=0;
+ let result=null,entries=null,selected=[],busy=false;
  function table(target,head,rows){
   const root=$(target);root.replaceChildren();if(!rows.length)return;
   const t=document.createElement('table'),h=document.createElement('tr');
@@ -641,14 +624,10 @@
  }
  function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
  function invalidate(){result=null;$('saveTable').disabled=true;$('result').value='';$('quality').replaceChildren()}
- for(const id of ['source','from','to','allow'])$(id).addEventListener('input',()=>{readGeneration++;invalidate();$('convertStatus').textContent='Данные изменились. Выполните конвертацию.'});
- $('tableFile').addEventListener('change',async()=>{
-  const f=$('tableFile').files[0],gen=++readGeneration;invalidate();$('source').value='';if(!f)return;
-  try{if(f.size>2*1024*1024)throw Error('Лимит 2 МиБ');const text=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());if(gen!==readGeneration)return;$('source').value=text;$('convertStatus').textContent='Файл открыт.'}
-  catch(e){if(gen===readGeneration)$('convertStatus').textContent=e.message}
- });
- $('convertBtn').onclick=()=>{invalidate();try{
-  const to=$('to').value;result={...convert($('source').value,$('from').value,to,$('allow').checked),to};
+ const convertSource=bindTextSource('source','tableFile','convertStatus',2*1024*1024,invalidate,b=>{$('convertBtn').disabled=b});
+ for(const id of ['from','to','allow'])$(id).addEventListener('input',()=>{invalidate();$('convertStatus').textContent='Параметры изменились. Выполните конвертацию.'});
+ $('convertBtn').onclick=()=>{if(convertSource.busy())return;invalidate();try{
+  const to=$('to').value;result={...convert(convertSource.value(),$('from').value,to,$('allow').checked),to};
   $('result').value=result.text;$('convertStatus').textContent=result.rows+' строк · '+result.cols+' столбцов · '+result.bytes+' байт';
   table('quality',['Столбец','Пустые','Непустые','Похожи на формулы','Различные'],result.columnStats.map(c=>[c.name,c.blank,c.nonBlank,c.formulaLike,c.distinctAtLeast+(c.distinctCapped?'+':'')]));
   $('saveTable').disabled=false;

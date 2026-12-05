@@ -24,3 +24,7 @@ function testUUID(make,inspect,list){
  return {fixtures:12,rejected,generated:40000};
 }
 console.log('PASS UUID workbench',testUUID(nexusUUIDBatch,inspectNexusUUID,inspectNexusUUIDList));
+
+const assertUUID=require('node:assert/strict');
+assertUUID.deepEqual(inspectNexusUUIDList('\n00000000-0000-4000-8000-000000000000\r\r\nbad').rows.map(r=>r.line),[2,4]);
+assertUUID.equal(inspectNexusUUID('00000000-0000-4000-8000-000000000000\n').valid,false);

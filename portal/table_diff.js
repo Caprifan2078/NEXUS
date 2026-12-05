@@ -2,7 +2,7 @@
 // Exact text keys and cell comparisons; no coercion, formula execution or writes.
 function compareNexusTables(before,after,keys){
  function validate(t){
-  if(!t||!Array.isArray(t.h)||t.h.length<1||t.h.length>128||t.h.some(x=>typeof x!=='string'||!x.trim())||new Set(t.h).size!==t.h.length||!Array.isArray(t.rows)||t.rows.length<1||t.rows.length>20000||t.h.length*t.rows.length>250000)throw Error('Некорректная структура таблицы.');
+  if(!t||!Array.isArray(t.h)||t.h.length<1||t.h.length>128||t.h.some(x=>typeof x!=='string'||!x.trim())||new Set(t.h).size!==t.h.length||!Array.isArray(t.rows)||t.rows.length>20000||t.h.length*t.rows.length>250000)throw Error('Некорректная структура таблицы.');
   let budget=0;
   for(const row of t.rows){
    if(!Array.isArray(row)||row.length!==t.h.length||row.some(x=>typeof x!=='string'))throw Error('Некорректная строка.');
@@ -48,7 +48,7 @@ function compareNexusTables(before,after,keys){
 function joinNexusTables(left,right,keys,mode='left'){
  if(!['inner','left','full'].includes(mode))throw Error('Неизвестный тип объединения.');
  function index(t,side){
-  if(!t||!Array.isArray(t.h)||t.h.length<1||t.h.length>128||t.h.some(x=>typeof x!=='string'||!x.trim())||new Set(t.h).size!==t.h.length||!Array.isArray(t.rows)||!t.rows.length||t.rows.length>20000||t.h.length*t.rows.length>250000)throw Error('Некорректная структура таблицы.');
+  if(!t||!Array.isArray(t.h)||t.h.length<1||t.h.length>128||t.h.some(x=>typeof x!=='string'||!x.trim())||new Set(t.h).size!==t.h.length||!Array.isArray(t.rows)||t.rows.length>20000||t.h.length*t.rows.length>250000)throw Error('Некорректная структура таблицы.');
   if(!Array.isArray(keys)||keys.length<1||keys.length>4||new Set(keys).size!==keys.length||keys.some(k=>!t.h.includes(k)))throw Error('Выберите 1–4 общих ключевых столбца.');
   const indices=keys.map(k=>t.h.indexOf(k)),fields=t.h.map((_,i)=>i).filter(i=>!indices.includes(i)),map=new Map();let budget=0;
   for(let i=0;i<t.rows.length;i++){

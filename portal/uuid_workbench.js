@@ -24,7 +24,7 @@ function nexusUUIDBatch(version,count,random,now){
  return rows;
 }
 function inspectNexusUUID(value){
- if(typeof value!=='string'||value.length>80||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))return {valid:false};
+ if(typeof value!=='string'||value.length!==36||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))return {valid:false};
  const id=value.toLowerCase(),hex=id.replace(/-/g,'');
  if(hex==='0'.repeat(32))return {valid:true,id,kind:'nil',version:null,timestamp:null};
  if(hex==='f'.repeat(32))return {valid:true,id,kind:'max',version:null,timestamp:null};
@@ -34,13 +34,13 @@ function inspectNexusUUID(value){
 }
 function inspectNexusUUIDList(text){
  if(typeof text!=='string'||text.length>262144)throw Error('Список слишком велик.');
- const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ const lines=text.split(/\r\n|\r|\n/).map((x,i)=>({text:x.trim(),line:i+1})).filter(x=>x.text);
  if(lines.length>5000)throw Error('До 5000 идентификаторов.');
  const seen=new Set(),rows=[];let valid=0,invalid=0,duplicates=0;
- for(const [i,line] of lines.entries()){
+ for(const {text:line,line:number} of lines){
   const info=inspectNexusUUID(line);let duplicate=false;
   if(info.valid){valid++;duplicate=seen.has(info.id);if(duplicate)duplicates++;seen.add(info.id)}else invalid++;
-  rows.push({line:i+1,input:line.slice(0,80),...info,duplicate});
+  rows.push({line:number,input:line.slice(0,80),...info,duplicate});
  }
  return {version:1,kind:'nexus-uuid-inspection',valid,invalid,duplicates,rows};
 }
