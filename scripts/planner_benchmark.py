@@ -114,9 +114,15 @@ def main():
         for model in args.model:
             print("Evaluating " + model, file=sys.stderr)
             # Fail fast for unreachable or unavailable model before 48 repeated requests.
-            planner.check_local_model(model, port=args.port, timeout=args.timeout)
-            results.append(evaluate(cases, model, port=args.port, timeout=args.timeout,
-                progress=lambda r: print(r["id"]+" "+r["outcome"], file=sys.stderr)))
+            metadata = planner.check_local_model(model, port=args.port, timeout=args.timeout)
+            result = evaluate(cases, model, port=args.port, timeout=args.timeout,
+                progress=lambda r: print(r["id"]+" "+r["outcome"], file=sys.stderr))
+            final_metadata = planner.check_local_model(model, port=args.port, timeout=args.timeout)
+            digest_before, digest_after = metadata.get("digest"), final_metadata.get("digest")
+            result["model_digest_before"] = digest_before if isinstance(digest_before,str) else None
+            result["model_digest_after"] = digest_after if isinstance(digest_after,str) else None
+            result["model_digest_stable"] = digest_before == digest_after if isinstance(digest_before,str) and isinstance(digest_after,str) else None
+            results.append(result)
         report = {"schema":"nexus-planner-benchmark-v1", "corpus_sha256":digest,
                   "planner_sha256":hashlib.sha256(Path(planner.__file__).read_bytes()).hexdigest(),
                   "socket_timeout_seconds":args.timeout, "models":results}
