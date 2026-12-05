@@ -27,7 +27,7 @@
    pressure:'Высокий риск нехватки системной RAM при загрузке этой модели.',
    unknown:'Оценить совместимость по доступной RAM не удалось.'
   };
-  modelFit.textContent=(descriptions[item.fit]||descriptions.unknown)+size+(meta?' '+meta+'.':'')+' Это грубая оценка по размеру файла, не гарантия: VRAM, контекст, runtime overhead и фактическую скорость она не измеряет.';
+  modelFit.textContent=(descriptions[item.fit]||descriptions.unknown)+size+(meta?' '+meta+'.':'')+' Это грубая оценка по размеру файла, не гарантия: VRAM, контекст и runtime overhead она не измеряет. Скорость можно проверить отдельным тестом ниже.';
  }
  async function post(path){
   const response=await fetch('./'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:'{}',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(10000)});
@@ -36,7 +36,7 @@
  }
  async function discover(){
   if(active||discovering)return;
-  discovering=true;const previous=model.value;controls();modelsStatus.textContent='Проверка локальной Ollama…';
+  discovering=true;const previous=model.value;controls();modelsStatus.textContent='Проверка локальной Ollama…';benchmarkStatus.textContent='Обновление списка: прежний результат измерения сброшен.';
   inventory=new Map();
   try{
    let {response,data}=await post('diagnostics'),rich=response.status!==404;
@@ -77,7 +77,7 @@
   }catch(e){if(active===controller)benchmarkStatus.textContent=controller.signal.aborted?'Измерение отменено. Модель могла завершать текущий запрос.':String(e.message||e)}
   finally{if(active===controller){active=null;controls();cancel.disabled=true}}
  };
- model.onchange=()=>{controls();renderFit();status.textContent='Модель изменена. Существующий черновик не изменён.'};
+ model.onchange=()=>{controls();renderFit();benchmarkStatus.textContent='Выбрана другая модель. Запустите тест для неё.';status.textContent='Модель изменена. Существующий черновик не изменён.'};
  refresh.onclick=discover;
  controls();discover();
  editor.addEventListener('input',()=>editorRevision++);
