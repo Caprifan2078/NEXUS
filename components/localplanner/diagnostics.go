@@ -5,6 +5,7 @@ import (
  "encoding/json"
  "errors"
  "sort"
+ "strconv"
 )
 type Diagnostics struct{
  System SystemInfo `json:"system"`
@@ -24,7 +25,7 @@ func(c *Client)Inventory(ctx context.Context)([]ModelInfo,error){
  for name,n:=range count{
   if n!=1||!allowed[name]{continue}
   raw:=records[name];var size uint64
-  if number,ok:=raw["size"].(json.Number);ok{size,_=number.Int64();if number.String()!=""&&size<0{size=0}}
+  if number,ok:=raw["size"].(json.Number);ok{size,_=strconv.ParseUint(number.String(),10,64)}
   details,_:=raw["details"].(map[string]any)
   parameter,_:=details["parameter_size"].(string);quantization,_:=details["quantization_level"].(string)
   models=append(models,ModelInfo{Name:name,SizeBytes:size,ParameterSize:parameter,Quantization:quantization,Fit:assessModel(size,system.MemoryAvailableBytes,system.MemoryKnown)})
