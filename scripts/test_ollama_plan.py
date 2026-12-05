@@ -82,6 +82,7 @@ class PlannerTests(unittest.TestCase):
                 self.assertFalse(item["utilizationKnown"])
         self.assertIsNone(p.windows_display_adapter_info("Microsoft Remote Display Adapter"))
         self.assertIsNone(p.windows_display_adapter_info("Mirroring Adapter", 0x8))
+        self.assertIsNone(p.windows_display_adapter_info("Microsoft Basic Render Driver"))
 
     def test_nvidia_smi_parser_handles_memory_and_n_a(self):
         rows = p.parse_nvidia_smi(
