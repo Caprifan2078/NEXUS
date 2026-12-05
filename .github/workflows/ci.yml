@@ -39,6 +39,7 @@ jobs:
             portal/integrity_core.js
             portal/text_diff.js
             portal/document_search.js
+            portal/notes_core.js
             components/convert/convert_core.js
             components/rename/rename_core.js
           if-no-files-found: error
@@ -85,6 +86,8 @@ jobs:
         run: node components/convert/convert_test.js
       - name: Check checksum manifest engine
         run: node portal/integrity_core.test.cjs
+      - name: Test notebook import and merge
+        run: node portal/notes_core.test.cjs
       - name: Test local document search
         run: node portal/document_search.test.cjs
       - name: Test exact text comparison

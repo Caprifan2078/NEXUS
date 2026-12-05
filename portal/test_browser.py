@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     assert page.locator("#home").is_visible()
     assert page.locator("#convert").is_hidden()
-    assert page.locator("#home .home-grid a").count()==6
+    assert page.locator("#home .home-grid a").count()==7
     page.locator("#home a[href='#convert']").click()
     assert page.locator("#convert").is_visible()
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -102,9 +102,35 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert report["matchedLines"]==2
     page.locator("#docCase").check()
     assert page.locator("#docSave").is_disabled()
+    page.locator("nav a[href='#notes']").click()
+    page.locator("#noteTitle").fill("Договор")
+    page.locator("#noteBody").fill("Привет <svg onload=alert(1)>")
+    assert page.locator("#noteExport").is_disabled()
+    page.locator("#noteSave").click()
+    assert page.locator("#noteList option").count()==1
+    with page.expect_download() as d:page.locator("#noteExport").click()
+    backup=Path(d.value.path()).read_bytes()
+    book=json.loads(backup)
+    assert book["notes"][0]["body"]=="Привет <svg onload=alert(1)>"
+    page.locator("#noteQuery").fill("привет")
+    assert page.locator("#noteList option").count()==1
+    page.locator("#noteQuery").fill("")
+    page.locator("#noteImport").set_input_files({"name":"notes.json","mimeType":"application/json","buffer":backup})
+    page.wait_for_function("document.getElementById('noteStatus').textContent.includes('Добавлено заметок: 0')")
+    book["notes"][0]["title"]="Конфликт"
+    page.locator("#noteImport").set_input_files({"name":"conflict.json","mimeType":"application/json","buffer":json.dumps(book).encode()})
+    page.wait_for_function("document.getElementById('noteStatus').textContent.includes('Конфликт ID')")
+    assert page.locator("#noteList option").first.inner_text()=="Договор"
+    page.once("dialog",lambda d:d.accept())
+    page.locator("#noteDelete").click()
+    assert page.locator("#noteList option").count()==0
+    page.locator("#noteImport").set_input_files({"name":"notes.json","mimeType":"application/json","buffer":backup})
+    page.wait_for_function("document.getElementById('noteStatus').textContent.includes('Добавлено заметок: 1')")
+    assert page.locator("#noteList option").count()==1
+    with page.expect_download() as d:page.locator("#noteExport").click()
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","integrity"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity"):
             page.locator(f"nav a[href='#{name}']").click()
             assert page.locator("#"+name).is_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
