@@ -27,7 +27,7 @@ type GPUInfo struct {
 
 // detectGPUs uses a fixed, read-only NVIDIA query. It never invokes a shell.
 // Missing NVIDIA telemetry is reported as unsupported, not as proof that no GPU exists.
-func detectGPUs(ctx context.Context) ([]GPUInfo, string, string) {
+func detectNvidiaGPUs(ctx context.Context) ([]GPUInfo, string, string) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -60,6 +60,32 @@ func detectGPUs(ctx context.Context) ([]GPUInfo, string, string) {
 		return []GPUInfo{}, "not-detected", "Доступный источник телеметрии не сообщил об адаптерах NVIDIA."
 	}
 	return gpus, "detected", "Данные GPU получены локально через nvidia-smi."
+}
+
+
+func classifyAdapterVendor(name string) string {
+	lower := strings.ToLower(name)
+	switch {
+	case strings.Contains(lower, "nvidia"), strings.Contains(lower, "geforce"), strings.Contains(lower, "quadro"), strings.Contains(lower, "tesla"):
+		return "NVIDIA"
+	case strings.Contains(lower, "amd"), strings.Contains(lower, "radeon"):
+		return "AMD"
+	case strings.Contains(lower, "intel"), strings.Contains(lower, "arc"):
+		return "Intel"
+	default:
+		return "Unknown"
+	}
+}
+
+
+func isVirtualDisplayAdapter(name string) bool {
+	lower := strings.ToLower(name)
+	for _, token := range []string{"remote display", "indirect display", "mirroring", "basic render driver"} {
+		if strings.Contains(lower, token) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseNvidiaSMI(output []byte) ([]GPUInfo, error) {

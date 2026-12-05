@@ -53,3 +53,34 @@ func TestParseNvidiaSMIAllowsUnknownOptionalMetrics(t *testing.T) {
 		t.Fatalf("unknown metrics were misreported: %+v", gpus)
 	}
 }
+
+func TestClassifyAdapterVendor(t *testing.T) {
+	cases := map[string]string{
+		"NVIDIA GeForce RTX 4070": "NVIDIA",
+		"AMD Radeon RX 7900 XTX":  "AMD",
+		"Intel(R) Arc Graphics":   "Intel",
+		"Intel UHD Graphics":      "Intel",
+		"Microsoft Basic Display Adapter": "Unknown",
+	}
+	for name, want := range cases {
+		if got := classifyAdapterVendor(name); got != want {
+			t.Errorf("classifyAdapterVendor(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestVirtualDisplayAdapterFilter(t *testing.T) {
+	for _, name := range []string{
+		"Microsoft Remote Display Adapter",
+		"Indirect Display Adapter",
+		"Mirroring Driver",
+		"Microsoft Basic Render Driver",
+	} {
+		if !isVirtualDisplayAdapter(name) {
+			t.Errorf("expected %q to be filtered", name)
+		}
+	}
+	if isVirtualDisplayAdapter("Microsoft Basic Display Adapter") {
+		t.Fatal("generic hardware display adapter should remain visible")
+	}
+}
