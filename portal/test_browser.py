@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
-    assert page.locator("#home .home-grid a").count()==8
+    assert page.locator("#home .home-grid a").count()==9
     page.locator("#taskRequest").fill("найди одинаковые файлы")
     page.locator("#taskSuggest").click()
     assert page.locator("#taskSuggestions a").count()==1
@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#toolSearch").fill("несуществующий инструмент")
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==8
+    assert page.locator(".home-grid a:visible").count()==9
     page.locator("#home a[href='#convert']").click()
     expect(page.locator("#convert")).to_be_visible(timeout=5000)
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -253,9 +253,22 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#twFile").set_input_files({"name":"bad.txt","mimeType":"text/plain","buffer":b"\xff"})
     expect(page.locator("#twStatus")).not_to_have_text("Входные данные изменились.")
     expect(page.locator("#twSave")).to_be_disabled()
+    page.locator("nav a[href='#jsonwork']").click()
+    expect(page.locator("#jsonwork")).to_be_visible()
+    page.locator("#jwInput").fill('{"n":90071992547409931234567890,"s":"<svg onload=alert(1)>"}')
+    page.locator("#jwMode").select_option("compact")
+    page.locator("#jwRun").click()
+    expect(page.locator("#jwOutput")).to_have_value('{"n":90071992547409931234567890,"s":"<svg onload=alert(1)>"}')
+    with page.expect_download() as d:page.locator("#jwSave").click()
+    assert b"90071992547409931234567890" in Path(d.value.path()).read_bytes()
+    page.locator("#jwInput").fill('{"a":1,"\\u0061":2}')
+    expect(page.locator("#jwSave")).to_be_disabled()
+    page.locator("#jwRun").click()
+    expect(page.locator("#jwStatus")).to_contain_text("Повторяющийся ключ")
+    expect(page.locator("#jwSave")).to_be_disabled()
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

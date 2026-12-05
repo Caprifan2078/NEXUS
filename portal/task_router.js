@@ -24,6 +24,7 @@ function routeNexusTask(input,capabilities={}) {
  if(compare&&text)add('textdiff','Построчное сравнение двух текстов');
  if(search&&(text||starts('фраз','слов','phrase','word')||(document&&(has('внутри','inside','within')||/\bsearch\s+(?:in|through)\b/.test(q)||/(?:^|\s)поиск\s+по\s+документ/.test(q))))&&!starts('дубликат','duplicate','одинаков','identical'))add('docsearch','Поиск фразы в локальных документах');
  if((text||starts('пробел','строк','слов','whitespace'))&&starts('сортир','нормализ','обработ','подсчет','посчитай','sort','normalize','count'))add('textwork','Статистика и обработка текста');
+ if(has('json')&&starts('форматир','валидир','провер','minify','pretty','validate','format'))add('jsonwork','Проверка структуры и форматирование JSON');
  if(starts('замет','блокнот','notebook','note')||has('notes'))add('notes','Создание и поиск заметок');
  // Do not suggest a format we cannot read, even if other search words match.
  if((has('xlsx','xls','pptx','ppt','ocr')&&found.some(x=>x.id==='docsearch'||x.id==='convert'))||(has('pdf')&&found.some(x=>x.id==='convert'||(x.id==='docsearch'&&capabilities.pdf!==true))))return {status:'manual',tools:[]};

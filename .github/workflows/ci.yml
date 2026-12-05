@@ -164,6 +164,7 @@ jobs:
             portal/notes_file.js
             portal/knowledge_core.js
             portal/text_workbench.js
+            portal/json_workbench.js
             portal/task_router.js
             components/convert/convert_core.js
             components/rename/rename_core.js
@@ -213,6 +214,8 @@ jobs:
         run: node portal/integrity_core.test.cjs
       - name: Test bounded notebook retrieval
         run: node portal/knowledge_core.test.cjs
+      - name: Test lossless JSON workbench
+        run: node portal/json_workbench.test.cjs
       - name: Test text workbench
         run: node portal/text_workbench.test.cjs
       - name: Test local task routing
