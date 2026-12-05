@@ -46,13 +46,14 @@ class WorkspaceServer(ThreadingHTTPServer):
     daemon_threads = True
     block_on_close = False
 
-    def __init__(self, model, ollama_port=11434, timeout=120, *, generate=planner.generate_plan, discover=planner.list_local_models):
+    def __init__(self, model, ollama_port=11434, timeout=120, *, generate=planner.generate_plan, discover=planner.list_local_models, benchmark=planner.benchmark_model):
         self.token = secrets.token_hex(32)
         self.model = model
         self.ollama_port = ollama_port
         self.model_timeout = timeout
         self.generate = generate
         self.discover = discover
+        self.benchmark = benchmark
         self.inference_slot = threading.BoundedSemaphore(1)
         self.html = workspace_html(self.token)
         super().__init__(("127.0.0.1", 0), WorkspaceHandler)
@@ -100,7 +101,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         s = self.server
-        if not self.header_is("Host", s.host) or self.path not in (s.page_path + "plan", s.page_path + "models"):
+        if not self.header_is("Host", s.host) or self.path not in (s.page_path + "plan", s.page_path + "models", s.page_path + "benchmark"):
             self.error(404, "Not found")
             return
         if not self.header_is("Origin", s.origin) or not self.header_is("X-Nexus-Session", s.token):
@@ -127,14 +128,23 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     raise ValueError("Invalid discovery request")
                 self.model_list()
                 return
-            if type(obj) is not dict or set(obj) not in ({"task"}, {"task", "model"}) or type(obj["task"]) is not str:
-                raise ValueError("Invalid request")
-            task = obj["task"]
-            model = obj.get("model", s.model)
-            if not planner.is_local_model_name(model):
-                raise ValueError("Invalid model")
-            if not task.strip() or "\0" in task or len(task.encode("utf-8")) > planner.MAX_TASK:
-                raise ValueError("Invalid task")
+            is_benchmark = self.path == s.page_path + "benchmark"
+            if is_benchmark:
+                if type(obj) is not dict or set(obj) != {"model"}:
+                    raise ValueError("Invalid benchmark request")
+                model = obj["model"]
+                if not planner.is_local_model_name(model):
+                    raise ValueError("Invalid model")
+                task = None
+            else:
+                if type(obj) is not dict or set(obj) not in ({"task"}, {"task", "model"}) or type(obj["task"]) is not str:
+                    raise ValueError("Invalid request")
+                task = obj["task"]
+                model = obj.get("model", s.model)
+                if not planner.is_local_model_name(model):
+                    raise ValueError("Invalid model")
+                if not task.strip() or "\0" in task or len(task.encode("utf-8")) > planner.MAX_TASK:
+                    raise ValueError("Invalid task")
         except (ValueError, UnicodeError, OSError):
             self.error(400, "Некорректная задача.")
             return
@@ -142,13 +152,20 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.error(429, "Модель ещё обрабатывает предыдущий запрос.")
             return
         try:
+            if is_benchmark:
+                result = s.benchmark(model, port=s.ollama_port, timeout=s.model_timeout)
+                self.reply(200, json.dumps(result, ensure_ascii=False).encode("utf-8"))
+                return
             plan = s.generate(task, model, port=s.ollama_port, timeout=s.model_timeout)
             plan = planner.normalize_plan(json.dumps(plan, ensure_ascii=False))
             self.reply(200, json.dumps({"plan":plan}, ensure_ascii=False).encode("utf-8"))
         except planner.UnsupportedTask:
             self.error(422, "Модель не предложила поддерживаемый план.")
         except (ValueError, OSError):
-            self.error(502, "Не удалось получить корректный план локальной модели.")
+            if is_benchmark:
+                self.error(502, "Не удалось измерить производительность локальной модели.")
+            else:
+                self.error(502, "Не удалось получить корректный план локальной модели.")
         finally:
             s.inference_slot.release()
 
