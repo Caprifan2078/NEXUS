@@ -74,7 +74,7 @@
   inventory=new Map();runtimeInventory=new Map();
   try{
    let {response,data}=await post('diagnostics'),rich=response.status!==404;
-   if(!rich){({response,data}=await post('models'));systemStatus.textContent='Оборудование не проверяется в этом режиме. Доступен только список моделей.'}
+   if(!rich){({response,data}=await post('models'));systemStatus.textContent='Оборудование не проверяется в этом режиме. Доступен только список моделей.';runtimeStatus.textContent='Этот режим не предоставляет сведения о загруженных моделях.'}
    if(!response.ok)throw Error(data.error||'Не удалось получить список моделей.');
    let names;
    if(rich){
@@ -91,7 +91,7 @@
    model.value=names.includes(previous)?previous:names.includes(data.preferred)?data.preferred:'';
    modelsStatus.textContent=names.length?'Доступно локальных моделей: '+names.length+'.':'Нет доступных локальных моделей. Установите модель в Ollama и обновите список.';
    renderFit();
-  }catch(e){model.replaceChildren(new Option('Выберите модель',''));inventory.clear();systemStatus.textContent='Не удалось получить диагностику оборудования.';modelsStatus.textContent=String(e.message||e);renderFit()}
+  }catch(e){model.replaceChildren(new Option('Выберите модель',''));inventory.clear();runtimeInventory.clear();systemStatus.textContent='Не удалось получить диагностику оборудования.';runtimeStatus.textContent='Состояние загруженных моделей недоступно.';modelsStatus.textContent=String(e.message||e);renderFit()}
   finally{discovering=false;controls()}
  }
  benchmark.onclick=async()=>{
