@@ -33,6 +33,8 @@
  function noteControls(){
   $('noteSave').disabled=noteBusy||!noteDirty;
   $('noteExport').disabled=noteBusy||noteDirty;
+  $('noteWriteFile').hidden=typeof window.showSaveFilePicker!=='function';
+  $('noteWriteFile').disabled=noteBusy||noteDirty;
   $('noteBackupConfirm').hidden=!backupPending;
   $('noteBackupConfirm').disabled=noteBusy||noteDirty;
   $('noteDelete').disabled=noteBusy||noteDirty||!noteId;
@@ -49,6 +51,19 @@
   noteDirty=false;noteList();
  }
  function allowNoteSwitch(){return !noteDirty||window.confirm('Отменить несохранённые изменения заметки?')}
+ function openNoteDraft(title,body,origin){
+  if(noteBusy||!allowNoteSwitch())return false;
+  noteOpen(null);
+  $('noteTitle').value=title.slice(0,NOTE_LIMITS.title);
+  $('noteBody').value=body.slice(0,NOTE_LIMITS.body);
+  noteDirty=true;noteControls();noteMsg(origin+' Проверьте текст и сохраните заметку.');
+  location.hash='notes';navigate();$('noteTitle').focus();return true;
+ }
+ document.addEventListener('nexus-ai-note',e=>{
+  const d=e.detail;if(!d||typeof d.question!=='string'||typeof d.answer!=='string'||typeof d.model!=='string')return;
+  const body='Модель: '+d.model+'\nВопрос: '+d.question+'\n\nОтвет (не проверен):\n'+d.answer;
+  d.accepted=openNoteDraft('Ответ ИИ: '+d.question,body,'Черновик из локального ИИ.');
+ });
  function draftFromMatch(row,query){
   if(noteBusy){$('docStatus').textContent='Импорт блокнота ещё выполняется.';return}
   if(!allowNoteSwitch())return;
@@ -69,6 +84,15 @@
  }catch(e){noteMsg(e.message)}};
  $('noteDelete').onclick=()=>{if(noteBusy||noteDirty||!noteId||!window.confirm('Удалить выбранную заметку из блокнота?'))return;
   notebook={version:1,notes:notebook.notes.filter(n=>n.id!==noteId)};bookDirty=true;backupPending=false;noteOpen(null);noteMsg('Удалено из памяти. Ранее скачанные файлы не изменены. Скачайте обновлённый блокнот.')};
+ $('noteWriteFile').onclick=async()=>{
+  if(noteBusy||noteDirty||typeof window.showSaveFilePicker!=='function')return;
+  noteBusy=true;noteControls();
+  try{
+   const r=await saveVerifiedNotebookFile(notebook,options=>window.showSaveFilePicker(options));
+   bookDirty=false;backupPending=false;noteMsg('Файл записан и проверен: '+r.name+' · '+r.bytes+' байт.');
+  }catch(e){noteMsg(e.name==='AbortError'?'Сохранение отменено.':'Запись не подтверждена: '+e.message)}
+  finally{noteBusy=false;noteControls()}
+ };
  $('noteExport').onclick=()=>{if(noteBusy||noteDirty)return;
   download(new Blob([JSON.stringify(notebook)],{type:'application/json'}),'nexus-notes.json');
   backupPending=true;noteControls();noteMsg('Загрузка запущена. Проверьте файл и подтвердите сохранение.');};
@@ -86,7 +110,7 @@
   }catch(e){noteMsg('Импорт не выполнен: '+e.message)}
   finally{$('noteImport').value='';noteBusy=false;noteControls()}
  };
- window.addEventListener('beforeunload',e=>{if(noteDirty||bookDirty){e.preventDefault();e.returnValue=''}});
+ window.addEventListener('beforeunload',e=>{if(noteDirty||bookDirty||noteBusy){e.preventDefault();e.returnValue=''}});
  noteList();
  let docResult=null,docBusy=false,docGeneration=0;
  function clearDoc(){docResult=null;$('docSave').disabled=true;$('docRows').replaceChildren();$('docSkipped').replaceChildren()}

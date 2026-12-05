@@ -1,0 +1,24 @@
+# Scope and release readiness
+
+The original NEXUS roadmap is 90 directions, not seven portal panels. The canonical numbered registry and full Flow source have not been imported into this repository. Do not equate panel count, prototype functionality, test count, code size or a successful component CI with completion of one roadmap direction.
+
+Owner's approximate baseline (2026-12-05): 6 of 90 directions ready (~6.7%), not independently verified against the canonical registry. No claim of 45% full-project release readiness is supported.
+
+## Verified baseline, separate from full-project progress
+
+- Portable portal: 7 panels in commit `77288d0576880668fc8909ecc8d51a3e1bdb9e62`.
+- [Completed CI](https://github.com/Caprifan2078/NEXUS/actions/runs/47459378870), Windows and Linux browser regression and Windows executable job succeeded. Full Flow jobs were skipped. This is a prototype, not proof of seven canonical directions.
+- [Windows EXE artifact](https://github.com/Caprifan2078/NEXUS/actions/runs/47459378870/artifacts/15905103859) from that baseline.
+- [Local AI isolated QA](https://github.com/Caprifan2078/NEXUS/actions/runs/47465149551) succeeded; graphical AI integration and real Ollama model quality are not thereby verified.
+- DOCX, notes direct save, task routing and local AI GUI remain development candidates until matching-revision integration runs pass. PDF remains a separate experiment.
+
+## Criteria to mark a canonical direction release-ready
+
+1. Map to the exact original registry ID and acceptance criteria; no invented IDs.
+2. Implement the required scope in the integrated product, not just a sidecar or sample.
+3. Pass relevant unit, integration, failure-path and regression tests on supported platforms, against the same source revision.
+4. Verify install/start, real representative input, persistence/recovery and relevant privacy/security behavior.
+5. Produce a reproducible downloadable build and perform a representative user-level check.
+6. Record the evidence (commit, test run, artifact, limitations). Missing evidence means not verified.
+
+Only count distinct canonical IDs meeting all applicable criteria. Do not count experiments, duplicate implementations, launchers, CI infrastructure or subfeatures as additional completed directions unless the original registry explicitly defines them as such. Until the registry is recovered the exact total is unknown; report the owner's estimate separately from the verified prototype status.

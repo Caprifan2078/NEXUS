@@ -144,6 +144,7 @@ jobs:
             portal/document_search.js
             portal/docx_reader.js
             portal/notes_core.js
+            portal/notes_file.js
             portal/task_router.js
             components/convert/convert_core.js
             components/rename/rename_core.js
@@ -193,6 +194,8 @@ jobs:
         run: node portal/integrity_core.test.cjs
       - name: Test local task routing
         run: node portal/task_router.test.cjs
+      - name: Test verified notebook file save
+        run: node portal/notes_file.test.cjs
       - name: Test notebook import and merge
         run: node portal/notes_core.test.cjs
       - name: Test local document search

@@ -13,6 +13,12 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         else:r.continue_()
     page.route("**/*",route)
     entry=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else ROOT/"portal/index.html"
+    # Stub only the native file chooser for deterministic browser testing.
+    page.add_init_script("""Object.defineProperty(window,'showSaveFilePicker',{configurable:true,value:async()=>{
+      if(window.nexusTestSaveMode==='cancel')throw new DOMException('cancel','AbortError');
+      let pending;
+      return {kind:'file',name:'verified.json',createWritable:async()=>({write:async v=>{pending=v},close:async()=>{window.nexusTestSaved=pending},abort:async()=>{}}),getFile:async()=>window.nexusTestSaveMode==='corrupt'?new Blob(['bad']):window.nexusTestSaved};
+    }});""")
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
@@ -129,6 +135,17 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator("#noteExport").is_disabled()
     page.locator("#noteSave").click()
     assert page.locator("#noteList option").count()==1
+    page.evaluate("window.nexusTestSaveMode='cancel'")
+    page.locator("#noteWriteFile").click()
+    expect(page.locator("#noteStatus")).to_contain_text("отменено",timeout=30000)
+    page.evaluate("window.nexusTestSaveMode='corrupt'")
+    page.locator("#noteWriteFile").click()
+    expect(page.locator("#noteStatus")).to_contain_text("не подтверждена",timeout=30000)
+    page.evaluate("window.nexusTestSaveMode='ok'")
+    page.locator("#noteWriteFile").click()
+    expect(page.locator("#noteStatus")).to_contain_text("записан и проверен",timeout=30000)
+    saved=page.evaluate("async()=>JSON.parse(await window.nexusTestSaved.text())")
+    assert saved["notes"][0]["body"]=="Привет <svg onload=alert(1)>"
     with page.expect_download() as d:page.locator("#noteExport").click()
     expect(page.locator("#noteBackupConfirm")).to_be_visible(timeout=5000)
     page.locator("#noteBackupConfirm").click()

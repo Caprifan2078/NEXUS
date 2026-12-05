@@ -4,16 +4,16 @@
  const token=document.querySelector('meta[name="nexus-local-token"]').content;
  const status=$('aiStatus'),answer=$('aiAnswer'),suggestion=$('aiSuggestion'),model=$('aiModel'),question=$('aiQuestion');
  const labels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки'};
- let active=null;
+ let active=null,lastAnswer=null;
  const controls=()=>{
   const length=Array.from(question.value.trim()).length;
   const ready=!!model.value&&!active&&length>0&&length<=4000;
   $('aiModels').disabled=!!active;model.disabled=!!active||!model.options.length;question.disabled=!!active;
-  $('aiAsk').disabled=!ready;$('aiRoute').disabled=!ready||length>300;$('aiCancel').disabled=!active;
+  $('aiAsk').disabled=!ready;$('aiRoute').disabled=!ready||length>300;$('aiCancel').disabled=!active;$('aiToNote').disabled=!!active||!lastAnswer;
  };
  async function call(path,payload,onResult){
   if(active)return;
-  answer.textContent='';suggestion.replaceChildren();
+  lastAnswer=null;answer.textContent='';suggestion.replaceChildren();
   const controller=new AbortController();active=controller;controls();status.textContent='Обработка локальной моделью…';
   const timer=setTimeout(()=>controller.abort(),105000);
   try{
@@ -29,13 +29,14 @@
   model.replaceChildren();
   for(const name of r.models){const option=document.createElement('option');option.value=name;option.textContent=name;model.append(option)}
  });
- $('aiAsk').onclick=()=>call('/api/ask',{model:model.value,question:question.value},r=>{answer.textContent=r.answer});
+ $('aiAsk').onclick=()=>call('/api/ask',{model:model.value,question:question.value},r=>{if(typeof r.answer!=='string')throw Error('Неверный ответ');answer.textContent=r.answer;lastAnswer={question:question.value,answer:r.answer,model:model.value}});
  $('aiRoute').onclick=()=>call('/api/route',{model:model.value,question:question.value},r=>{
   if(!Object.prototype.hasOwnProperty.call(labels,r.answer)){answer.textContent='Выберите инструмент вручную.';return}
   const link=document.createElement('a');link.href='#'+r.answer;link.textContent='Открыть раздел: '+labels[r.answer];suggestion.append(link);
  });
- question.addEventListener('input',()=>{suggestion.replaceChildren();controls()});
- model.addEventListener('change',()=>{answer.textContent='';suggestion.replaceChildren();controls()});
+ $('aiToNote').onclick=()=>{if(!lastAnswer||active)return;const detail={...lastAnswer,accepted:false};document.dispatchEvent(new CustomEvent('nexus-ai-note',{detail}));status.textContent=detail.accepted?'Создан черновик заметки.':'Черновик не изменён.'};
+ question.addEventListener('input',()=>{lastAnswer=null;answer.textContent='';suggestion.replaceChildren();controls()});
+ model.addEventListener('change',()=>{lastAnswer=null;answer.textContent='';suggestion.replaceChildren();controls()});
  $('aiCancel').onclick=()=>{if(active)active.abort()};
  controls();
 })();
