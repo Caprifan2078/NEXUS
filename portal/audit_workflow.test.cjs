@@ -8,6 +8,7 @@ const file=(name,text)=>{const bytes=new TextEncoder().encode(text);return {name
  const files=[file('a.txt','мир'),file('b.txt','мир'),file('c.txt','other')],events=[];
  const r=await run(files,{query:'мир'},p=>events.push(p));
  assert.equal(r.schema,'nexus-local-audit-v1');
+ assert.deepEqual(r.capture,{mode:'lazy-per-file',readFiles:3,readFailures:0,bytes:17});
  assert.equal(r.status,'success');
  assert.deepEqual(r.steps.map(s=>s.kind),['duplicates','integrity','search']);
  assert.equal(r.steps[0].result.duplicateCopies,1);
@@ -24,6 +25,33 @@ const file=(name,text)=>{const bytes=new TextEncoder().encode(text);return {name
  const broken={name:'broken',size:1,arrayBuffer:async()=>{throw Error('read failed')}};
  const failed=await run([broken],{duplicates:false,integrity:true});
  assert.equal(failed.status,'error');assert.equal(failed.steps[0].error,'read failed');
+ // Underlying providers may change between calls. Every stage must see the
+ // same captured bytes, not a second version, and read each source once.
+ const readsByFile=[0,0];
+ const changing=readsByFile.map((_,i)=>({name:'mutable'+i+'.txt',size:3,arrayBuffer:async()=>{
+  readsByFile[i]++;return new TextEncoder().encode(readsByFile[i]===1?'old':'new').buffer;
+ }}));
+ const consistent=await run(changing,{query:'old'});
+ assert.deepEqual(readsByFile,[1,1]);
+ assert.equal(consistent.steps[0].result.duplicateCopies,1);
+ assert.equal(consistent.steps[1].result.manifest.files[0].sha256,createHash('sha256').update('old').digest('hex'));
+ assert.equal(consistent.steps[2].result.matchedLines,2);
+ assert.deepEqual(consistent.capture,{mode:'lazy-per-file',readFiles:2,readFailures:0,bytes:6});
+ let attempts=0;
+ const flaky={name:'flaky',size:1,arrayBuffer:async()=>{if(++attempts===1)throw Error('first read failed');return Uint8Array.of(120).buffer}};
+ const failedCapture=await run([flaky,file('ok','x')],{query:'x'});
+ assert.equal(attempts,1);
+ assert.deepEqual(failedCapture.steps.map(s=>s.status),['error','error','partial']);
+ assert.equal(failedCapture.capture.readFailures,1);
+ assert.equal(failedCapture.capture.readFiles,1);
+ assert.equal(failedCapture.steps[2].result.matchedLines,1);
+ const wrongSize={name:'wrong',size:2,arrayBuffer:async()=>new ArrayBuffer(1)};
+ const wrong=await run([wrongSize],{duplicates:false,integrity:true,query:'x'});
+ assert.deepEqual(wrong.steps.map(s=>s.status),['error','partial']);
+ assert.equal(wrong.capture.readFailures,1);assert.equal(wrong.capture.bytes,0);
+ let uniqueReads=0;
+ const unique=await run([1,2,3].map(size=>({name:'unique'+size,size,arrayBuffer:async()=>{uniqueReads++;return new ArrayBuffer(size)}})),{duplicates:true,integrity:false});
+ assert.equal(uniqueReads,0);assert.equal(unique.capture.readFiles,0);
  let cancelled=false;
  assert.equal(await run(files,{query:'мир'},p=>{if(p.kind==='integrity')cancelled=true},()=>cancelled),null);
  assert.equal(await run(files,{},()=>{},()=>true),null);
@@ -39,6 +67,6 @@ const file=(name,text)=>{const bytes=new TextEncoder().encode(text);return {name
  const max=Array.from({length:1000},(_,i)=>file('f'+i,''));
  const large=await run(max,{duplicates:false,integrity:true});
  assert.equal(large.steps[0].result.manifest.files.length,1000);
- assert.equal(large.status,'success');
+ assert.equal(large.status,'success');assert.equal(large.capture.readFiles,1000);assert.equal(large.capture.bytes,0);
  console.log('PASS local audit: real SHA-256, independent failures, search coverage, cancellation, preflight and 1000-file stress');
 })().catch(e=>{console.error(e);process.exitCode=1});
