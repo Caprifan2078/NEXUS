@@ -51,6 +51,51 @@ class PlannerTests(unittest.TestCase):
     def run_plan(self, task="Найди дубликаты и слово договор", model=MODEL):
         return p.generate_plan(task, model, port=self.server.server_port, timeout=2)
 
+    def test_benchmark_metrics_and_request_are_bounded(self):
+        self.reply = {
+            "done": True,
+            "total_duration": 1_500_000_000,
+            "load_duration": 500_000_000,
+            "prompt_eval_count": 15,
+            "prompt_eval_duration": 200_000_000,
+            "eval_count": 96,
+            "eval_duration": 800_000_000,
+        }
+        result = p.benchmark_model(MODEL, port=self.server.server_port, timeout=2)
+        self.assertEqual([x[0] for x in self.calls], ["/api/tags", "/api/generate"])
+        body = self.calls[1][1]
+        self.assertEqual(body["model"], MODEL)
+        self.assertFalse(body["stream"])
+        self.assertEqual(body["keep_alive"], "5m")
+        self.assertEqual(body["options"]["num_predict"], 96)
+        self.assertEqual(body["options"]["num_ctx"], 512)
+        self.assertEqual(result["tokensPerSecond"], 120.0)
+        self.assertEqual(result["outputTokens"], 96)
+        self.assertEqual(result["loadDurationMs"], 500.0)
+        self.assertEqual(result["generationDurationMs"], 800.0)
+        self.assertEqual(result["totalDurationMs"], 1500.0)
+
+    def test_benchmark_rejects_short_or_incomplete_metrics(self):
+        valid = {
+            "done": True, "total_duration": 1_000_000_000, "load_duration": 0,
+            "prompt_eval_count": 10, "prompt_eval_duration": 1,
+            "eval_count": 32, "eval_duration": 500_000_000,
+        }
+        invalid = [
+            {"done": False},
+            {**valid, "eval_count": 7},
+            {**valid, "eval_duration": 0},
+            {**valid, "load_duration": -1},
+            {**valid, "eval_count": True},
+            {key: value for key, value in valid.items() if key != "total_duration"},
+        ]
+        for reply in invalid:
+            with self.subTest(reply=reply):
+                self.calls.clear()
+                self.reply = reply
+                with self.assertRaises(p.PlanError):
+                    p.benchmark_model(MODEL, port=self.server.server_port, timeout=2)
+
     def test_request_and_normalization(self):
         with patch.dict("os.environ", {"HTTP_PROXY":"http://127.0.0.1:1","ALL_PROXY":"http://127.0.0.1:1"}):
             result = self.run_plan()
