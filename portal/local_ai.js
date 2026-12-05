@@ -3,7 +3,7 @@
  const $=id=>document.getElementById(id);
  const token=document.querySelector('meta[name="nexus-local-token"]').content;
  const status=$('aiStatus'),answer=$('aiAnswer'),suggestion=$('aiSuggestion'),model=$('aiModel'),question=$('aiQuestion');
- const labels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков'};
+ const labels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование'};
  let active=null,lastAnswer=null,knowledge=[],documentSources=[],preparedContext=null,browsePage=null,browsePages=0,semanticBatch=null,semanticResultKey='',fullScanActive=false;
  const semanticModel=$('semanticModel');
  function invalidateSemantic(){semanticResultKey='';$('semanticResults').replaceChildren();}
