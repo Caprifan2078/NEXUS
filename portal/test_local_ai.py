@@ -38,7 +38,8 @@ class MockOllama(BaseHTTPRequestHandler):
 server=ThreadingHTTPServer(("127.0.0.1",0),MockOllama)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 env={**os.environ,"NEXUS_OLLAMA_URL":"http://127.0.0.1:"+str(server.server_port)}
-proc=subprocess.Popen([str(Path(sys.argv[1]).resolve()),"local","serve",str(ROOT/"dist/NEXUS-local-ai.html")],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",env=env)
+args=["local","embedded"] if "--embedded" in sys.argv[2:] else ["local","serve",str(ROOT/"dist/NEXUS-local-ai.html")]
+proc=subprocess.Popen([str(Path(sys.argv[1]).resolve()),*args],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",env=env)
 try:
     lines=queue.Queue()
     threading.Thread(target=lambda:lines.put(proc.stdout.readline()),daemon=True).start()

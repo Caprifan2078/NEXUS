@@ -10,7 +10,7 @@ Owner's approximate baseline (2026-12-05): 6 of 90 directions ready (~6.7%), not
 - [Completed CI](https://github.com/Caprifan2078/NEXUS/actions/runs/47459378870), Windows and Linux browser regression and Windows executable job succeeded. Full Flow jobs were skipped. This is a prototype, not proof of seven canonical directions.
 - [Windows EXE artifact](https://github.com/Caprifan2078/NEXUS/actions/runs/47459378870/artifacts/15905103859) from that baseline.
 - [Local AI isolated QA](https://github.com/Caprifan2078/NEXUS/actions/runs/47465149551) succeeded; graphical AI integration and real Ollama model quality are not thereby verified.
-- DOCX, notes direct save, task routing and local AI GUI remain development candidates until matching-revision integration runs pass. PDF remains a separate experiment.
+- [Consolidated CI at 59e8ede](https://github.com/Caprifan2078/NEXUS/actions/runs/47466179147): all 10 active jobs passed on Windows/Linux, including DOCX, direct save (mock file picker), routing, and browser-to-mock-Ollama. Full Flow jobs skipped. [Desktop EXE](https://github.com/Caprifan2078/NEXUS/actions/runs/47466179147/artifacts/15909367107), [local AI Windows experiment](https://github.com/Caprifan2078/NEXUS/actions/runs/47466179147/artifacts/15909421984). Real model quality and manual launch not verified. PDF remains a separate experiment. The canonical 90-direction mapping remains unavailable.
 
 ## Criteria to mark a canonical direction release-ready
 

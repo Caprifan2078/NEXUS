@@ -92,9 +92,13 @@ func serveLocalWorkspace(ctx context.Context,path string,o *Ollama)error{
  info,err:=f.Stat();if err!=nil{return err}
  if !info.Mode().IsRegular()||info.Size()>4<<20{return errors.New("invalid local AI HTML file")}
  data,err:=io.ReadAll(io.LimitReader(f,(4<<20)+1));if err!=nil{return err}
+ return serveLocalWorkspacePage(ctx,string(data),o,false)
+}
+
+func serveLocalWorkspacePage(ctx context.Context,page string,o *Ollama,open bool)error{
  listener,err:=net.Listen("tcp4","127.0.0.1:0");if err!=nil{return err};defer listener.Close()
  host:=listener.Addr().String()
- w,err:=newLocalWeb(host,string(data),o.Models,func(c context.Context,model,question string,route bool)(string,error){
+ w,err:=newLocalWeb(host,page,o.Models,func(c context.Context,model,question string,route bool)(string,error){
   if route{return classifyLocalTask(c,question,func(c context.Context,system,task string)(string,error){return o.Chat(c,model,[]Msg{{Role:"system",Content:system},{Role:"user",Content:task}})})}
   return o.Chat(c,model,[]Msg{{Role:"system",Content:systemPrompt},{Role:"user",Content:question}})
  });if err!=nil{return err}
@@ -102,7 +106,9 @@ func serveLocalWorkspace(ctx context.Context,path string,o *Ollama)error{
  done:=make(chan struct{})
  go func(){select{case <-ctx.Done():shutdown,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel();if server.Shutdown(shutdown)!=nil{server.Close()};case <-done:}}()
  defer close(done)
- fmt.Println("Open NEXUS in your browser: http://"+host+"/")
+ address:="http://"+host+"/"
+ fmt.Println("Open NEXUS in your browser: "+address)
+ if open{if err:=openLocalBrowser(address);err!=nil{fmt.Fprintln(os.Stderr,"Could not open browser automatically; use the address above.")}}
  err=server.Serve(listener)
  if errors.Is(err,http.ErrServerClosed){return nil}
  return err
