@@ -173,6 +173,7 @@ jobs:
             portal/table_profile.js
             portal/decimal_workbench.js
             portal/table_diff.js
+            portal/date_workbench.js
             portal/task_router.js
             components/convert/convert_core.js
             components/rename/rename_core.js
@@ -222,6 +223,8 @@ jobs:
         run: node portal/integrity_core.test.cjs
       - name: Test bounded notebook retrieval
         run: node portal/knowledge_core.test.cjs
+      - name: Test timezone-independent civil date calculations
+        run: node portal/date_workbench.test.cjs
       - name: Test bounded keyed table comparison
         run: node portal/table_diff.test.cjs
       - name: Test bounded exact decimal arithmetic

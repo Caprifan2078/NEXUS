@@ -38,3 +38,5 @@ Verified 14-tool baseline `74e2b570cc29312829efa6a44f67bc616670b439`: [CI](https
 Verified 15-tool baseline `9c303ed8e9b51d2d2fd1946110934cd3dccdbd68`: [CI](https://github.com/Caprifan2078/NEXUS/actions/runs/47481158452), [Windows artifact](https://github.com/Caprifan2078/NEXUS/actions/runs/47481158452/artifacts/15916920512). Rational expression mode is a subsequent enhancement, not another completed direction.
 
 Verified 16-tool baseline `593feead489886e0a2b61efb7b64ce3b8ad1936d`: [CI](https://github.com/Caprifan2078/NEXUS/actions/runs/47483623867), [Windows artifact](https://github.com/Caprifan2078/NEXUS/actions/runs/47483623867/artifacts/15917183445). Keyed table joins are a subsequent enhancement, not another completed direction.
+
+Verified 16-tool baseline including table joins `97e11b38037deb46fc1319d5b1793641ad631039`: [CI](https://github.com/Caprifan2078/NEXUS/actions/runs/47484311318), [Windows artifact](https://github.com/Caprifan2078/NEXUS/actions/runs/47484311318/artifacts/15917234599). Date calculator is a subsequent candidate.
