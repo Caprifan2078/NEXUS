@@ -37,7 +37,9 @@ type Diagnostics struct{
  Note string `json:"note"`
 }
 func(c *Client)Inventory(ctx context.Context)([]ModelInfo,error){
- return c.inventory(ctx,SystemContext(ctx))
+ total,available,known:=physicalMemory()
+ system:=SystemInfo{MemoryTotalBytes:total,MemoryAvailableBytes:available,MemoryKnown:known}
+ return c.inventory(ctx,system)
 }
 func(c *Client)inventory(ctx context.Context,system SystemInfo)([]ModelInfo,error){
  r,e:=c.request(ctx,"GET","/api/tags",nil);if e!=nil{return nil,e}
