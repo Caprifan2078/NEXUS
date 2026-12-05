@@ -10,10 +10,13 @@ from local_planner_workspace import WorkspaceServer
 from ollama_plan import SCHEMA, UnsupportedTask
 
 calls=[]
+models=[{"name":"mock:local"},{"name":"second:local"}]
+model_calls=[]
 release=threading.Event()
 entered=threading.Event()
 def generate(task,model,**kwargs):
     calls.append(task)
+    model_calls.append(model)
     if task=="unsupported":
         raise UnsupportedTask("empty")
     if task=="delayed":
@@ -22,7 +25,7 @@ def generate(task,model,**kwargs):
             raise ValueError("fixture timeout")
     return {"schema":SCHEMA,"steps":[{"tool":"search","query":"hello","caseSensitive":False}]}
 
-with WorkspaceServer("mock:local",generate=generate) as server:
+with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(models)) as server:
     thread=threading.Thread(target=server.serve_forever,daemon=True)
     thread.start()
     try:
@@ -35,11 +38,14 @@ with WorkspaceServer("mock:local",generate=generate) as server:
             page.on("request",lambda r: requests.append(r.url))
             page.goto(server.url+"#audit")
             expect(page.locator("#audit")).to_be_visible()
+            expect(page.locator("#localPlannerModel")).to_have_value("mock:local")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
             page.locator("#auditFiles").set_input_files({"name":"private.txt","mimeType":"text/plain","buffer":b"hello"})
             page.locator("#localPlannerTask").fill("find hello")
             page.locator("#localPlannerGenerate").click()
             expect(page.locator("#localPlannerStatus")).to_contain_text("Черновик готов")
             assert calls==["find hello"]
+            assert model_calls==["mock:local"]
             assert json.loads(page.locator("#auditPlanText").input_value())["steps"][0]["tool"]=="search"
             expect(page.locator("#auditDup")).to_be_checked()
             expect(page.locator("#auditHash")).to_be_checked()
@@ -55,10 +61,12 @@ with WorkspaceServer("mock:local",generate=generate) as server:
             report=json.loads(Path(d.value.path()).read_bytes())
             assert report["steps"][0]["result"]["matchedLines"]==1
             old=page.locator("#auditPlanText").input_value()
+            page.locator("#localPlannerModel").select_option("second:local")
             page.locator("#localPlannerTask").fill("unsupported")
             page.locator("#localPlannerGenerate").click()
             expect(page.locator("#localPlannerStatus")).to_contain_text("не предложила")
             assert page.locator("#auditPlanText").input_value()==old
+            assert model_calls[-1]=="second:local"
             page.locator("#localPlannerTask").fill("delayed")
             page.locator("#localPlannerGenerate").click()
             assert entered.wait(3)
@@ -66,6 +74,16 @@ with WorkspaceServer("mock:local",generate=generate) as server:
             release.set()
             expect(page.locator("#localPlannerStatus")).to_contain_text("редактор изменился")
             assert page.locator("#auditPlanText").input_value()=="manual edit"
+            models.clear()
+            page.locator("#localPlannerRefresh").click()
+            expect(page.locator("#localPlannerModelsStatus")).to_contain_text("Нет доступных")
+            expect(page.locator("#localPlannerGenerate")).to_be_disabled()
+            models.append({"name":"second:local"})
+            page.locator("#localPlannerRefresh").click()
+            expect(page.locator("#localPlannerModelsStatus")).to_contain_text("Доступно локальных моделей: 1")
+            expect(page.locator("#localPlannerModel")).to_have_value("")
+            page.locator("#localPlannerModel").select_option("second:local")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
             assert all(u.startswith(server.origin+"/") for u in requests),requests
             assert not errors,errors
             browser.close()

@@ -64,6 +64,14 @@ class PlannerTests(unittest.TestCase):
         self.assertNotIn("tools", body)
         self.assertEqual(body["messages"][1]["content"], "Найди дубликаты и слово договор")
 
+    def test_discovery_filters_remote_duplicate_and_invalid_names(self):
+        self.tags={"models":[{"name":"z:local"},{"name":MODEL},{"name":"x-cloud"},{"name":"remote","remote_host":"https://example.invalid"},{"name":"dup"},{"name":"dup"},{"name":"bad name"},{"name":None},{}]}
+        result=p.list_local_models(port=self.server.server_port,timeout=2)
+        self.assertEqual([x["name"] for x in result],[MODEL,"z:local"])
+        self.assertEqual(len(self.calls),1)
+        with self.assertRaises(p.PlanError):
+            p.check_local_model("dup",port=self.server.server_port,timeout=2)
+
     def test_missing_and_remote_model(self):
         for tags in ({"models":[]},{"models":[{"name":MODEL,"remote_host":"https://example.invalid"}]},
                      {"models":[{"name":MODEL,"remote_model":"remote"}]}):

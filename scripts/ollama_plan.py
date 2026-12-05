@@ -119,17 +119,36 @@ def local_request(method, path, body=None, *, port=11434, timeout=120):
     finally:
         conn.close()
 
-def check_local_model(model, *, port=11434, timeout=120):
-    if type(model) is not str or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}", model) or "cloud" in model.lower():
-        raise PlanError("Choose an explicit installed non-cloud model")
+def is_local_model_name(model):
+    return type(model) is str and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}", model)) and "cloud" not in model.lower()
+
+def list_local_models(*, port=11434, timeout=120):
     if type(port) is not int or not 1 <= port <= 65535 or not 1 <= timeout <= 600:
         raise PlanError("Invalid local connection settings")
     tags = local_request("GET", "/api/tags", port=port, timeout=timeout)
     entries = tags.get("models") if isinstance(tags, dict) else None
     if not isinstance(entries, list):
         raise PlanError("Invalid installed model list")
-    matches = [m for m in entries if isinstance(m, dict) and m.get("name") == model]
-    if len(matches) != 1 or matches[0].get("remote_host") or matches[0].get("remote_model"):
+    counts = {}
+    for entry in entries:
+        if isinstance(entry, dict) and type(entry.get("name")) is str:
+            name = entry["name"]
+            counts[name] = counts.get(name, 0) + 1
+    result = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name")
+        if not is_local_model_name(name) or counts[name] != 1 or entry.get("remote_host") or entry.get("remote_model"):
+            continue
+        result.append(entry)
+    return sorted(result, key=lambda entry: entry["name"])
+
+def check_local_model(model, *, port=11434, timeout=120):
+    if not is_local_model_name(model):
+        raise PlanError("Choose an explicit installed non-cloud model")
+    matches = [m for m in list_local_models(port=port, timeout=timeout) if m["name"] == model]
+    if len(matches) != 1:
         raise PlanError("Model not installed locally or marked remote")
     return matches[0]
 

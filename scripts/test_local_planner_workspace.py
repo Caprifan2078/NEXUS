@@ -90,6 +90,27 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(self.post(body)[0],status)
         self.assertEqual(self.calls,[])
 
+    def test_model_discovery_and_selection(self):
+        self.server.discover = lambda **kw: [{"name":"other:local"},{"name":"mock:local"}]
+        headers={"Origin":self.server.origin,"X-Nexus-Session":self.server.token,"Content-Type":"application/json"}
+        status,_,data=self.request("POST",self.server.page_path+"models",b"{}",headers)
+        self.assertEqual(status,200)
+        self.assertEqual(json.loads(data),{"models":["other:local","mock:local"],"preferred":"mock:local"})
+        self.assertEqual(self.calls,[])
+        self.assertEqual(self.post(b'{"task":"find","model":"other:local"}')[0],200)
+        self.assertEqual(self.calls[-1][1],"other:local")
+        self.assertEqual(self.post(b'{"task":"find","model":"x-cloud"}')[0],400)
+        self.assertEqual(self.request("POST",self.server.page_path+"models",b'{"url":"http://example.invalid"}',headers)[0],400)
+        def unavailable(**kw):
+            raise p.PlanError("offline")
+        self.server.discover=unavailable
+        self.assertEqual(self.request("POST",self.server.page_path+"models",b"{}",headers)[0],503)
+        self.server.inference_slot.acquire()
+        try:
+            self.assertEqual(self.request("POST",self.server.page_path+"models",b"{}",headers)[0],429)
+        finally:
+            self.server.inference_slot.release()
+
     def test_busy_rejects_without_queueing(self):
         self.server.inference_slot.acquire()
         try:
