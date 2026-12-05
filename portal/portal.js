@@ -218,6 +218,25 @@
  $('hashNote').onclick=()=>{if(hashResult)openNotebookDraft(reportNotebookDraft('integrity',hashResult),'hashStatus')};
  let auditResult=null,auditBusy=false,auditGeneration=0;
  const auditInputs=['auditFiles','auditDup','auditHash','auditQuery','auditCase'];
+ const auditPlanControls=['auditPlanText','auditPlanApply','auditPlanExport'];
+ function currentAuditPlan(){return makeAuditPlan({duplicates:$('auditDup').checked,integrity:$('auditHash').checked,query:$('auditQuery').value,caseSensitive:$('auditCase').checked})}
+ $('auditPlanExport').onclick=()=>{
+  if(auditBusy)return;
+  try{const {plan}=currentAuditPlan();download(new Blob([JSON.stringify(plan,null,2)],{type:'application/json'}),'nexus-audit-plan.json');$('auditPlanStatus').textContent='План скачан. Файлы и результаты не включены.'}
+  catch(e){$('auditPlanStatus').textContent=e.message}
+ };
+ $('auditPlanApply').onclick=()=>{
+  if(auditBusy)return;
+  try{
+   const {plan,options}=parseAuditPlan($('auditPlanText').value);
+   $('auditDup').checked=options.duplicates;$('auditHash').checked=options.integrity;
+   $('auditQuery').value=options.query;$('auditCase').checked=options.caseSensitive;
+   auditGeneration++;clearAudit();$('auditStatus').textContent='План применён. Для выполнения нажмите «Запустить сценарий».';
+   $('auditPlanText').value=JSON.stringify(plan,null,2);
+   $('auditPlanStatus').textContent='Проверено этапов: '+plan.steps.length+'. Порядок нормализован. Выполнение не начато.';
+  }catch(e){$('auditPlanStatus').textContent='План отклонён: '+e.message}
+ };
+ $('auditPlanText').addEventListener('input',()=>{$('auditPlanStatus').textContent='План не проверен.'});
  const auditLabels={duplicates:'Дубликаты',integrity:'SHA-256',search:'Поиск'};
  const auditStates={success:'Готово',partial:'Частично',error:'Ошибка'};
  function clearAudit(){auditResult=null;$('auditSave').disabled=true;$('auditRows').replaceChildren()}
@@ -225,15 +244,16 @@
  $('auditCancel').onclick=()=>{auditGeneration++;clearAudit();$('auditStatus').textContent='Отмена…'};
  $('auditRun').onclick=async()=>{
   if(auditBusy)return;clearAudit();auditBusy=true;const gen=++auditGeneration,current=()=>gen===auditGeneration;
-  for(const id of [...auditInputs,'auditRun'])$(id).disabled=true;
+  for(const id of [...auditInputs,...auditPlanControls,'auditRun'])$(id).disabled=true;
   $('auditCancel').disabled=false;
   try{
    $('auditStatus').textContent='Подготовка сценария…';
-   const report=await runLocalAudit(Array.from($('auditFiles').files),{duplicates:$('auditDup').checked,integrity:$('auditHash').checked,query:$('auditQuery').value,caseSensitive:$('auditCase').checked},p=>{
+   const {plan,options}=currentAuditPlan();
+   const report=await runLocalAudit(Array.from($('auditFiles').files),options,p=>{
     if(current())$('auditStatus').textContent='Этап '+p.step+'/'+p.steps+' · '+auditLabels[p.kind]+' · '+(p.phase==='verify'?'побайтовая проверка: ':'')+p.n+'/'+p.total;
    },()=>!current());
    if(!current()||!report)return;
-   auditResult=report;
+   auditResult={...report,plan};
    table('auditRows',['Этап','Статус','Результат'],report.steps.map(s=>{
     const r=s.result;let detail=s.error||'';
     if(r&&s.kind==='duplicates')detail='Групп: '+r.duplicateGroups+'; лишних копий: '+r.duplicateCopies;
@@ -244,7 +264,7 @@
    $('auditStatus').textContent='Сценарий: '+auditStates[report.status]+'. Файлов: '+report.selection.length+'; прочитано: '+report.capture.readFiles+'; ошибок чтения: '+report.capture.readFailures+'. Подробности в JSON.';
    $('auditSave').disabled=false;
   }catch(e){if(current())$('auditStatus').textContent=e.message}
-  finally{auditBusy=false;for(const id of [...auditInputs,'auditRun'])$(id).disabled=false;$('auditCancel').disabled=true;if(!current())$('auditStatus').textContent='Сценарий отменён.'}
+  finally{auditBusy=false;for(const id of [...auditInputs,...auditPlanControls,'auditRun'])$(id).disabled=false;$('auditCancel').disabled=true;if(!current())$('auditStatus').textContent='Сценарий отменён.'}
  };
  $('auditSave').onclick=()=>{if(auditResult)download(new Blob([JSON.stringify(auditResult,null,2)],{type:'application/json'}),'nexus-local-audit.json')};
 })();
