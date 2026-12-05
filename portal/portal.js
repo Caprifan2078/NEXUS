@@ -111,6 +111,21 @@
  };
  $('dcReuse').onclick=()=>{if(dcResult){$('dcA').value=dcResult.value;resetDecimal();$('dcStatus').textContent='Результат перенесён в A.'}};
  $('dcSave').onclick=()=>{if(dcResult)download(new Blob([dcResult.value],{type:'text/plain;charset=utf-8'}),'nexus-decimal.txt')};
+ let deResult=null;
+ function resetExpression(){
+  deResult=null;$('deOutput').value='';$('deFraction').value='';$('deSave').disabled=true;$('deStatus').textContent='Выражение или параметры изменились.';
+ }
+ for(const id of ['deInput','dePlaces','deRounding'])$(id).addEventListener('input',resetExpression);
+ $('deRun').onclick=()=>{
+  resetExpression();
+  try{
+   if($('dePlaces').value==='')throw Error('Укажите число знаков после запятой.');
+   deResult=calculateNexusExpression($('deInput').value,Number($('dePlaces').value),$('deRounding').value);
+   $('deOutput').value=deResult.value;$('deFraction').value=deResult.fraction;$('deSave').disabled=false;
+   $('deStatus').textContent=deResult.exact?'Точный десятичный результат.':'Десятичный результат округлён. Точная дробь сохранена.';
+  }catch(e){$('deStatus').textContent=e.message}
+ };
+ $('deSave').onclick=()=>{if(deResult)download(new Blob([JSON.stringify(deResult,null,2)],{type:'application/json'}),'nexus-expression.json')};
  let tpParsed=null,tpReport=null,tpGeneration=0,tpLoading=false;
  function resetProfileReport(){
   tpReport=null;$('tpSave').disabled=true;$('tpSummary').hidden=true;$('tpSummary').replaceChildren();$('tpRows').replaceChildren();$('tpDistribution').hidden=true;$('tpHistogramColumn').replaceChildren();$('tpHistogram').replaceChildren();

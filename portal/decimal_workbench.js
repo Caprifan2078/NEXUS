@@ -41,4 +41,64 @@ function calculateNexusDecimal(left,right,operation,places=2,rounding='even'){
  }
  return {value:decimalString(coef,scale,operation!=='divide'),exact:!rounded,operation,places:operation==='divide'?places:null,rounding:operation==='divide'?rounding:null};
 }
-if(typeof module!=='undefined')module.exports={calculateNexusDecimal,parseNexusDecimal};
+// Restricted expression grammar; reduced rational intermediates, no eval.
+// One final rounding step avoids cumulative rounding of intermediate divisions.
+function calculateNexusExpression(source,places=2,rounding='even'){
+ if(typeof source!=='string'||source.length>2048)throw Error('Выражение: до 2048 символов.');
+ if(!Number.isInteger(places)||places<0||places>60||!['even','away','zero'].includes(rounding))throw Error('Некорректные параметры округления.');
+ const text=source.replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-');
+ let i=0,tokens=0;
+ const limit=10n**512n;
+ const abs=x=>x<0n?-x:x;
+ function gcd(a,b){a=abs(a);b=abs(b);while(b){const t=a%b;a=b;b=t}return a}
+ function rational(n,d){
+  if(!d)throw Error('Деление на ноль.');
+  if(!n)return {n:0n,d:1n};
+  if(d<0n){n=-n;d=-d}
+  const g=gcd(n,d);n/=g;d/=g;
+  if(abs(n)>=limit||d>=limit)throw Error('Промежуточная дробь превышает 512 цифр.');
+  return {n,d};
+ }
+ function skip(){while(i<text.length&&/[ \t\r\n]/.test(text[i]))i++}
+ function token(){if(++tokens>512)throw Error('Слишком много элементов выражения.')}
+ function fail(){throw Error('Некорректное выражение: позиция '+(i+1)+'.')}
+ function take(c){skip();if(text[i]===c){i++;token();return true}return false}
+ function atom(depth){
+  if(depth>32)throw Error('Слишком глубокая вложенность.');
+  skip();let a;
+  if(take('+'))return atom(depth+1);
+  if(take('-')){const b=atom(depth+1);return {n:-b.n,d:b.d}}
+  if(take('(')){a=sum(depth+1);if(!take(')'))fail()}
+  else{
+   const m=/[0-9]+(?:[.,][0-9]+)?/y;m.lastIndex=i;
+   const hit=m.exec(text);if(!hit)fail();i=m.lastIndex;token();
+   const v=parseNexusDecimal(hit[0]);a=rational(v.coef,decimalPow(v.scale));
+  }
+  if(take('%'))a=rational(a.n,a.d*100n);
+  return a;
+ }
+ function product(depth){
+  let a=atom(depth);
+  while(true){
+   if(take('*')){const b=atom(depth);a=rational(a.n*b.n,a.d*b.d)}
+   else if(take('/')){const b=atom(depth);a=rational(a.n*b.d,a.d*b.n)}
+   else return a;
+  }
+ }
+ function sum(depth){
+  let a=product(depth);
+  while(true){
+   if(take('+')){const b=product(depth);a=rational(a.n*b.d+b.n*a.d,a.d*b.d)}
+   else if(take('-')){const b=product(depth);a=rational(a.n*b.d-b.n*a.d,a.d*b.d)}
+   else return a;
+  }
+ }
+ const value=sum(0);skip();if(i!==text.length)fail();
+ const numerator=abs(value.n)*decimalPow(places),den=value.d;
+ let coef=numerator/den;
+ const remainder=numerator%den,twice=remainder*2n;
+ if(rounding!=='zero'&&(twice>den||(twice===den&&(rounding==='away'||coef%2n===1n))))coef++;
+ if(value.n<0n)coef=-coef;
+ return {value:decimalString(coef,places,false),exact:remainder===0n,fraction:value.n.toString()+'/'+value.d.toString(),places,rounding};
+}
+if(typeof module!=='undefined')module.exports={calculateNexusDecimal,parseNexusDecimal,calculateNexusExpression};

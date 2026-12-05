@@ -34,3 +34,5 @@ Verified 11-panel integrated baseline at `7a3b0bdade43e5a7885025a78bca6f7aba7a6f
 Verified categorized 12-tool baseline at `60ef5f8251f632e16e5ad9f875bc3df101f81f82`: [CI](https://github.com/Caprifan2078/NEXUS/actions/runs/47477524764), [Windows artifact](https://github.com/Caprifan2078/NEXUS/actions/runs/47477524764/artifacts/15915510120). Browser coverage includes 320/390/768/1280 px. No claim of visual manual review or canonical roadmap completion.
 
 Verified 14-tool baseline `74e2b570cc29312829efa6a44f67bc616670b439`: [CI](https://github.com/Caprifan2078/NEXUS/actions/runs/47479178871), [Windows artifact](https://github.com/Caprifan2078/NEXUS/actions/runs/47479178871/artifacts/15914598631). Distribution analysis is a subsequent enhancement, not an additional standalone panel. Canonical 90-direction mapping still unavailable.
+
+Verified 15-tool baseline `9c303ed8e9b51d2d2fd1946110934cd3dccdbd68`: [CI](https://github.com/Caprifan2078/NEXUS/actions/runs/47481158452), [Windows artifact](https://github.com/Caprifan2078/NEXUS/actions/runs/47481158452/artifacts/15916920512). Rational expression mode is a subsequent enhancement, not another completed direction.

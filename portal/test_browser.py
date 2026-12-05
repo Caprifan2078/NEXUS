@@ -452,6 +452,22 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#dcRun").click()
     expect(page.locator("#dcStatus")).to_contain_text("Деление на ноль")
     expect(page.locator("#dcSave")).to_be_disabled()
+    page.locator("#dcExpressionPanel > summary").click()
+    page.locator("#deInput").fill("1/3*3")
+    page.locator("#deRun").click()
+    expect(page.locator("#deOutput")).to_have_value("1.00")
+    expect(page.locator("#deFraction")).to_have_value("1/1")
+    page.locator("#deInput").fill("1/8")
+    expect(page.locator("#deSave")).to_be_disabled()
+    page.locator("#deRun").click()
+    expect(page.locator("#deOutput")).to_have_value("0.12")
+    expect(page.locator("#deFraction")).to_have_value("1/8")
+    with page.expect_download() as d:page.locator("#deSave").click()
+    assert json.loads(Path(d.value.path()).read_bytes())["fraction"]=="1/8"
+    page.locator("#deInput").fill("1/(2-2)")
+    page.locator("#deRun").click()
+    expect(page.locator("#deStatus")).to_contain_text("Деление на ноль")
+    expect(page.locator("#deSave")).to_be_disabled()
     for width in (320,390,768,1280):
         page.set_viewport_size({"width":width,"height":844})
         for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory","snapshotdiff","encoding","tableprofile","decimalcalc"):

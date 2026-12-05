@@ -45,3 +45,31 @@ function testDecimal(calc){
  return {fixtures:cases.length,rejected,seeded:2000};
 }
 console.log('PASS exact decimal calculations',testDecimal(calculateNexusDecimal));
+
+function testExpression(calc){
+ const check=(v,m)=>{if(!v)throw Error(m)};
+ const cases=[
+ ['0.1+0,2',2,'even','0.30',true],['2+3*4',2,'even','14.00',true],['(2+3)*4',0,'even','20',true],
+ ['1/3*3',2,'even','1.00',true],['1/3+1/6',2,'even','0.50',true],['-(-2+3)',0,'even','-1',true],
+ ['200*15%',2,'even','30.00',true],['200+15%',2,'even','200.15',true],['(20+30)%',2,'even','0.50',true],
+ ['1/8',2,'even','0.12',false],['1/8',2,'away','0.13',false],['-1/8',2,'zero','-0.12',false],
+ ['6/3/2',0,'even','1',true],['10-3-2',0,'even','5',true],['2×3−4÷2',2,'even','4.00',true],
+ ['9007199254740993+1',0,'even','9007199254740994',true],['1/7-1/7',60,'even','0.'+'0'.repeat(60),true],
+ ['2*-3',0,'even','-6',true],['1--2',0,'even','3',true],['3/6',2,'even','0.50',true]
+ ];
+ for(const [x,p,r,w,e] of cases){const q=calc(x,p,r);check(q.value===w&&q.exact===e,JSON.stringify({x,q,w,e}))}
+ check(calc('3/6').fraction==='1/2','reduced');
+ const bad=['','1/0','1/(2-2)','1e3','1 2','2(3)','2**3','50%%','1+','(1+2','1+2)','alert(1)','1;2','1,2.3','('.repeat(33)+'1'+')'.repeat(33),'-'.repeat(33)+'1','1+'.repeat(300)+'1','9'.repeat(121),'1'.repeat(2049),Array(5).fill('9'.repeat(120)).join('*')];
+ let rejected=0;for(const x of bad){try{calc(x)}catch(_){rejected++}}
+ check(rejected===bad.length,'invalid accepted '+rejected);
+ let seed=20261205;const rnd=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed/4294967296*n)};
+ for(let i=0;i<2000;i++){
+  const a=BigInt(rnd(20001)-10000),b=BigInt(rnd(20001)-10000),c=BigInt(1+rnd(10000));
+  const expr='('+a+'+'+b+')*'+c+'/'+c;
+  check(calc(expr,0).value===(a+b).toString(),'cancellation');
+  check(calc('('+a+'*'+b+')-('+b+'*'+a+')',0).value==='0','commutativity');
+  const q=calc(a+'/'+c,0,'zero');check(q.value===(a/c).toString(),'division');
+ }
+ return {fixtures:cases.length+1,rejected,seeded:2000};
+}
+console.log('PASS rational expressions',testExpression(require('./decimal_workbench.js').calculateNexusExpression));
