@@ -68,7 +68,7 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   select{case slots<-struct{}{}:defer func(){<-slots}();default:fail(429,"Модель ещё обрабатывает запрос.");return}
   // Keep the slot until the upstream request ends, even if the browser aborts.
   // Ollama may continue inference after transport cancellation.
-  duration:=timeout;if discovery&&duration>5*time.Second{duration=5*time.Second}
+  duration:=timeout;if (discovery||diagnostics)&&duration>5*time.Second{duration=5*time.Second}
   ctx,cancel:=context.WithTimeout(r.Context(),duration);defer cancel()
   if discovery||diagnostics{
    if diagnostics{
