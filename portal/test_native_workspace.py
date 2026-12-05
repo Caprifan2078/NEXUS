@@ -9,6 +9,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
 calls=[]
+benchmark_calls=[]
 class Ollama(BaseHTTPRequestHandler):
     def log_message(self,*_):
         pass
@@ -25,10 +26,16 @@ class Ollama(BaseHTTPRequestHandler):
             return
         self.send_json({"models":[{"name":"mock:local","size":1024,"details":{"parameter_size":"tiny","quantization_level":"Q4"}},{"name":"skip-cloud"}]})
     def do_POST(self):
+        body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path=="/api/generate":
+            benchmark_calls.append(body)
+            self.send_json({"done":True,"total_duration":1500000000,"load_duration":500000000,
+                "prompt_eval_count":15,"prompt_eval_duration":200000000,
+                "eval_count":96,"eval_duration":800000000})
+            return
         if self.path!="/api/chat":
             self.send_error(404)
             return
-        body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         calls.append(body)
         self.send_json({"done":True,"done_reason":"stop","message":{"role":"assistant",
             "content":json.dumps({"schema":"nexus-audit-plan-v1","steps":[{"tool":"search","query":"hello","caseSensitive":False}]})}})
@@ -65,6 +72,11 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             expect(page.locator("#localPlannerGenerate")).to_be_disabled()
             page.locator("#localPlannerModel").select_option("mock:local")
             expect(page.locator("#localPlannerModelFit")).to_contain_text("Размер файла")
+            page.locator("#localPlannerBenchmark").click()
+            expect(page.locator("#localPlannerBenchmarkStatus")).to_contain_text("Скорость генерации: 120.0 токенов/с")
+            assert len(benchmark_calls)==1 and benchmark_calls[0]["model"]=="mock:local"
+            assert benchmark_calls[0]["options"]["num_predict"]==96
+            assert "find hello" not in json.dumps(benchmark_calls)
             page.locator("#auditFiles").set_input_files({"name":"private.txt","mimeType":"text/plain","buffer":b"hello"})
             page.locator("#localPlannerTask").fill("find hello")
             page.locator("#localPlannerGenerate").click()
