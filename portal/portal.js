@@ -1,12 +1,33 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
  }
  window.addEventListener('hashchange',navigate);navigate();
+ let docResult=null,docBusy=false,docGeneration=0;
+ function clearDoc(){docResult=null;$('docSave').disabled=true;$('docRows').replaceChildren();$('docSkipped').replaceChildren()}
+ for(const id of ['docFiles','docQuery','docCase'])$(id).addEventListener('input',()=>{docGeneration++;clearDoc();$('docStatus').textContent='Параметры изменились. Выполните поиск.'});
+ $('docCancel').onclick=()=>{docGeneration++;clearDoc();$('docStatus').textContent='Отмена…'};
+ $('docRun').onclick=async()=>{
+  if(docBusy)return;clearDoc();docBusy=true;const generation=++docGeneration;
+  const current=()=>generation===docGeneration;
+  for(const id of ['docFiles','docQuery','docCase','docRun'])$(id).disabled=true;
+  $('docCancel').disabled=false;
+  try{
+   $('docStatus').textContent='Поиск…';
+   const r=await searchNexusDocuments(Array.from($('docFiles').files),$('docQuery').value,$('docCase').checked,(n,total)=>{if(current())$('docStatus').textContent='Обработано '+n+' из '+total},()=>!current());
+   if(!current()||!r)return;docResult=r;
+   $('docStatus').textContent='Проверено: '+r.checked+' · Совпадающих строк: '+r.matchedLines+' · Показано: '+r.shown+' · Пропущено файлов: '+r.skipped.length+(r.truncated?' · Отчёт ограничен 500 строками.':'');
+   table('docSkipped',['Пропущенный файл','Причина'],r.skipped.map(x=>[x.file,x.reason]));
+   table('docRows',['Файл','Строка','Позиция','Фрагмент'],r.rows.map(x=>[x.file,x.line,x.column,x.snippet]));
+   $('docSave').disabled=false;
+  }catch(e){if(current())$('docStatus').textContent=e.message}
+  finally{docBusy=false;for(const id of ['docFiles','docQuery','docCase','docRun'])$(id).disabled=false;$('docCancel').disabled=true;if(!current())$('docStatus').textContent='Поиск отменён.'}
+ };
+ $('docSave').onclick=()=>{if(docResult)download(new Blob([JSON.stringify(docResult,null,2)],{type:'application/json'}),'nexus-document-search.json')};
  let diffResult=null;
  function clearDiff(){diffResult=null;$('diffSave').disabled=true;$('diffRows').replaceChildren();$('diffStatus').textContent='Текст изменился. Выполните сравнение.'}
  for(const id of ['diffBefore','diffAfter'])$(id).addEventListener('input',clearDiff);
