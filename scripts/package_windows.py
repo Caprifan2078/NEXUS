@@ -98,7 +98,7 @@ class PackageTests(unittest.TestCase):
         with zipfile.ZipFile(self.out) as z:
             z.extractall(target)
         result = subprocess.run(
-            ['cmd.exe', '/d', '/c', 'START NEXUS.cmd'], cwd=target,
+            ['cmd.exe', '/d', '/c', 'call', 'START NEXUS.cmd'], cwd=target,
             input=b'\r\n', capture_output=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual((target / 'app' / 'started.txt').read_text().strip(), 'ok')
