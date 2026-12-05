@@ -98,6 +98,17 @@ class PlannerTests(unittest.TestCase):
         self.assertFalse(intel["memoryKnown"])
         self.assertFalse(intel["utilizationKnown"])
 
+    def test_linux_drm_sysfs_caps_adapter_count(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for index in range(37):
+                device = root / f"card{index}" / "device"
+                device.mkdir(parents=True, exist_ok=True)
+                (device / "vendor").write_text("0x1002", encoding="ascii")
+                (device / "device").write_text("0x73bf", encoding="ascii")
+            adapters = p.read_linux_drm_adapters(str(root))
+        self.assertEqual(len(adapters), 32)
+
     def test_linux_drm_sysfs_does_not_accept_uint64_overflow(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
