@@ -5,6 +5,7 @@ import json
 from playwright.sync_api import sync_playwright,expect
 from reportlab.pdfgen import canvas
 from reportlab.lib.pdfencrypt import StandardEncryption
+from serve_pdf_experiment import serve
 
 ROOT = Path(__file__).resolve().parents[1]
 def fixture(password=False):
@@ -25,17 +26,21 @@ def page_fixture(pages,blank=False):
     c.save()
     return buf.getvalue()
 
-with sync_playwright() as p:
+with serve(ROOT / 'dist/pdf-workspace') as url, sync_playwright() as p:
     browser=p.chromium.launch(headless=True)
     page=browser.new_page(accept_downloads=True)
     network=[]
+    diagnostics=[]
+    page.on("console",lambda msg:diagnostics.append(msg.type+": "+msg.text))
+    page.on("pageerror",lambda err:diagnostics.append(str(err)))
+    allowed={url,url+"pdf.mjs",url+"pdf.worker.mjs",url+"favicon.ico"}
     def route(r):
-        if r.request.url.startswith(("http:","https:")):
+        if r.request.url.startswith(("http:","https:")) and r.request.url not in allowed:
             network.append(r.request.url)
             r.abort()
         else:r.continue_()
     page.route("**/*",route)
-    page.goto((ROOT/"dist/NEXUS-PDF-experiment.html").as_uri())
+    page.goto(url)
     page.locator("nav a[href='#docsearch']").click()
     page.locator("#docFiles").set_input_files([
         {"name":"contract.pdf","mimeType":"application/pdf","buffer":fixture()},
@@ -49,7 +54,7 @@ with sync_playwright() as p:
     expect(page.locator("#docSave")).to_be_enabled(timeout=100000)
     with page.expect_download() as d:page.locator("#docSave").click()
     report=json.loads(Path(d.value.path()).read_bytes())
-    assert report["checked"]==1 and report["matchedLines"]==2,report
+    assert report["checked"]==1 and report["matchedLines"]==2,(report,diagnostics[-20:])
     assert [r["page"] for r in report["rows"]]==[1,2],report
     skipped={r["file"]:r["reason"] for r in report["skipped"]}
     assert set(skipped)=={"broken.pdf","encrypted.pdf","blank.pdf","too-many-pages.pdf"},report

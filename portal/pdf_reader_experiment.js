@@ -1,16 +1,10 @@
 'use strict';
 // This script is included only by the experimental PDF bundle.
-// PDF.js source bytes are supplied by the build, never by a selected document.
+// PDF.js modules are served from the same loopback origin, never from a document or CDN.
 let nexusPdfModule;
-function nexusPdfBlob(encoded){
- const raw=atob(encoded),bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));
- return URL.createObjectURL(new Blob([bytes],{type:'text/javascript'}));
-}
 async function loadNexusPdfModule(){
- if(!nexusPdfModule){
-  const url=nexusPdfBlob(NEXUS_PDF_MAIN);
-  nexusPdfModule=import(url).catch(e=>{nexusPdfModule=null;throw e}).finally(()=>URL.revokeObjectURL(url));
- }
+ if(location.protocol!=='http:'||location.hostname!=='127.0.0.1')throw Error('Запустите локальный PDF-сервер NEXUS.');
+ if(!nexusPdfModule)nexusPdfModule=import('/pdf.mjs').catch(e=>{nexusPdfModule=null;throw e});
  return nexusPdfModule;
 }
 async function readNexusPdf(bytes,cancelled=()=>false){
@@ -18,7 +12,7 @@ async function readNexusPdf(bytes,cancelled=()=>false){
  const lib=await loadNexusPdfModule();
  if(lib.version!=='6.5.438')throw Error('Неверная версия PDF.js.');
  if(cancelled())throw Error('Отменено.');
- const workerURL=nexusPdfBlob(NEXUS_PDF_WORKER);
+ const workerURL='/pdf.worker.mjs';
  let worker,task,pdfWorker,timer;
  try{
   worker=new Worker(workerURL,{type:'module'});
@@ -26,7 +20,7 @@ async function readNexusPdf(bytes,cancelled=()=>false){
   task=lib.getDocument({data:new Uint8Array(bytes),worker:pdfWorker,disableWorkerRendering:true,useWasm:false,useWorkerFetch:false,useSystemFonts:false,disableFontFace:true,enableXfa:false,disableAutoFetch:true,disableStream:true,disableRange:true});
   const guard=new Promise((_,reject)=>{
    task.onPassword=()=>reject(Error('PDF с паролем не поддерживается.'));
-   worker.addEventListener('error',()=>reject(Error('Не удалось запустить PDF-процессор.')),{once:true});
+   worker.addEventListener('error',event=>reject(Error('Не удалось запустить PDF-процессор: '+(event.message||'ошибка загрузки модуля'))),{once:true});
    const deadline=performance.now()+15000;
    timer=setInterval(()=>{if(cancelled()||performance.now()>deadline)reject(Error(cancelled()?'Отменено.':'Истекло время обработки PDF.'))},100);
   });
@@ -64,6 +58,5 @@ async function readNexusPdf(bytes,cancelled=()=>false){
   if(task){try{await Promise.race([task.destroy(),new Promise(r=>setTimeout(r,250))])}catch(_){}}
   if(pdfWorker&&!pdfWorker.destroyed){try{pdfWorker.destroy()}catch(_){}}
   if(worker)worker.terminate();
-  URL.revokeObjectURL(workerURL);
  }
 }
