@@ -1,0 +1,47 @@
+package main
+
+import (
+ "context"
+ "encoding/json"
+ "net/http"
+ "net/http/httptest"
+ "strings"
+ "testing"
+)
+
+func TestLocalWeb(t *testing.T){
+ calls:=0
+ w,err:=newLocalWeb("127.0.0.1:12345","<meta content='"+tokenMarker+"'>",func(context.Context)([]string,error){return []string{"test:latest"},nil},func(_ context.Context,model,question string,route bool)(string,error){
+  calls++;if route{return "notes; forbidden",nil};return "<svg onload=alert(1)>",nil
+ })
+ if err!=nil{t.Fatal(err)}
+ req:=func(method,path,host,origin,token,ctype,body string)*httptest.ResponseRecorder{
+  r:=httptest.NewRequest(method,"http://127.0.0.1:12345"+path,strings.NewReader(body));r.Host=host
+  r.Header.Set("Origin",origin);r.Header.Set("X-Nexus-Token",token);r.Header.Set("Content-Type",ctype)
+  rr:=httptest.NewRecorder();w.ServeHTTP(rr,r);return rr
+ }
+ host:=w.host;origin:="http://"+host;good:="application/json"
+ body:= "{\"model\":\"test:latest\",\"question\":\"Привет\"}"
+ for _,tc:=range []struct{name,method,path,host,origin,token,ctype,body string;status int}{
+  {"host","POST","/api/ask","evil.test",origin,w.token,good,body,403},
+  {"origin","POST","/api/ask",host,"https://evil.test",w.token,good,body,403},
+  {"no origin","POST","/api/ask",host,"",w.token,good,body,403},
+  {"token","POST","/api/ask",host,origin,"wrong",good,body,403},
+  {"method","GET","/api/ask",host,origin,w.token,good,body,405},
+  {"type","POST","/api/ask",host,origin,w.token,"text/plain",body,415},
+  {"unknown","POST","/api/ask",host,origin,w.token,good,"{\"other\":1}",400},
+  {"trailing","POST","/api/ask",host,origin,w.token,good,body+" {}",400},
+  {"oversized","POST","/api/ask",host,origin,w.token,good,strings.Repeat("x",22000),400},
+  {"cloud","POST","/api/ask",host,origin,w.token,good,"{\"model\":\"remote:cloud\",\"question\":\"x\"}",400},
+  {"not installed","POST","/api/ask",host,origin,w.token,good,"{\"model\":\"other\",\"question\":\"x\"}",400},
+  {"route limit","POST","/api/route",host,origin,w.token,good,"{\"model\":\"test:latest\",\"question\":\""+strings.Repeat("я",301)+"\"}",400},
+  {"unknown endpoint","POST","/api/shell",host,origin,w.token,good,body,404},
+ }{t.Run(tc.name,func(t *testing.T){if rr:=req(tc.method,tc.path,tc.host,tc.origin,tc.token,tc.ctype,tc.body);rr.Code!=tc.status{t.Fatalf("%d: %s",rr.Code,rr.Body)}})}
+ if calls!=0{t.Fatal("rejected request called model")}
+ rr:=req("GET","/",host,"","","","");if rr.Code!=200||!strings.Contains(rr.Body.String(),w.token)||strings.Contains(rr.Body.String(),tokenMarker){t.Fatal("page token")}
+ rr=req("POST","/api/models",host,origin,w.token,good,"{}");if rr.Code!=200||!strings.Contains(rr.Body.String(),"test:latest"){t.Fatal(rr.Body)}
+ rr=req("POST","/api/route",host,origin,w.token,good,body);if rr.Code!=200||!strings.Contains(rr.Body.String(),"manual"){t.Fatal(rr.Body)}
+ rr=req("POST","/api/ask",host,origin,w.token,good,body);var out map[string]string;if rr.Code!=200||json.Unmarshal(rr.Body.Bytes(),&out)!=nil||out["answer"]!="<svg onload=alert(1)>"{t.Fatal(rr.Body)}
+ w.slot<-struct{}{};rr=req("POST","/api/ask",host,origin,w.token,good,body);<-w.slot
+ if rr.Code!=http.StatusTooManyRequests||calls!=2{t.Fatal(rr.Code,calls)}
+}

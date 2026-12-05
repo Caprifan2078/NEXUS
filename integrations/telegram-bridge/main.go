@@ -1,6 +1,6 @@
 package main
 import("context";"errors";"fmt";"os";"os/signal";"strings";"syscall";"time")
-func main(){var e error;if len(os.Args)>1&&os.Args[1]=="local"{e=local()}else if len(os.Args)>1&&os.Args[1]=="discover"{e=discover()}else if len(os.Args)==1{e=run()}else{e=errors.New("usage: discover | local models | local ask MODEL | local route MODEL")};if e!=nil&&!errors.Is(e,context.Canceled){fmt.Fprintln(os.Stderr,e);os.Exit(1)}}
+func main(){var e error;if len(os.Args)>1&&os.Args[1]=="local"{e=local()}else if len(os.Args)>1&&os.Args[1]=="discover"{e=discover()}else if len(os.Args)==1{e=run()}else{e=errors.New("usage: discover | local models | local ask MODEL | local route MODEL | local serve HTML")};if e!=nil&&!errors.Is(e,context.Canceled){fmt.Fprintln(os.Stderr,e);os.Exit(1)}}
 func token()string{return strings.TrimSpace(os.Getenv("NEXUS_TELEGRAM_BOT_TOKEN"))}
 func discover()error{
  t,e:=NewTelegram(token());if e!=nil{return e};ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
@@ -20,6 +20,7 @@ func run()error{
 func local()error{
  o,e:=NewOllama(os.Getenv("NEXUS_OLLAMA_URL"));if e!=nil{return e}
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
+ if len(os.Args)==4&&os.Args[2]=="serve"{return serveLocalWorkspace(ctx,os.Args[3],o)}
  ctx,cancel:=context.WithTimeout(ctx,2*time.Minute);defer cancel()
  args:=os.Args[2:];route:=len(args)==2&&args[0]=="route"
  if route{args=[]string{"ask",args[1]}}

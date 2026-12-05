@@ -1,0 +1,38 @@
+'use strict';
+(()=>{
+ const $=id=>document.getElementById(id);
+ const token=document.querySelector('meta[name="nexus-local-token"]').content;
+ const status=$('aiStatus'),answer=$('aiAnswer'),suggestion=$('aiSuggestion'),model=$('aiModel'),question=$('aiQuestion');
+ const labels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки'};
+ let active=null;
+ const controls=()=>{
+  const ready=!!model.value&&!active;
+  $('aiModels').disabled=!!active;model.disabled=!!active||!model.options.length;question.disabled=!!active;
+  $('aiAsk').disabled=!ready;$('aiRoute').disabled=!ready;$('aiCancel').disabled=!active;
+ };
+ async function call(path,payload,onResult){
+  if(active)return;
+  answer.textContent='';suggestion.replaceChildren();
+  const controller=new AbortController();active=controller;controls();status.textContent='Обработка локальной моделью…';
+  const timer=setTimeout(()=>controller.abort(),105000);
+  try{
+   const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Token':token},body:JSON.stringify(payload),signal:controller.signal,credentials:'omit',redirect:'error'});
+   if(!response.ok)throw Error('HTTP '+response.status);
+   const result=await response.json();
+   if(controller.signal.aborted)return;
+   onResult(result);status.textContent='Готово.';
+  }catch(e){status.textContent=controller.signal.aborted?'Операция отменена или истекло время.':'Локальный сервер недоступен или запрос отклонён: '+e.message}
+  finally{clearTimeout(timer);active=null;controls()}
+ }
+ $('aiModels').onclick=()=>call('/api/models',{},r=>{
+  model.replaceChildren();
+  for(const name of r.models){const option=document.createElement('option');option.value=name;option.textContent=name;model.append(option)}
+ });
+ $('aiAsk').onclick=()=>call('/api/ask',{model:model.value,question:question.value},r=>{answer.textContent=r.answer});
+ $('aiRoute').onclick=()=>call('/api/route',{model:model.value,question:question.value},r=>{
+  if(!Object.prototype.hasOwnProperty.call(labels,r.answer)){answer.textContent='Выберите инструмент вручную.';return}
+  const link=document.createElement('a');link.href='#'+r.answer;link.textContent='Открыть раздел: '+labels[r.answer];suggestion.append(link);
+ });
+ $('aiCancel').onclick=()=>{if(active)active.abort()};
+ controls();
+})();
