@@ -55,3 +55,35 @@ function testDocumentKnowledge(source,prompt){
 }
 
 console.log('PASS document source context',testDocumentKnowledge(require('./knowledge_core.js').documentKnowledgeSource,buildKnowledgePrompt));
+
+function benchmarkKnowledge(rank,baseline){
+ const notes=[
+ {id:'contract',title:'Договор поставки',body:'Договор подписан. Срок оплаты 12 дней.'},
+ {id:'delivery',title:'Доставка',body:'Отгрузка продукции осуществляется перевозчиком.'},
+ {id:'budget',title:'Бюджет',body:'Расходы на оборудование составляют 400 тысяч рублей.'},
+ {id:'staff',title:'Сотрудники',body:'Сотрудникам предоставляется отпуск.'},
+ {id:'report',title:'Отчётность',body:'Отчёты предоставляются ежеквартально.'},
+ {id:'security',title:'Безопасность',body:'Резервные копии защищены паролем.'},
+ {id:'tax',title:'Налоги',body:'Налог на прибыль рассчитывается ежегодно.'},
+ {id:'meeting',title:'Совещание',body:'Протокол встречи хранится у секретаря.'},
+ {id:'english',title:'Payment',body:'The invoice is payable in thirty days.'},
+ {id:'weather',title:'Погода',body:'Снег и дождь завтра.'},
+ {id:'storage',title:'Хранилище',body:'Данные хранятся на локальном диске.'},
+ {id:'license',title:'Лицензия',body:'Лицензией предусмотрено использование программы.'}
+ ];
+ const queries=[
+ ['договор','contract'],['договорами','contract'],['договором','contract'],['поставку','contract'],['перевозчика','delivery'],['отгрузки','delivery'],['оборудованием','budget'],['расходами','budget'],['сотрудников','staff'],['отпуска','staff'],['отчетами','report'],['отчет','report'],['пароли','security'],['копиями','security'],['налогом','tax'],['прибыли','tax'],['протоколом','meeting'],['секретарем','meeting'],['invoice','english'],['payment','english'],['погода','weather'],['дождя','weather'],['дисками','storage'],['хранилища','storage'],['лицензию','license'],['программой','license'],
+ ['космодром',null],['крокодил',null],['телескоп',null],['микроскоп',null],['криптовалюта',null],['океанология',null]
+ ];
+ const measure=fn=>{
+  let top1=0,top4=0,noMatch=0;
+  for(const [q,id] of queries){const r=fn(notes,q);if(id===null){if(!r.length)noMatch++;continue}if(r[0]?.id===id)top1++;if(r.some(x=>x.id===id))top4++}
+  return {top1,top4,noMatch,positive:26,negative:6};
+ };
+ const before=measure(baseline),after=measure(rank);
+ if(after.top1<=before.top1||after.noMatch!==6)throw Error(JSON.stringify({before,after}));
+ const exact=rank([{id:'a',title:'Тема',body:'Договором'},{id:'z',title:'Тема',body:'Договор'}],'договор');
+ if(exact[0]?.id!=='z')throw Error('exact ranking lost');
+ return {before,after,queries:queries.length};
+}
+console.log('PASS Russian morphology benchmark',benchmarkKnowledge(rankKnowledge,(notes,q)=>rankKnowledge(notes,q,{morphology:false})));

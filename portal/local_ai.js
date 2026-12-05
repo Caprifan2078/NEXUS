@@ -29,6 +29,7 @@
   $('aiModels').disabled=!!active;model.disabled=!!active||!model.options.length;question.disabled=!!active;
   $('aiAsk').disabled=!ready;$('aiRoute').disabled=!ready||length>300;$('aiCancel').disabled=!active;$('aiToNote').disabled=!!active||!lastAnswer;
   $('knowledgeFind').disabled=!!active||length===0;
+  $('knowledgeMorphology').disabled=!!active;
   for(const input of [...knowledgeRoot.querySelectorAll('input'),...docRoot.querySelectorAll('input')])input.disabled=!!active;
   $('documentContextClear').disabled=!!active;
   for(const button of docRoot.querySelectorAll('button'))button.disabled=!!active;
@@ -81,7 +82,7 @@
  });
  $('documentContextClear').onclick=()=>{if(active)return;documentSources=[];renderDocumentSources();controls()};
  $('knowledgeFind').onclick=()=>{
-  if(active)return;clearKnowledge();const detail={query:question.value,results:[]};
+  if(active)return;clearKnowledge();const detail={query:question.value,morphology:$('knowledgeMorphology').checked,results:[]};
   document.dispatchEvent(new CustomEvent('nexus-knowledge-search',{detail}));
   if(detail.error){knowledgeStatus.textContent=detail.error;controls();return}
   knowledge=detail.results;
@@ -102,6 +103,7 @@
    answer.textContent=r.answer;lastAnswer={question:snapshot.question,answer:r.answer,model:snapshot.model,context:snapshot.prompt};
   });
  };
+ $('knowledgeMorphology').addEventListener('change',()=>{clearKnowledge();controls()});
  document.addEventListener('nexus-knowledge-changed',()=>{clearKnowledge();controls()});
  $('aiRoute').onclick=()=>call('/api/route',{model:model.value,question:question.value},r=>{
   if(!Object.prototype.hasOwnProperty.call(labels,r.answer)){answer.textContent='Выберите инструмент вручную.';return}
