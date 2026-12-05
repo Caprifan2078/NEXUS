@@ -117,6 +117,60 @@ jobs:
           name: nexus-portal-screenshots-${{ runner.os }}
           path: portal-*.png
           if-no-files-found: error
+  native-local-planner:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: components/localplanner/go.mod
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/build_native_workspace.py
+      - name: Native planner tests
+        working-directory: components/localplanner
+        run: go test -count=1 ./...
+      - name: Native planner static analysis
+        working-directory: components/localplanner
+        run: go vet ./...
+      - if: runner.os == 'Linux'
+        working-directory: components/localplanner
+        run: go test -race -count=1 ./...
+      - if: runner.os == 'Windows'
+        working-directory: components/localplanner
+        shell: pwsh
+        run: |
+          $env:CGO_ENABLED = "0"
+          $env:GOARCH = "amd64"
+          go build -trimpath -ldflags "-s -w" -o NEXUS-Plan-Windows-x64.exe ./cmd/nexus-plan
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\NEXUS-Plan-Windows-x64.exe -h
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go build -trimpath -ldflags "-s -w" -o NEXUS-AI-Workspace-x64.exe ./cmd/nexus-workspace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\NEXUS-AI-Workspace-x64.exe -h
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: NEXUS-Plan-Windows-x64
+          path: components/localplanner/NEXUS-Plan-Windows-x64.exe
+          if-no-files-found: error
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: NEXUS-AI-Workspace-Windows-x64
+          path: components/localplanner/NEXUS-AI-Workspace-x64.exe
+          if-no-files-found: error
   rename-copies:
     runs-on: ubuntu-latest
     timeout-minutes: 5
