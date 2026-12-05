@@ -68,3 +68,19 @@ func TestClassifyAdapterVendor(t *testing.T) {
 		}
 	}
 }
+
+func TestVirtualDisplayAdapterFilter(t *testing.T) {
+	for _, name := range []string{
+		"Microsoft Remote Display Adapter",
+		"Indirect Display Adapter",
+		"Mirroring Driver",
+		"Microsoft Basic Render Driver",
+	} {
+		if !isVirtualDisplayAdapter(name) {
+			t.Errorf("expected %q to be filtered", name)
+		}
+	}
+	if isVirtualDisplayAdapter("Microsoft Basic Display Adapter") {
+		t.Fatal("generic hardware display adapter should remain visible")
+	}
+}
