@@ -154,7 +154,7 @@
   const current=()=>generation===dupGeneration;
   try{
    $('dupStatus').textContent='Проверка файлов…';
-   const report=await scanExactDuplicates(Array.from($('dupFiles').files),(n,total)=>{if(current())$('dupStatus').textContent='SHA-256: '+n+'/'+total},()=>!current());
+   const report=await scanExactDuplicates(Array.from($('dupFiles').files),(n,total,phase)=>{if(current())$('dupStatus').textContent=(phase==='verify'?'Побайтовая проверка: ':'SHA-256: ')+n+'/'+total},()=>!current());
    if(!current())return;
    dupResult=report;
    $('dupStatus').textContent=report.checked+' файлов · '+report.duplicateGroups+' групп · '+report.duplicateCopies+' лишних копий · '+report.duplicateBytes+' байт';
