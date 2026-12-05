@@ -228,6 +228,8 @@ jobs:
         run: node portal/integrity_core.test.cjs
       - name: Test bounded notebook retrieval
         run: node portal/knowledge_core.test.cjs
+      - name: Audit all workspace panels, routes and test registration
+        run: node portal/catalog_audit.test.cjs
       - name: Test transactional text source buffer
         run: node portal/text_source.test.cjs
       - name: Test bounded raster header preflight and resizing
