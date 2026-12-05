@@ -2,6 +2,7 @@ package localplanner
 
 import (
  "context"
+ "encoding/json"
  "fmt"
  "net/http"
  "reflect"
@@ -34,4 +35,46 @@ func TestSystemDiagnosticsShape(t *testing.T){
  s:=System()
  if s.OS==""||s.Arch==""||s.CPUThreads<1{t.Fatalf("invalid system information: %+v",s)}
  if s.MemoryKnown&&(s.MemoryTotalBytes==0||s.MemoryAvailableBytes>s.MemoryTotalBytes){t.Fatalf("invalid memory information: %+v",s)}
+}
+
+func TestBenchmarkMetricsAndBoundedRequest(t *testing.T){
+ tags:=`{"models":[{"name":"qwen:local"}]}`
+ c:=localClient(t,func(w http.ResponseWriter,r *http.Request){
+  if r.URL.Path=="/api/tags"{fmt.Fprint(w,tags);return}
+  if r.URL.Path!="/api/generate"{http.Error(w,"not found",404);return}
+  var body struct{
+   Model string `json:"model"`
+   Prompt string `json:"prompt"`
+   Stream bool `json:"stream"`
+   KeepAlive string `json:"keep_alive"`
+   Options map[string]any `json:"options"`
+  }
+  if e:=json.NewDecoder(r.Body).Decode(&body);e!=nil{t.Error(e)}
+  if body.Model!="qwen:local"||body.Stream||body.KeepAlive!="5m"||body.Prompt==""{t.Fatalf("unexpected benchmark request: %+v",body)}
+  if body.Options["num_predict"]!=float64(96)||body.Options["num_ctx"]!=float64(512)||body.Options["temperature"]!=float64(0){t.Fatalf("unbounded benchmark options: %+v",body.Options)}
+  json.NewEncoder(w).Encode(map[string]any{
+   "done":true,"total_duration":1500000000,"load_duration":500000000,
+   "prompt_eval_count":15,"prompt_eval_duration":200000000,
+   "eval_count":96,"eval_duration":800000000,
+  })
+ },3*time.Second)
+ result,e:=c.Benchmark(context.Background(),"qwen:local");if e!=nil{t.Fatal(e)}
+ if result.Model!="qwen:local"||result.OutputTokens!=96||result.PromptTokens!=15||result.TokensPerSecond!=120{t.Fatalf("unexpected metrics: %+v",result)}
+ if result.TotalDurationMs!=1500||result.LoadDurationMs!=500||result.GenerationDurationMs!=800{t.Fatalf("unexpected durations: %+v",result)}
+}
+func TestBenchmarkRejectsIncompleteSamples(t *testing.T){
+ cases:=[]struct{name string;reply map[string]any}{
+  {"not-done",map[string]any{"done":false}},
+  {"too-few-tokens",map[string]any{"done":true,"total_duration":1000000000,"load_duration":0,"prompt_eval_count":1,"prompt_eval_duration":1,"eval_count":7,"eval_duration":1000000}},
+  {"zero-generation-time",map[string]any{"done":true,"total_duration":1000000000,"load_duration":0,"prompt_eval_count":1,"prompt_eval_duration":1,"eval_count":32,"eval_duration":0}},
+  {"missing-total",map[string]any{"done":true,"load_duration":0,"prompt_eval_count":1,"prompt_eval_duration":1,"eval_count":32,"eval_duration":1000000}},
+  {"negative-metric",map[string]any{"done":true,"total_duration":1000000000,"load_duration":-1,"prompt_eval_count":1,"prompt_eval_duration":1,"eval_count":32,"eval_duration":1000000}},
+ }
+ for _,tt:=range cases{t.Run(tt.name,func(t *testing.T){
+  c:=localClient(t,func(w http.ResponseWriter,r *http.Request){
+   if r.URL.Path=="/api/tags"{fmt.Fprint(w,`{"models":[{"name":"qwen:local"}]}`);return}
+   _=json.NewEncoder(w).Encode(tt.reply)
+  },2*time.Second)
+  if _,e:=c.Benchmark(context.Background(),"qwen:local");e==nil{t.Fatal("expected invalid benchmark response")}
+ })}
 }
