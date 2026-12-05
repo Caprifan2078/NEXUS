@@ -12,3 +12,5 @@ function runRouterTests(route){
  return {examples:samples.length,combinations:n};
 }
 console.log('PASS task routing',runRouterTests(routeNexusTask));
+
+for(const [query,caps,want] of [["найди фразу в PDF",{},"manual"],["найди фразу в PDF",{"pdf":true},"docsearch"],["search inside pdf",{"pdf":true},"docsearch"],["convert PDF to CSV",{"pdf":true},"manual"],["OCR PDF",{"pdf":true},"unknown"]]){const result=routeNexusTask(query,caps);if((result.status==='match'?result.tools[0].id:result.status)!==want)throw Error('PDF capability routing: '+query)}

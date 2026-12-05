@@ -46,3 +46,20 @@ func TestLocalWeb(t *testing.T){
  w.slot<-struct{}{};rr=req("POST","/api/ask",host,origin,w.token,good,body);<-w.slot
  if rr.Code!=http.StatusTooManyRequests||calls!=2{t.Fatal(rr.Code,calls)}
 }
+
+func TestPDFAssetAllowlist(t *testing.T){
+ w,err:=newLocalWeb("127.0.0.1:12345","<meta content='"+tokenMarker+"'>",nil,nil)
+ if err!=nil{t.Fatal(err)}
+ get:=func(method,path,host string)*httptest.ResponseRecorder{
+  r:=httptest.NewRequest(method,"http://127.0.0.1:12345"+path,nil);r.Host=host
+  rr:=httptest.NewRecorder();w.ServeHTTP(rr,r);return rr
+ }
+ if get("GET","/pdf.mjs",w.host).Code!=404{t.Fatal("disabled asset exposed")}
+ w.pdfMain,w.pdfWorker,w.pdfLicense="main fixture","worker fixture","license fixture"
+ for _,tc:=range []struct{path,body string}{{"/pdf.mjs","main fixture"},{"/pdf.worker.mjs","worker fixture"},{"/LICENSE.txt","license fixture"}}{
+  rr:=get("GET",tc.path,w.host)
+  if rr.Code!=200||rr.Body.String()!=tc.body||!strings.Contains(rr.Header().Get("Content-Security-Policy"),"connect-src 'none'"){t.Fatal(tc.path,rr.Code,rr.Body)}
+  if get("POST",tc.path,w.host).Code!=404||get("GET",tc.path,"evil.test").Code!=403{t.Fatal("asset access check")}
+ }
+ if get("GET","/secret",w.host).Code!=404{t.Fatal("unexpected file access")}
+}

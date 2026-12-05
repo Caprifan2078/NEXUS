@@ -22,3 +22,5 @@ Owner's approximate baseline (2026-12-05): 6 of 90 directions ready (~6.7%), not
 6. Record the evidence (commit, test run, artifact, limitations). Missing evidence means not verified.
 
 Only count distinct canonical IDs meeting all applicable criteria. Do not count experiments, duplicate implementations, launchers, CI infrastructure or subfeatures as additional completed directions unless the original registry explicitly defines them as such. Until the registry is recovered the exact total is unknown; report the owner's estimate separately from the verified prototype status.
+
+PDF isolated experiment at `04675bae68b6d8ce4aaf371aecf124a46ef9ee64`: [PDF CI passed](https://github.com/Caprifan2078/NEXUS/actions/runs/47467563743), including text extraction, page references, malformed/encrypted/blank/over-limit fixtures. Integration into single-file AI executable is a new candidate and must pass its own tests. No change to the original 90-direction completion estimate.
