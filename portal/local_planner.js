@@ -4,8 +4,9 @@
  const task=$('localPlannerTask'),editor=$('auditPlanText'),status=$('localPlannerStatus'),generate=$('localPlannerGenerate'),cancel=$('localPlannerCancel');
  const model=$('localPlannerModel'),refresh=$('localPlannerRefresh'),modelsStatus=$('localPlannerModelsStatus');
  const systemStatus=$('localPlannerSystemStatus'),modelFit=$('localPlannerModelFit');
+ const benchmark=$('localPlannerBenchmark'),benchmarkStatus=$('localPlannerBenchmarkStatus');
  let active=null,editorRevision=0,discovering=false,inventory=new Map();
- function controls(){model.disabled=!!active||discovering;refresh.disabled=!!active||discovering;generate.disabled=!!active||discovering||!model.value}
+ function controls(){model.disabled=!!active||discovering;refresh.disabled=!!active||discovering;generate.disabled=!!active||discovering||!model.value;benchmark.disabled=!!active||discovering||!model.value}
  function gib(bytes){return (bytes/1073741824).toFixed(1)+' GiB'}
  function renderSystem(system){
   if(!system||typeof system.os!=='string'||typeof system.arch!=='string'||!Number.isInteger(system.cpuThreads)){systemStatus.textContent='Данные об оборудовании недоступны.';return}
@@ -59,6 +60,23 @@
   }catch(e){model.replaceChildren(new Option('Выберите модель',''));inventory.clear();systemStatus.textContent='Не удалось получить диагностику оборудования.';modelsStatus.textContent=String(e.message||e);renderFit()}
   finally{discovering=false;controls()}
  }
+ benchmark.onclick=async()=>{
+  if(active||discovering||!model.value)return;
+  const selected=model.value,controller=new AbortController();active=controller;
+  controls();cancel.disabled=false;
+  benchmarkStatus.textContent='Измеряем скорость. Модель может впервые загрузиться в память…';
+  try{
+   const response=await fetch('./benchmark',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:JSON.stringify({model:selected}),credentials:'omit',cache:'no-store',signal:controller.signal});
+   let data={};try{data=await response.json()}catch(_){}
+   if(active!==controller)return;
+   if(!response.ok)throw Error(data.error||'Не удалось измерить скорость модели.');
+   const numeric=['totalDurationMs','loadDurationMs','promptTokens','promptEvalDurationMs','outputTokens','generationDurationMs','tokensPerSecond'];
+   if(!data||data.model!==selected||!numeric.every(k=>typeof data[k]==='number'&&Number.isFinite(data[k])&&data[k]>=0)||!Number.isInteger(data.outputTokens)||data.outputTokens<8||data.tokensPerSecond<=0)throw Error('Модель вернула неполные или некорректные метрики.');
+   const duration=v=>v<1000?Math.round(v)+' мс':(v/1000).toFixed(2)+' с';
+   benchmarkStatus.textContent='Скорость генерации: '+data.tokensPerSecond.toFixed(1)+' токенов/с · вывод: '+data.outputTokens+' токенов за '+duration(data.generationDurationMs)+' · загрузка модели: '+duration(data.loadDurationMs)+' · полный тест: '+duration(data.totalDurationMs)+'. Результат зависит от прогрева и текущей нагрузки.';
+  }catch(e){if(active===controller)benchmarkStatus.textContent=controller.signal.aborted?'Измерение отменено. Модель могла завершать текущий запрос.':String(e.message||e)}
+  finally{if(active===controller){active=null;controls();cancel.disabled=true}}
+ };
  model.onchange=()=>{controls();renderFit();status.textContent='Модель изменена. Существующий черновик не изменён.'};
  refresh.onclick=discover;
  controls();discover();
