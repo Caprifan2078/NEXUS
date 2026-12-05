@@ -17,6 +17,7 @@ class PlannerTests(unittest.TestCase):
         self.calls = []
         self.tags = {"models":[{"name":MODEL,"size":4096,"details":{"parameter_size":"small","quantization_level":"Q4_K_M"}}]}
         self.ps = {"models":[{"name":MODEL,"size":8192,"size_vram":4096,"context_length":4096}]}
+        self.ps_status = 200
         self.reply = {"done":True,"done_reason":"stop","message":{"role":"assistant","content":json.dumps(PLAN)}}
         self.status = 200
         self.raw = None
@@ -26,6 +27,11 @@ class PlannerTests(unittest.TestCase):
                 pass
             def do_GET(self):
                 owner.calls.append((self.path, None))
+                if self.path == "/api/ps" and owner.ps_status != 200:
+                    self.send_response(owner.ps_status)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 self.respond(owner.ps if self.path == "/api/ps" else owner.tags)
             def do_POST(self):
                 data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -82,6 +88,16 @@ class PlannerTests(unittest.TestCase):
         self.assertTrue(result["runtimeModelsKnown"])
         self.assertEqual(result["runtimeModels"][0]["vramBytes"], 4096)
         self.assertEqual(result["runtimeModels"][0]["contextLength"], 4096)
+
+    def test_diagnostics_degrades_when_runtime_endpoint_is_unavailable(self):
+        self.ps_status = 404
+        with patch.object(p, "_physical_memory", return_value=(8 * 1024**3, 4 * 1024**3, True)), \
+             patch.object(p, "detect_gpus", return_value=([], "unsupported", "mock")):
+            result = p.get_diagnostics(port=self.server.server_port, timeout=2)
+        self.assertEqual([x[0] for x in self.calls], ["/api/tags", "/api/ps"])
+        self.assertFalse(result["runtimeModelsKnown"])
+        self.assertEqual(result["runtimeModels"], [])
+        self.assertTrue(result["runtimeNote"])
 
     def test_benchmark_metrics_and_request_are_bounded(self):
         self.reply = {
