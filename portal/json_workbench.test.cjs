@@ -17,7 +17,6 @@ function testJSONWorkbench(format){
  const bad=['','01','1.','1e','+1','NaN','[1,]','{"a":1,}','{"a":1,"a":2}','{"a":1,"\\u0061":2}','{"a":1 "b":2}','"\\q"','"\\u123"','"a\nb"','true false','{"x":}', '['.repeat(34)+'0'+']'.repeat(34),'x'.repeat(262145),'['+'0,'.repeat(40000)+'0]'];
  let rejected=0;for(const x of bad){try{format(x)}catch(e){rejected++;check(typeof e.message==='string','error message')}}
  check(rejected===bad.length,'invalid accepted');
- const large='['+Array(30000).fill('900719925').join(',')+']';
  // Smaller number for maximum count within the byte budget.
  const dense='['+Array(30000).fill('123').join(',')+']';
  const r=format(dense,'compact');check(r.text===dense&&r.stats.values===30001,'dense');
@@ -28,3 +27,30 @@ function testJSONWorkbench(format){
  return {roundtrips:cases.length,rejected,stressValues:r.stats.values,other:3};
 }
 console.log('PASS JSON workbench',testJSONWorkbench(formatNexusJSON));
+
+function testJSONSeeded(format){
+ let seed=20261205;
+ const rand=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed/4294967296*n)};
+ function value(depth){
+  const choice=rand(depth<5?7:5);
+  if(choice===0)return null;if(choice===1)return !!rand(2);
+  if(choice===2)return (rand(100000)-50000)/100;
+  if(choice===3)return ['русский 🌍','\n\t"\\','<svg>','',String.fromCharCode(0),'\\u0061'][rand(6)];
+  if(choice===4)return rand(100000);
+  if(choice===5)return Array.from({length:rand(5)},()=>value(depth+1));
+  return Object.fromEntries(Array.from({length:rand(5)},(_,i)=>['ключ '+i,value(depth+1)]));
+ }
+ for(let i=0;i<1000;i++){
+  const raw=JSON.stringify(value(0)),pretty=format(raw,'pretty').text;
+  if(format(pretty,'compact').text!==raw||JSON.stringify(JSON.parse(pretty))!==raw)throw Error('roundtrip '+i);
+ }
+ const deep='['.repeat(32)+Array(33000).fill('0').join(',')+']'.repeat(32);
+ if(format(deep,'compact').text!==deep)throw Error('valid bounded compact');
+ let rejected=0;
+ for(const f of [()=>format(deep,'pretty'),()=>format('"'+String.fromCharCode(0xd800)+'"')]){
+  try{f()}catch(_){rejected++}
+ }
+ if(rejected!==2||format('"\\ud800"','compact').text!=='"\\ud800"')throw Error('limits or escaped lexeme');
+ return {seededRoundtrips:1000,rejected,escapedSurrogatePreserved:true};
+}
+console.log('PASS JSON seeded roundtrips',testJSONSeeded(formatNexusJSON));

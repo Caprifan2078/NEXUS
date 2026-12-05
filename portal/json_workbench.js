@@ -6,6 +6,9 @@ function jsonWorkBytes(s){let n=0;for(const c of s){const p=c.codePointAt(0);n+=
 function formatNexusJSON(source,mode='pretty'){
  if(typeof source!=='string'||source.length>JSON_WORK_LIMIT||jsonWorkBytes(source)>JSON_WORK_LIMIT)throw Error('JSON больше 256 КиБ.');
  if(mode!=='pretty'&&mode!=='compact')throw Error('Неизвестный режим.');
+ // A literal unpaired UTF-16 surrogate cannot be exported faithfully as UTF-8.
+ // ASCII JSON escapes remain literal and are not rewritten.
+ for(const c of source){const cp=c.codePointAt(0);if(cp>=0xd800&&cp<=0xdfff)throw Error('В исходном тексте некорректный символ Unicode.');}
  let i=0,bytes=0;const out=[],stats={values:0,objects:0,arrays:0,keys:0,maxDepth:0};
  const pretty=mode==='pretty';
  function fail(message){const lines=source.slice(0,i).split(/\r\n|\r|\n/);throw Error(message+' Строка '+lines.length+', позиция '+(lines.at(-1).length+1)+'.')}
