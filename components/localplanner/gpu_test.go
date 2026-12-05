@@ -84,3 +84,30 @@ func TestVirtualDisplayAdapterFilter(t *testing.T) {
 		t.Fatal("generic hardware display adapter should remain visible")
 	}
 }
+
+func TestMergeGPUAdaptersKeepsMeasuredNVIDIAAndAddsOtherVendors(t *testing.T) {
+	measured := []GPUInfo{{Vendor: "NVIDIA", Name: "GeForce RTX", MemoryKnown: true, MemoryTotalBytes: 8192}}
+	discovered := []GPUInfo{
+		{Vendor: "NVIDIA", Name: "NVIDIA GPU (PCI 10de:2684)"},
+		{Vendor: "AMD", Name: "AMD GPU (PCI 1002:73bf)"},
+		{Vendor: "Intel", Name: "Intel Arc"},
+	}
+	combined := mergeGPUAdapters(measured, discovered)
+	if len(combined) != 3 {
+		t.Fatalf("got %d adapters, want measured NVIDIA plus AMD and Intel: %+v", len(combined), combined)
+	}
+	if combined[0].Name != "GeForce RTX" || !combined[0].MemoryKnown {
+		t.Fatalf("measured NVIDIA telemetry was not preserved: %+v", combined[0])
+	}
+	if combined[1].Vendor != "AMD" || combined[2].Vendor != "Intel" {
+		t.Fatalf("other vendors were not retained: %+v", combined)
+	}
+}
+
+func TestMergeGPUAdaptersUsesDiscoveryWhenNVIDIANotMeasured(t *testing.T) {
+	discovered := []GPUInfo{{Vendor: "NVIDIA", Name: "NVIDIA GPU (PCI 10de:2684)"}, {Vendor: "AMD", Name: "AMD GPU"}}
+	combined := mergeGPUAdapters(nil, discovered)
+	if len(combined) != 2 || combined[0].Vendor != "NVIDIA" || combined[1].Vendor != "AMD" {
+		t.Fatalf("unmeasured adapter discovery was lost: %+v", combined)
+	}
+}
