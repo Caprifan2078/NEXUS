@@ -1,5 +1,5 @@
 from pathlib import Path
-import tempfile,zipfile,json
+import tempfile,zipfile,json,sys
 from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
@@ -12,7 +12,13 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
             network.append(r.request.url);r.abort()
         else:r.continue_()
     page.route("**/*",route)
-    page.goto((ROOT/"portal/index.html").as_uri())
+    entry=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else ROOT/"portal/index.html"
+    page.goto(entry.as_uri())
+    assert page.locator("#home").is_visible()
+    assert page.locator("#convert").is_hidden()
+    assert page.locator("#home .home-grid a").count()==4
+    page.locator("#home a[href='#convert']").click()
+    assert page.locator("#convert").is_visible()
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
     page.locator("#convertBtn").click()
     assert json.loads(page.locator("#result").input_value())[0]["id"]=="001"
@@ -75,7 +81,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.wait_for_function("!document.getElementById('hashSave').disabled")
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("convert","rename","duplicates","integrity"):
+        for name in ("home","convert","rename","duplicates","integrity"):
             page.locator(f"nav a[href='#{name}']").click()
             assert page.locator("#"+name).is_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
