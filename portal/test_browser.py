@@ -89,7 +89,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
     assert page.locator(".home-grid a:visible").count()==12
-    page.locator("#home a[href='#convert']").click()
+    page.locator("#toolCatalog a[href='#convert']").click()
     expect(page.locator("#convert")).to_be_visible(timeout=5000)
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
     page.locator("#convertBtn").click()
