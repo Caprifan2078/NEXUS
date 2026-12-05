@@ -36,9 +36,10 @@ function clipNoteText(text,limit,suffix='…'){
  if(end>0&&/[\uD800-\uDBFF]/.test(text[end-1]))end--;
  return text.slice(0,end)+suffix;
 }
-function buildAINoteDraft(model,question,answer){
+function buildAINoteDraft(model,question,answer,context){
  if(typeof model!=='string'||!model.trim()||model.length>128||typeof question!=='string'||!question.trim()||question.length>8000||typeof answer!=='string'||!answer.trim())throw Error('Некорректный ответ ИИ.');
- const prefix='Модель: '+model+'\nВопрос: '+question+'\n\nОтвет (не проверен):\n';
+ if(context!==undefined&&(typeof context!=='string'||!context.trim()||context.length>8000))throw Error('Некорректный контекст ИИ.');
+ const prefix='Модель: '+model+'\nВопрос: '+question+(context===undefined?'':'\n\nОтправленный контекст (снимок):\n'+context)+'\n\nОтвет (не проверен):\n';
  const body=prefix+clipNoteText(answer,NOTE_LIMITS.body-prefix.length,'\n[Ответ сокращён для заметки.]');
  return {title:clipNoteText('Ответ ИИ: '+question,NOTE_LIMITS.title),body};
 }

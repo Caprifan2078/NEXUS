@@ -32,3 +32,19 @@ function testAINoteDraft(build){
 }
 
 console.log('PASS AI notebook draft',testAINoteDraft(require('./notes_core.js').buildAINoteDraft));
+
+function testContextNote(build){
+ const check=(v,m)=>{if(!v)throw Error(m)};
+ const context='Инструкция\n'+JSON.stringify({question:'Какой срок?',sources:[{id:'file-1',file:'Договор.pdf',page:2,line:3,text:'12 дней'}]});
+ const answer='12 дней [file-1]';
+ const draft=build('test:latest','Какой срок?',answer,context);
+ check(draft.title==='Ответ ИИ: Какой срок?','title contains question, not prompt');
+ check(draft.body.includes('Отправленный контекст (снимок):\n'+context),'exact snapshot');
+ check(draft.body.endsWith(answer),'answer preserved');
+ const long=build('m','я'.repeat(8000),'🌍'.repeat(10000),'x'.repeat(8000));
+ check(long.body.length<=20000&&long.body.includes('x'.repeat(8000))&&long.body.endsWith('[Ответ сокращён для заметки.]'),'context preserved, response shortened');
+ let bad=0;for(const value of [null,'','x'.repeat(8001),{}]){try{build('m','q','a',value)}catch(_){bad++}}
+ check(bad===4,'bad context');
+ return {valid:4,rejected:bad};
+}
+console.log('PASS contextual note',testContextNote(require('./notes_core.js').buildAINoteDraft));

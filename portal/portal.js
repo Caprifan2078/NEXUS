@@ -63,7 +63,7 @@
  }
  document.addEventListener('nexus-ai-note',e=>{
   const d=e.detail;if(!d||typeof d.question!=='string'||typeof d.answer!=='string'||typeof d.model!=='string')return;
-  try{const draft=buildAINoteDraft(d.model,d.question,d.answer);d.accepted=openNoteDraft(draft.title,draft.body,'Черновик из локального ИИ.')}catch(e){d.accepted=false;noteMsg(e.message)}
+  try{const draft=buildAINoteDraft(d.model,d.question,d.answer,d.context);d.accepted=openNoteDraft(draft.title,draft.body,'Черновик из локального ИИ.')}catch(e){d.accepted=false;noteMsg(e.message)}
  });
  function draftFromMatch(row,query){
   if(noteBusy){$('docStatus').textContent='Импорт блокнота ещё выполняется.';return}
@@ -129,7 +129,7 @@
    $('docStatus').textContent='Проверено: '+r.checked+' · Совпадающих строк: '+r.matchedLines+' · Показано: '+r.shown+' · Пропущено файлов: '+r.skipped.length+(r.truncated?' · Отчёт ограничен 500 строками.':'');
    table('docSkipped',['Пропущенный файл','Причина'],r.skipped.map(x=>[x.file,x.reason]));
    table('docRows',['Файл','Место','Позиция','Фрагмент','Действие'],r.rows.map(x=>[x.file,(x.page?'стр. '+x.page+' / ':'')+x.line,x.column,x.snippet,'']));
-   $('docRows').querySelectorAll('tbody tr').forEach((tr,i)=>{const b=document.createElement('button');b.type='button';b.className='secondary clip-note';b.textContent='В заметку';b.setAttribute('aria-label','В заметку: '+r.rows[i].file+', строка '+r.rows[i].line);b.onclick=()=>{if(docResult===r)draftFromMatch(r.rows[i],r.query)};tr.lastElementChild.append(b)});
+   $('docRows').querySelectorAll('tbody tr').forEach((tr,i)=>{const b=document.createElement('button');b.type='button';b.className='secondary clip-note';b.textContent='В заметку';b.setAttribute('aria-label','В заметку: '+r.rows[i].file+', строка '+r.rows[i].line);b.onclick=()=>{if(docResult===r)draftFromMatch(r.rows[i],r.query)};tr.lastElementChild.append(b);if($('aiKnowledge')){const ai=document.createElement('button');ai.type='button';ai.className='secondary clip-ai';ai.textContent='К ИИ';ai.onclick=()=>{if(docResult!==r)return;try{const detail={source:documentKnowledgeSource(r.rows[i]),accepted:false};document.dispatchEvent(new CustomEvent('nexus-document-context',{detail}));if(detail.accepted){location.hash='home';navigate();$('aiKnowledge').open=true;$('aiQuestion').focus()}else $('docStatus').textContent=detail.error||'Фрагмент не добавлен.'}catch(e){$('docStatus').textContent=e.message}};tr.lastElementChild.append(ai)}});
    $('docSave').disabled=false;
   }catch(e){if(current())$('docStatus').textContent=e.message}
   finally{docBusy=false;for(const id of ['docFiles','docQuery','docCase','docRun'])$(id).disabled=false;$('docCancel').disabled=true;if(!current())$('docStatus').textContent='Поиск отменён.'}

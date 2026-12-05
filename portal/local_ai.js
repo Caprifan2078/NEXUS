@@ -4,9 +4,24 @@
  const token=document.querySelector('meta[name="nexus-local-token"]').content;
  const status=$('aiStatus'),answer=$('aiAnswer'),suggestion=$('aiSuggestion'),model=$('aiModel'),question=$('aiQuestion');
  const labels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки'};
- let active=null,lastAnswer=null,knowledge=[];
+ let active=null,lastAnswer=null,knowledge=[],documentSources=[],preparedContext=null;
  const knowledgeStatus=$('knowledgeStatus'),knowledgeRoot=$('knowledgeResults');
- const selectedKnowledge=()=>knowledge.filter((_,i)=>knowledgeRoot.querySelectorAll('input')[i]?.checked);
+ const docRoot=$('documentContext');
+ const selectedKnowledge=()=>[...knowledge.filter((_,i)=>knowledgeRoot.querySelectorAll('input')[i]?.checked),...documentSources.filter((_,i)=>docRoot.querySelectorAll('input')[i]?.checked)];
+ function renderDocumentSources(){
+  docRoot.replaceChildren();
+  for(const item of documentSources){
+   const label=document.createElement('label'),check=document.createElement('input'),title=document.createElement('strong'),snippet=document.createElement('p');
+   label.className='knowledge-source';check.type='checkbox';check.checked=false;check.addEventListener('change',controls);
+   title.textContent=item.file+' · выбор №'+item.fileIndex+(item.page?' · стр. '+item.page:'')+' · строка '+item.line+' · позиция '+item.column;
+   snippet.textContent=item.text;snippet.style.whiteSpace='pre-wrap';label.append(check,title,snippet);
+   const card=document.createElement('div'),remove=document.createElement('button');card.className='document-source-card';
+   remove.type='button';remove.className='secondary context-remove';remove.textContent='Убрать фрагмент';remove.setAttribute('aria-label','Убрать фрагмент: '+item.file);
+   remove.onclick=()=>{if(active)return;documentSources=documentSources.filter(x=>x!==item);renderDocumentSources();controls()};
+   card.append(label,remove);docRoot.append(card);
+  }
+  $('documentContextClear').hidden=!documentSources.length;
+ }
  function clearKnowledge(){knowledge=[];knowledgeRoot.replaceChildren();knowledgeStatus.textContent='';}
  const controls=()=>{
   const length=Array.from(question.value.trim()).length;
@@ -14,8 +29,24 @@
   $('aiModels').disabled=!!active;model.disabled=!!active||!model.options.length;question.disabled=!!active;
   $('aiAsk').disabled=!ready;$('aiRoute').disabled=!ready||length>300;$('aiCancel').disabled=!active;$('aiToNote').disabled=!!active||!lastAnswer;
   $('knowledgeFind').disabled=!!active||length===0;
-  for(const input of knowledgeRoot.querySelectorAll('input'))input.disabled=!!active;
-  $('knowledgeAsk').disabled=!ready||!selectedKnowledge().length;
+  for(const input of [...knowledgeRoot.querySelectorAll('input'),...docRoot.querySelectorAll('input')])input.disabled=!!active;
+  $('documentContextClear').disabled=!!active;
+  for(const button of docRoot.querySelectorAll('button'))button.disabled=!!active;
+  const sources=selectedKnowledge(),count=sources.length;
+  preparedContext=null;
+  $('knowledgePayload').textContent='';
+  $('knowledgeBudget').textContent='Выбрано источников: '+count+' / 4';
+  if(count&&count<=4&&question.value.trim()){
+   try{
+    const prompt=buildKnowledgePrompt(question.value,sources),bytes=new TextEncoder().encode(JSON.stringify({model:model.value,question:prompt})).length;
+    if(bytes>20*1024)throw Error('Превышен лимит запроса 20 КиБ.');
+    preparedContext={question:question.value,model:model.value,prompt};
+    $('knowledgePayload').textContent=prompt;
+    $('knowledgeBudget').textContent+=' · '+Array.from(prompt).length+' / 4000 символов · '+bytes+' / 20480 байт';
+   }catch(e){$('knowledgeBudget').textContent+=' · '+e.message}
+  }else if(count>4)$('knowledgeBudget').textContent+=' · Снимите лишние отметки.';
+  $('knowledgePreview').hidden=!preparedContext;
+  $('knowledgeAsk').disabled=!ready||!preparedContext;
  };
  async function call(path,payload,onResult){
   if(active)return;
@@ -38,6 +69,17 @@
   for(const name of r.models){const option=document.createElement('option');option.value=name;option.textContent=name;model.append(option)}
  });
  $('aiAsk').onclick=()=>call('/api/ask',{model:model.value,question:question.value},r=>{if(typeof r.answer!=='string')throw Error('Неверный ответ');answer.textContent=r.answer;lastAnswer={question:question.value,answer:r.answer,model:model.value}});
+ document.addEventListener('nexus-document-context',e=>{
+  const d=e.detail;if(!d||!d.source)return;
+  if(active){d.error='Дождитесь завершения запроса или отмените его.';return}
+  if(documentSources.some(x=>x.id===d.source.id&&x.file===d.source.file&&x.text===d.source.text)){d.error='Фрагмент уже добавлен.';return}
+  if(documentSources.length>=4){d.error='Лимит: четыре фрагмента документов. Очистите список в разделе ИИ.';return}
+  // A new document selection can reuse its local index. Avoid collisions across snapshots.
+  const source={...d.source};
+  source.snapshot=crypto.randomUUID();
+  documentSources.push(source);renderDocumentSources();controls();d.accepted=true;
+ });
+ $('documentContextClear').onclick=()=>{if(active)return;documentSources=[];renderDocumentSources();controls()};
  $('knowledgeFind').onclick=()=>{
   if(active)return;clearKnowledge();const detail={query:question.value,results:[]};
   document.dispatchEvent(new CustomEvent('nexus-knowledge-search',{detail}));
@@ -53,10 +95,11 @@
   controls();
  };
  $('knowledgeAsk').onclick=()=>{
-  let prompt;try{prompt=buildKnowledgePrompt(question.value,selectedKnowledge())}catch(e){knowledgeStatus.textContent=e.message;return}
-  call('/api/ask',{model:model.value,question:prompt},r=>{
+  if(active||!preparedContext)return;
+  const snapshot={...preparedContext};
+  call('/api/ask',{model:snapshot.model,question:snapshot.prompt},r=>{
    if(typeof r.answer!=='string')throw Error('Неверный ответ');
-   answer.textContent=r.answer;lastAnswer={question:prompt,answer:r.answer,model:model.value};
+   answer.textContent=r.answer;lastAnswer={question:snapshot.question,answer:r.answer,model:snapshot.model,context:snapshot.prompt};
   });
  };
  document.addEventListener('nexus-knowledge-changed',()=>{clearKnowledge();controls()});
@@ -65,8 +108,8 @@
   const link=document.createElement('a');link.href='#'+r.answer;link.textContent='Открыть раздел: '+labels[r.answer];suggestion.append(link);
  });
  $('aiToNote').onclick=()=>{if(!lastAnswer||active)return;const detail={...lastAnswer,accepted:false};document.dispatchEvent(new CustomEvent('nexus-ai-note',{detail}));status.textContent=detail.accepted?'Создан черновик заметки.':'Черновик не изменён.'};
- question.addEventListener('input',()=>{clearKnowledge();lastAnswer=null;answer.textContent='';suggestion.replaceChildren();controls()});
- model.addEventListener('change',()=>{lastAnswer=null;answer.textContent='';suggestion.replaceChildren();controls()});
+ question.addEventListener('input',()=>{clearKnowledge();for(const input of docRoot.querySelectorAll('input'))input.checked=false;lastAnswer=null;answer.textContent='';suggestion.replaceChildren();controls()});
+ model.addEventListener('change',()=>{for(const input of [...knowledgeRoot.querySelectorAll('input'),...docRoot.querySelectorAll('input')])input.checked=false;lastAnswer=null;answer.textContent='';suggestion.replaceChildren();controls()});
  $('aiCancel').onclick=()=>{if(active)active.abort()};
  controls();
 })();

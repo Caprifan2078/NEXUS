@@ -91,7 +91,7 @@ try:
         page.locator("#noteSave").click()
         page.locator("nav a[href='#home']").click()
         page.locator("#aiQuestion").fill("Когда оплата?")
-        page.locator("#aiKnowledge summary").click()
+        page.locator("#aiKnowledge > summary").click()
         page.locator("#knowledgeFind").click()
         expect(page.locator("#knowledgeResults input")).to_have_count(1)
         expect(page.locator("#knowledgeAsk")).to_be_disabled()
@@ -110,6 +110,38 @@ try:
         expect(page.locator("#aiAnswer")).to_have_text("<svg onload=alert(1)> Привет")
         assert "Оплата через 12 дней." in calls[-1] and "Когда оплата?" in calls[-1]
         assert "Несохранённая заметка" not in calls[-1] and "Оплата через 10 дней." not in calls[-1]
+        page.locator("nav a[href='#docsearch']").click()
+        page.locator("#docFiles").set_input_files({"name":"terms.txt","mimeType":"text/plain","buffer":"Срок оплаты — 12 дней.\nСекретный нерелевантный текст".encode()})
+        page.locator("#docQuery").fill("Срок оплаты")
+        page.locator("#docRun").click()
+        expect(page.locator("#docSave")).to_be_enabled()
+        page.locator("#docRows .clip-ai").click()
+        expect(page.locator("#home")).to_be_visible()
+        expect(page.locator("#documentContext")).to_contain_text("terms.txt")
+        page.locator("#aiQuestion").fill("Какой срок?")
+        expect(page.locator("#knowledgeAsk")).to_be_disabled()
+        page.locator("#documentContext input").check()
+        expect(page.locator("#knowledgeBudget")).to_contain_text("1 / 4")
+        page.locator("#knowledgePreview summary").click()
+        expect(page.locator("#knowledgePayload")).to_contain_text("terms.txt")
+        assert "Секретный нерелевантный текст" not in page.locator("#knowledgePayload").inner_text()
+        page.locator("#aiQuestion").fill("Какой срок оплаты?")
+        expect(page.locator("#knowledgeAsk")).to_be_disabled()
+        expect(page.locator("#documentContext input")).not_to_be_checked()
+        page.locator("#documentContext input").check()
+        preview=page.locator("#knowledgePayload").text_content()
+        page.locator("#knowledgeAsk").click()
+        expect(page.locator("#aiAnswer")).to_have_text("<svg onload=alert(1)> Привет")
+        assert "terms.txt" in calls[-1] and "Срок оплаты — 12 дней." in calls[-1]
+        assert "Секретный нерелевантный текст" not in calls[-1]
+        assert calls[-1]==preview
+        page.locator("#aiToNote").click()
+        expect(page.locator("#noteTitle")).to_have_value("Ответ ИИ: Какой срок оплаты?")
+        assert preview in page.locator("#noteBody").input_value()
+        page.locator("#noteSave").click()
+        page.locator("nav a[href='#home']").click()
+        page.locator("#documentContext .context-remove").click()
+        expect(page.locator("#documentContext input")).to_have_count(0)
         page.locator("#aiQuestion").fill("bad route")
         expect(page.locator("#aiToNote")).to_be_disabled()
         page.locator("#aiRoute").click()
@@ -121,7 +153,7 @@ try:
         expect(page.locator("#home")).to_be_visible()
         page.locator("#aiSuggestion a").click()
         expect(page.locator("#notes")).to_be_visible()
-        assert len(calls)==4 and calls[0]=="Привет" and calls[2:]==["bad route","Создай заметку"],calls
+        assert len(calls)==5 and calls[0]=="Привет" and calls[3:]==["bad route","Создай заметку"],calls
         assert not errors,errors
         assert not blocked,blocked
         assert page.evaluate("()=>document.documentElement.scrollWidth<=innerWidth")

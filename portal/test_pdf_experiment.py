@@ -91,7 +91,17 @@ with serve_executable(sys.argv[1]) as url, sync_playwright() as p:
     assert "паролем" in skipped["encrypted.pdf"],report
     assert "OCR" in skipped["blank.pdf"],report
     assert "100 страниц" in skipped["too-many-pages.pdf"],report
+    expect(page.locator("#docRows .clip-note")).to_have_count(2)
+    expect(page.locator("#docRows .clip-ai")).to_have_count(2)
+    page.locator("#docRows .clip-ai").last.click()
+    expect(page.locator("#home")).to_be_visible()
+    expect(page.locator("#documentContext")).to_contain_text("стр. 2")
+    expect(page.locator("#documentContext")).to_contain_text("Contract Beta")
+    expect(page.locator("#documentContext input")).not_to_be_checked()
+    page.locator("#documentContextClear").click()
+    page.locator("nav a[href='#docsearch']").click()
     page.locator("#docRows .clip-note").last.click()
+    expect(page.locator("#notes")).to_be_visible()
     assert "Страница: 2" in page.locator("#noteBody").input_value()
     assert "Contract Beta" in page.locator("#noteBody").input_value()
     page.locator("nav a[href='#docsearch']").click()
