@@ -4,6 +4,7 @@ package localplanner
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -118,5 +119,18 @@ func TestReadLinuxDRMGPUsAtHonorsCancellation(t *testing.T) {
 	cancel()
 	if gpus := readLinuxDRMGPUsAt(ctx, root); len(gpus) != 0 {
 		t.Fatalf("canceled detection should not continue: %+v", gpus)
+	}
+}
+
+func TestReadLinuxDRMGPUsAtCapsAdapterCount(t *testing.T) {
+	root := t.TempDir()
+	for index := 0; index < maxDRMAdapters+5; index++ {
+		card := fmt.Sprintf("card%d", index)
+		writeSysfsFixture(t, root, card, "vendor", "0x1002")
+		writeSysfsFixture(t, root, card, "device", "0x73bf")
+	}
+	gpus := readLinuxDRMGPUsAt(context.Background(), root)
+	if len(gpus) != maxDRMAdapters {
+		t.Fatalf("got %d adapters, want cap %d", len(gpus), maxDRMAdapters)
 	}
 }
