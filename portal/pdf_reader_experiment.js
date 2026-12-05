@@ -24,8 +24,8 @@ async function readNexusPdf(bytes,cancelled=()=>false){
   worker=new Worker(workerURL,{type:'module'});
   pdfWorker=lib.PDFWorker.create({port:worker});
   task=lib.getDocument({data:new Uint8Array(bytes),worker:pdfWorker,disableWorkerRendering:true,useWasm:false,useWorkerFetch:false,useSystemFonts:false,disableFontFace:true,enableXfa:false,disableAutoFetch:true,disableStream:true,disableRange:true});
-  task.onPassword=()=>{throw Error('PDF с паролем не поддерживается.')};
   const guard=new Promise((_,reject)=>{
+   task.onPassword=()=>reject(Error('PDF с паролем не поддерживается.'));
    worker.addEventListener('error',()=>reject(Error('Не удалось запустить PDF-процессор.')),{once:true});
    const deadline=performance.now()+15000;
    timer=setInterval(()=>{if(cancelled()||performance.now()>deadline)reject(Error(cancelled()?'Отменено.':'Истекло время обработки PDF.'))},100);
@@ -62,7 +62,7 @@ async function readNexusPdf(bytes,cancelled=()=>false){
   clearInterval(timer);
   // A stalled parser cannot keep the worker alive indefinitely.
   if(task){try{await Promise.race([task.destroy(),new Promise(r=>setTimeout(r,250))])}catch(_){}}
-  if(pdfWorker&&!pdfWorker.destroyed)pdfWorker.destroy();
+  if(pdfWorker&&!pdfWorker.destroyed){try{pdfWorker.destroy()}catch(_){}}
   if(worker)worker.terminate();
   URL.revokeObjectURL(workerURL);
  }
