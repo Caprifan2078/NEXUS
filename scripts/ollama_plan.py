@@ -1,0 +1,423 @@
+"""Generate an unexecuted NEXUS audit plan using a local Ollama model."""
+import argparse
+import csv
+import ctypes
+import http.client
+import io
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+
+SCHEMA = "nexus-audit-plan-v1"
+TOOLS = ("duplicates", "integrity", "search")
+MAX_REPLY = 256 * 1024
+MAX_TASK = 8192
+FORMAT = {
+    "type": "object", "additionalProperties": False,
+    "required": ["schema", "steps"],
+    "properties": {
+        "schema": {"const": SCHEMA},
+        "steps": {"type": "array", "minItems": 0, "maxItems": 3, "items": {
+            "oneOf": [
+                {"type": "object", "additionalProperties": False,
+                 "required": ["tool"], "properties": {"tool": {"enum": ["duplicates", "integrity"]}}},
+                {"type": "object", "additionalProperties": False,
+                 "required": ["tool", "query", "caseSensitive"], "properties": {
+                     "tool": {"const": "search"}, "query": {"type": "string", "minLength": 1, "maxLength": 160},
+                     "caseSensitive": {"type": "boolean"}}}
+            ]
+        }}
+    }
+}
+SYSTEM = (
+    "Translate the user's task into a NEXUS read-only audit plan. "
+    "Use duplicates for exact duplicate detection, integrity for SHA-256 manifest generation, "
+    "search for literal text search. Include only explicitly requested operations. "
+    "For unsupported, destructive, ambiguous or mixed supported/unsupported requests, return empty steps. "
+    "Never invent a search phrase or add paths, commands or tools. Search is case-insensitive unless explicitly requested. "
+    "Return JSON only. Do not execute anything. Schema: " + json.dumps(FORMAT, separators=(",", ":"))
+)
+
+class PlanError(ValueError):
+    pass
+
+class UnsupportedTask(PlanError):
+    """The model returned an explicit, structurally valid empty plan."""
+
+def unique_object(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise PlanError("Duplicate JSON key")
+        out[key] = value
+    return out
+
+def strict_json(text):
+    def invalid_constant(_):
+        raise PlanError("Invalid JSON constant")
+    try:
+        return json.loads(text, object_pairs_hook=unique_object, parse_constant=invalid_constant)
+    except (ValueError, RecursionError, UnicodeError) as exc:
+        raise PlanError("Invalid or ambiguous JSON") from exc
+
+def normalize_plan(text):
+    if not isinstance(text, str):
+        raise PlanError("Expected text plan")
+    try:
+        if len(text.encode("utf-8")) > 4096:
+            raise PlanError("Plan exceeds 4 KiB")
+    except UnicodeError as exc:
+        raise PlanError("Invalid Unicode") from exc
+    obj = strict_json(text)
+    if type(obj) is not dict or set(obj) != {"schema", "steps"} or obj["schema"] != SCHEMA:
+        raise PlanError("Invalid plan schema")
+    steps = obj["steps"]
+    if type(steps) is not list or len(steps) > 3:
+        raise PlanError("Invalid number of steps")
+    if not steps:
+        raise UnsupportedTask("Model returned an explicit empty plan")
+    found = {}
+    for step in steps:
+        if type(step) is not dict or type(step.get("tool")) is not str:
+            raise PlanError("Invalid tool")
+        tool = step["tool"]
+        if tool not in TOOLS or tool in found:
+            raise PlanError("Unknown or repeated tool")
+        if tool == "search":
+            if set(step) != {"tool", "query", "caseSensitive"} or type(step["caseSensitive"]) is not bool:
+                raise PlanError("Invalid search fields")
+            q = step["query"]
+            if type(q) is not str or not q.strip("\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff") or any(c in q for c in "\r\n\0"):
+                raise PlanError("Invalid search query")
+            try:
+                if len(q.encode("utf-16-le")) // 2 > 160:
+                    raise PlanError("Search query too long")
+            except UnicodeError as exc:
+                raise PlanError("Invalid query Unicode") from exc
+        elif set(step) != {"tool"}:
+            raise PlanError("Unexpected tool fields")
+        found[tool] = step
+    result = {"schema": SCHEMA, "steps": [found[t] for t in TOOLS if t in found]}
+    if len(json.dumps(result, ensure_ascii=False).encode("utf-8")) > 4096:
+        raise PlanError("Normalized plan exceeds 4 KiB")
+    return result
+
+def local_request(method, path, body=None, *, port=11434, timeout=120):
+    # No DNS, proxy discovery, redirects, user-supplied URLs or remote hosts.
+    if path not in ("/api/tags", "/api/ps", "/api/chat", "/api/generate") or method not in ("GET", "POST"):
+        raise PlanError("Unsupported endpoint")
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    try:
+        payload = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
+        conn.request(method, path, body=payload, headers={"Content-Type": "application/json", "Accept": "application/json"})
+        response = conn.getresponse()
+        if response.status != 200:
+            raise PlanError("Ollama returned HTTP " + str(response.status))
+        data = response.read(MAX_REPLY + 1)
+        if len(data) > MAX_REPLY:
+            raise PlanError("Ollama response exceeds limit")
+        return strict_json(data.decode("utf-8", errors="strict"))
+    except (OSError, http.client.HTTPException, UnicodeError) as exc:
+        raise PlanError("Local Ollama request failed") from exc
+    finally:
+        conn.close()
+
+def is_local_model_name(model):
+    return type(model) is str and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}", model)) and "cloud" not in model.lower()
+
+def list_local_models(*, port=11434, timeout=120):
+    if type(port) is not int or not 1 <= port <= 65535 or not 1 <= timeout <= 600:
+        raise PlanError("Invalid local connection settings")
+    tags = local_request("GET", "/api/tags", port=port, timeout=timeout)
+    entries = tags.get("models") if isinstance(tags, dict) else None
+    if not isinstance(entries, list):
+        raise PlanError("Invalid installed model list")
+    counts = {}
+    for entry in entries:
+        if isinstance(entry, dict) and type(entry.get("name")) is str:
+            name = entry["name"]
+            counts[name] = counts.get(name, 0) + 1
+    result = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name")
+        if not is_local_model_name(name) or counts[name] != 1 or entry.get("remote_host") or entry.get("remote_model"):
+            continue
+        result.append(entry)
+    return sorted(result, key=lambda entry: entry["name"])
+
+
+def parse_nvidia_smi(text):
+    """Parse the fixed six-column nvidia-smi CSV query; never infer missing values."""
+    rows = []
+    try:
+        for row in csv.reader(io.StringIO(text), skipinitialspace=True, strict=True):
+            if not row or (len(row) == 1 and not row[0].strip()):
+                continue
+            if len(row) != 6:
+                raise PlanError("Invalid NVIDIA telemetry field count")
+            name = row[0].strip()
+            if not name or len(name) > 256 or any(ord(ch) < 32 for ch in name):
+                raise PlanError("Invalid GPU name")
+            item = {"vendor":"NVIDIA", "name":name, "driverVersion":row[5].strip(),
+                    "memoryKnown":False, "utilizationKnown":False}
+            metrics = []
+            for raw in row[1:4]:
+                value = raw.strip()
+                if value.upper() in ("N/A", "[N/A]"):
+                    metrics.append(None)
+                    continue
+                if not value.isascii() or not value.isdigit():
+                    raise PlanError("Invalid NVIDIA memory metric")
+                mib = int(value)
+                if mib > ((1 << 64) - 1) // (1024 * 1024):
+                    raise PlanError("NVIDIA memory metric overflow")
+                metrics.append(mib * 1024 * 1024)
+            total, free, used = metrics
+            if all(value is not None for value in metrics):
+                if total > 0 and (free > total or used > total):
+                    raise PlanError("Inconsistent NVIDIA memory metrics")
+                if total > 0:
+                    item.update(memoryTotalBytes=total, memoryFreeBytes=free,
+                                memoryUsedBytes=used, memoryKnown=True)
+            utilization = row[4].strip()
+            if utilization.isascii() and utilization.isdigit() and 0 <= int(utilization) <= 100:
+                item.update(utilizationPercent=int(utilization), utilizationKnown=True)
+            rows.append(item)
+    except (csv.Error, ValueError, OverflowError) as exc:
+        if isinstance(exc, PlanError):
+            raise
+        raise PlanError("Invalid NVIDIA telemetry CSV") from exc
+    if not rows:
+        raise PlanError("No NVIDIA GPUs reported")
+    return rows
+
+
+def detect_gpus():
+    executable = shutil.which("nvidia-smi")
+    if not executable:
+        return [], "unsupported", "Телеметрия NVIDIA недоступна; это не означает, что GPU отсутствует."
+    try:
+        result = subprocess.run(
+            [executable, "--query-gpu=name,memory.total,memory.free,memory.used,utilization.gpu,driver_version",
+             "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=2, check=False,
+        )
+        if result.returncode != 0:
+            return [], "unavailable", "nvidia-smi найден, но не смог прочитать GPU."
+        gpus = parse_nvidia_smi(result.stdout)
+        return gpus, "detected", "Данные GPU получены локально через nvidia-smi."
+    except (OSError, subprocess.TimeoutExpired, PlanError):
+        return [], "unavailable", "Не удалось получить достоверные данные GPU через nvidia-smi."
+
+
+def _physical_memory():
+    try:
+        if sys.platform == "win32":
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+            status = MEMORYSTATUSEX()
+            status.dwLength = ctypes.sizeof(status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                total, available = int(status.ullTotalPhys), int(status.ullAvailPhys)
+                if total > 0 and 0 <= available <= total:
+                    return total, available, True
+        elif sys.platform == "linux":
+            values = {}
+            with open("/proc/meminfo", "r", encoding="ascii") as source:
+                for line in source:
+                    fields = line.split()
+                    if len(fields) >= 3 and fields[0] in ("MemTotal:", "MemAvailable:") and fields[2] == "kB":
+                        values[fields[0]] = int(fields[1]) * 1024
+            total, available = values["MemTotal:"], values["MemAvailable:"]
+            if total > 0 and 0 <= available <= total:
+                return total, available, True
+        elif hasattr(os, "sysconf"):
+            page_size = os.sysconf("SC_PAGE_SIZE")
+            total_pages = os.sysconf("SC_PHYS_PAGES")
+            available_pages = os.sysconf("SC_AVPHYS_PAGES")
+            total, available = page_size * total_pages, page_size * available_pages
+            if total > 0 and 0 <= available <= total:
+                return total, available, True
+    except (OSError, ValueError, KeyError, AttributeError, OverflowError):
+        pass
+    return 0, 0, False
+
+
+def _runtime_models(*, port=11434, timeout=5):
+    reply = local_request("GET", "/api/ps", port=port, timeout=timeout)
+    entries = reply.get("models") if isinstance(reply, dict) else None
+    if not isinstance(entries, list):
+        raise PlanError("Invalid Ollama runtime model list")
+    counts = {}
+    records = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name")
+        if not is_local_model_name(name) or entry.get("remote_host") or entry.get("remote_model"):
+            continue
+        counts[name] = counts.get(name, 0) + 1
+        records[name] = entry
+    result = []
+    for name, count in counts.items():
+        if count != 1:
+            continue
+        raw = records[name]
+        item = {"name":name, "sizeKnown":type(raw.get("size")) is int and raw["size"] >= 0,
+                "vramKnown":type(raw.get("size_vram")) is int and raw["size_vram"] >= 0,
+                "contextKnown":type(raw.get("context_length")) is int and raw["context_length"] > 0}
+        if item["sizeKnown"]:
+            item["sizeBytes"] = raw["size"]
+        if item["vramKnown"]:
+            item["vramBytes"] = raw["size_vram"]
+        if item["contextKnown"]:
+            item["contextLength"] = raw["context_length"]
+        result.append(item)
+    return sorted(result, key=lambda item:item["name"])
+
+
+def get_diagnostics(*, port=11434, timeout=5):
+    """Return local hardware, installed-model and read-only Ollama runtime telemetry."""
+    if type(port) is not int or not 1 <= port <= 65535 or type(timeout) is not int or not 1 <= timeout <= 600:
+        raise PlanError("Invalid local connection settings")
+    request_timeout = min(timeout, 3)
+    installed = list_local_models(port=port, timeout=request_timeout)
+    total, available, memory_known = _physical_memory()
+    gpus, gpu_status, gpu_note = detect_gpus()
+    system = {
+        "os":platform.system().lower(), "arch":platform.machine(),
+        "cpuThreads":os.cpu_count() or 1,
+        "memoryTotalBytes":total, "memoryAvailableBytes":available, "memoryKnown":memory_known,
+        "gpus":gpus, "gpuStatus":gpu_status, "gpuStatusNote":gpu_note,
+    }
+    models = []
+    for raw in installed:
+        details = raw.get("details") if isinstance(raw.get("details"), dict) else {}
+        size = raw.get("size") if type(raw.get("size")) is int and raw["size"] >= 0 else 0
+        fit = "unknown"
+        if memory_known and available > 0 and size > 0:
+            fit = "headroom" if size <= available // 2 else (
+                "tight" if size <= available // 4 * 3 + available % 4 * 3 // 4 else "pressure")
+        models.append({
+            "name":raw["name"], "sizeBytes":size, "parameterSize":details.get("parameter_size", ""),
+            "quantization":details.get("quantization_level", ""), "fit":fit,
+        })
+    runtime_known = True
+    runtime_note = ""
+    try:
+        running = _runtime_models(port=port, timeout=request_timeout)
+    except PlanError:
+        running, runtime_known = [], False
+        runtime_note = "Не удалось получить состояние загруженных моделей Ollama; фактическое использование VRAM пока неизвестно."
+    return {
+        "system":system, "models":models, "runtimeModels":running,
+        "runtimeModelsKnown":runtime_known, "runtimeNote":runtime_note,
+        "note":"Оценка RAM по размеру файла остаётся ориентировочной. GPU-память и контекст показываются как фактические данные Ollama только для уже загруженных моделей.",
+    }
+
+
+def check_local_model(model, *, port=11434, timeout=120):
+    if not is_local_model_name(model):
+        raise PlanError("Choose an explicit installed non-cloud model")
+    matches = [m for m in list_local_models(port=port, timeout=timeout) if m["name"] == model]
+    if len(matches) != 1:
+        raise PlanError("Model not installed locally or marked remote")
+    return matches[0]
+
+def generate_plan(task, model, *, port=11434, timeout=120):
+    if type(task) is not str or not task.strip() or "\0" in task or len(task.encode("utf-8")) > MAX_TASK:
+        raise PlanError("Task must contain 1–8192 UTF-8 bytes")
+    check_local_model(model, port=port, timeout=timeout)
+    reply = local_request("POST", "/api/chat", {
+        "model": model, "stream": False, "format": FORMAT,
+        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": task}],
+        "options": {"temperature": 0, "num_predict": 1024}
+    }, port=port, timeout=timeout)
+    if not isinstance(reply, dict) or reply.get("done") is not True or reply.get("done_reason") not in (None, "stop"):
+        raise PlanError("Incomplete model response")
+    message = reply.get("message")
+    if not isinstance(message, dict) or message.get("role") != "assistant" or message.get("tool_calls"):
+        raise PlanError("Unexpected model response")
+    return normalize_plan(message.get("content"))
+
+
+def benchmark_model(model, *, port=11434, timeout=120):
+    """Run a bounded, user-triggered local inference sample and return Ollama timings."""
+    check_local_model(model, port=port, timeout=timeout)
+    reply = local_request("POST", "/api/generate", {
+        "model": model,
+        "prompt": (
+            "Write a concise, coherent paragraph explaining why reliable software "
+            "testing matters. Continue until you have produced a useful paragraph. "
+            "Do not include a heading."
+        ),
+        "stream": False,
+        "keep_alive": "5m",
+        "options": {"temperature": 0, "seed": 42, "num_predict": 96},
+    }, port=port, timeout=timeout)
+    if type(reply) is not dict or reply.get("done") is not True:
+        raise PlanError("Incomplete benchmark response")
+
+    def metric(name):
+        value = reply.get(name)
+        if type(value) is not int or value < 0:
+            raise PlanError("Missing or invalid benchmark metric: " + name)
+        return value
+
+    total_ns = metric("total_duration")
+    load_ns = metric("load_duration")
+    prompt_tokens = metric("prompt_eval_count")
+    prompt_ns = metric("prompt_eval_duration")
+    output_tokens = metric("eval_count")
+    output_ns = metric("eval_duration")
+    if total_ns <= 0 or output_ns <= 0 or output_tokens < 8:
+        raise PlanError("Benchmark produced too few tokens for a useful speed estimate")
+    return {
+        "model": model,
+        "totalDurationMs": round(total_ns / 1_000_000, 2),
+        "loadDurationMs": round(load_ns / 1_000_000, 2),
+        "promptTokens": prompt_tokens,
+        "promptEvalDurationMs": round(prompt_ns / 1_000_000, 2),
+        "outputTokens": output_tokens,
+        "generationDurationMs": round(output_ns / 1_000_000, 2),
+        "tokensPerSecond": round(output_tokens * 1_000_000_000 / output_ns, 2),
+        "note": "Один локальный запуск до 96 токенов; скорость зависит от прогрева, нагрузки и настроек модели.",
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", required=True, help="Exact name from ollama list")
+    parser.add_argument("--port", type=int, default=11434)
+    parser.add_argument("--timeout", type=int, default=120)
+    parser.add_argument("--benchmark", action="store_true", help="Run a bounded local inference speed test")
+    args = parser.parse_args()
+    try:
+        if args.benchmark:
+            result = benchmark_model(args.model, port=args.port, timeout=args.timeout)
+        else:
+            task = sys.stdin.buffer.read(MAX_TASK + 1)
+            if len(task) > MAX_TASK:
+                raise PlanError("Task exceeds 8192 bytes")
+            result = generate_plan(task.decode("utf-8", errors="strict"), args.model, port=args.port, timeout=args.timeout)
+        sys.stdout.buffer.write((json.dumps(result, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    except (PlanError, UnicodeError) as exc:
+        print("NEXUS planner: " + str(exc), file=sys.stderr)
+        return 2
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())

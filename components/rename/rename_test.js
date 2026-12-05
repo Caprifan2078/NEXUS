@@ -12,5 +12,6 @@ assert.throws(()=>plan([{name:'a',size:1}],{start:-1}));
 const files=Array.from({length:1000},(_,i)=>f('Файл '+i+'.bin',Buffer.from([i%256,(i>>8)&255])));const entries=plan(files,{number:true,start:0,prefix:'Архив_'});assert.equal(new Set(entries.map(x=>x.name)).size,1000);let progress=0;const b=await archive(files,entries,i=>progress=i);assert.equal(progress,1000);fs.writeFileSync('evidence/rename-test.zip',Buffer.from(await b.arrayBuffer()));
 const large=[f('big.bin',new Uint8Array(MAX_BYTES).fill(123))];const t=performance.now(),zip=await archive(large,plan(large,{}));assert.ok(zip.size>MAX_BYTES);console.log('PASS 64 MiB archive: '+(performance.now()-t).toFixed(1)+' ms');
 await assert.rejects(archive(files,entries.map((x,i)=>i===1?{...x,name:entries[0].name}:x)),/Конфликт/);await assert.rejects(archive([{name:'a',size:1,arrayBuffer:async()=>new ArrayBuffer(0)}],[{source:'a',name:'b',size:1}]),/Размер/);
-console.log('PASS names, conflict/limits, CRC, 1000 entries, altered bytes');
+const mutable=[f('a.txt','a'),f('b.txt','b')],snapshot=plan(mutable,{});const stable=await archive(mutable,snapshot,i=>{if(i===1){snapshot[1].name='../escape';mutable.pop()}});const raw=Buffer.from(await stable.arrayBuffer());assert.ok(raw.includes(Buffer.from('b.txt')));assert.ok(!raw.includes(Buffer.from('../escape')));assert.equal(raw.readUInt16LE(raw.length-12),2);
+console.log('PASS names, conflict/limits, CRC, 1000 entries, altered bytes, immutable archive plan');
 })().catch(e=>{console.error(e);process.exitCode=1});
