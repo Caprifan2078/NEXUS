@@ -12,6 +12,7 @@ import (
 )
 type mockWorkspaceBackend struct{}
 func(mockWorkspaceBackend)Models(context.Context)([]string,error){return []string{"test:local"},nil}
+func(mockWorkspaceBackend)Diagnostics(context.Context)(Diagnostics,error){return Diagnostics{System:System(),Models:[]ModelInfo{{Name:"test:local",SizeBytes:100,Fit:"headroom"}},Note:"test"},nil}
 func(mockWorkspaceBackend)Generate(ctx context.Context,model,task string)(Plan,error){
  switch task{
  case "unsupported":return Plan{},ErrUnsupported
@@ -37,6 +38,7 @@ func TestWorkspace(t *testing.T){
   b,e:=io.ReadAll(r.Body);if e!=nil{t.Fatal(e)};return r.StatusCode,b
  }
  status,b:=post("models","{}",origin,token,"");if status!=200||!strings.Contains(string(b),"test:local"){t.Fatalf("models %d %s",status,b)}
+ status,b=post("diagnostics","{}",origin,token,"");if status!=200||!strings.Contains(string(b),`"fit":"headroom"`)||!strings.Contains(string(b),`"preferred":"test:local"`){t.Fatalf("diagnostics %d %s",status,b)}
  for _,test:=range []struct{path,body,origin,token,host string;code int}{
   {"models","{}","https://example.invalid",token,"",403},
   {"models","{}",origin,"wrong","",403},
