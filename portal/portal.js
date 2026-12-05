@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding','tableprofile','decimalcalc','tablediff','datecalc'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding','tableprofile','decimalcalc','tablediff','datecalc','uuidwork'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -36,7 +36,7 @@
  $('toolSearch').addEventListener('input',filterTools);
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';setCategory('all')}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
  filterTools();
- const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование',tableprofile:'Качество данных',decimalcalc:'Точный калькулятор',tablediff:'Сравнение и объединение таблиц',datecalc:'Даты и сроки'};
+ const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование',tableprofile:'Качество данных',decimalcalc:'Точный калькулятор',tablediff:'Сравнение и объединение таблиц',datecalc:'Даты и сроки',uuidwork:'UUID'};
  const shortcutIds=sections.filter(id=>id!=='home');
  let shortcutStorage=null;try{shortcutStorage=window.localStorage}catch(_){}
  let shortcuts=readShortcutState(shortcutStorage,shortcutIds);
@@ -94,6 +94,29 @@
  $('taskSuggest').onclick=suggestTask;
  $('taskRequest').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();suggestTask()}});
  $('taskRequest').addEventListener('input',()=>$('taskSuggestions').replaceChildren());
+ let uuGenerated=null,uuReport=null;
+ function resetUUIDGen(){uuGenerated=null;$('uuOutput').value='';$('uuSave').disabled=true;$('uuStatus').textContent='Параметры изменились.'}
+ for(const id of ['uuVersion','uuCount'])$(id).addEventListener('input',resetUUIDGen);
+ $('uuGenerate').onclick=()=>{
+  resetUUIDGen();
+  try{
+   if(!globalThis.crypto?.getRandomValues)throw Error('Безопасный генератор недоступен.');
+   uuGenerated=nexusUUIDBatch(Number($('uuVersion').value),Number($('uuCount').value),b=>crypto.getRandomValues(b),()=>Date.now());
+   $('uuOutput').value=uuGenerated.join('\n');$('uuSave').disabled=false;$('uuStatus').textContent='Сгенерировано: '+uuGenerated.length+'.';
+  }catch(e){$('uuStatus').textContent=e.message}
+ };
+ $('uuSave').onclick=()=>{if(uuGenerated)download(new Blob([uuGenerated.join('\n')+'\n'],{type:'text/plain;charset=utf-8'}),'nexus-uuid.txt')};
+ function resetUUIDInspect(){uuReport=null;$('uuReport').disabled=true;$('uuRows').replaceChildren();$('uuInspectStatus').textContent='Список изменился.'}
+ $('uuInput').addEventListener('input',resetUUIDInspect);
+ $('uuInspect').onclick=()=>{
+  resetUUIDInspect();
+  try{
+   uuReport=inspectNexusUUIDList($('uuInput').value);
+   table('uuRows',['Запись','UUID','Версия','Время UTC','Статус'],uuReport.rows.slice(0,200).map(r=>[r.line,r.input,r.valid?(r.version??r.kind):'—',r.timestamp===null||r.timestamp===undefined?'—':new Date(r.timestamp).toISOString(),r.valid?(r.duplicate?'Повтор':'Формат корректен'):'Некорректен']));
+   $('uuInspectStatus').textContent='Корректных: '+uuReport.valid+'; некорректных: '+uuReport.invalid+'; повторов: '+uuReport.duplicates+'.';$('uuReport').disabled=false;
+  }catch(e){$('uuInspectStatus').textContent=e.message}
+ };
+ $('uuReport').onclick=()=>{if(uuReport)download(new Blob([JSON.stringify(uuReport)],{type:'application/json'}),'nexus-uuid-report.json')};
  let dtReport=null;
  function resetDateCalc(){
   dtReport=null;$('dtSave').disabled=true;$('dtRows').replaceChildren();$('dtStatus').textContent='Параметры изменились.';
