@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -11,7 +11,7 @@
  function filterTools(){const q=$('toolSearch').value.toLowerCase().trim().split(/\s+/).filter(Boolean);let count=0;for(const a of tools){const hay=(a.textContent+' '+a.dataset.keywords).toLowerCase();a.hidden=!q.every(t=>hay.includes(t));if(!a.hidden)count++} $('toolCount').textContent=count?'Найдено: '+count+' из '+tools.length:'Ничего не найдено. Измените запрос.'}
  $('toolSearch').addEventListener('input',filterTools);
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';filterTools()}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
- const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки'};
+ const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста'};
  function suggestTask(){
   const root=$('taskSuggestions'),result=routeNexusTask($('taskRequest').value,{pdf:typeof readNexusPdf==='function'});
   root.replaceChildren();
@@ -28,6 +28,28 @@
  $('taskSuggest').onclick=suggestTask;
  $('taskRequest').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();suggestTask()}});
  $('taskRequest').addEventListener('input',()=>$('taskSuggestions').replaceChildren());
+ let twResult=null,twGeneration=0;
+ function invalidateTextWork(){twGeneration++;twResult=null;$('twOutput').value='';$('twStats').replaceChildren();$('twSave').disabled=true;$('twStatus').textContent='Входные данные изменились.'}
+ $('twInput').addEventListener('input',invalidateTextWork);
+ $('twOp').addEventListener('change',invalidateTextWork);
+ $('twFile').onchange=async()=>{
+  invalidateTextWork();const generation=twGeneration,file=$('twFile').files[0];if(!file)return;
+  $('twInput').value='';
+  try{
+   if(file.size>TEXT_WORK_LIMIT)throw Error('Файл больше 256 КиБ.');
+   const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(generation!==twGeneration)return;
+   textWorkStats(text);$('twInput').value=text;$('twStatus').textContent='Файл прочитан. Выберите операцию.';
+  }catch(e){if(generation===twGeneration)$('twStatus').textContent=e.message}
+ };
+ $('twRun').onclick=()=>{
+  invalidateTextWork();
+  try{
+   const r=transformNexusText($('twInput').value,$('twOp').value);twResult=r;$('twOutput').value=r.text;
+   table('twStats',['Показатель','До','После'],[['Байты UTF-8',r.before.bytes,r.after.bytes],['Символы',r.before.characters,r.after.characters],['Слова',r.before.words,r.after.words],['Строки',r.before.lines,r.after.lines]]);
+   $('twStatus').textContent=r.changed?'Предпросмотр изменённого текста. Оригинал не изменён.':'Текст не изменился.';$('twSave').disabled=false;
+  }catch(e){$('twStatus').textContent=e.message}
+ };
+ $('twSave').onclick=()=>{if(twResult)download(new Blob([twResult.text],{type:'text/plain;charset=utf-8'}),'nexus-text.txt')};
  let notebook={version:1,notes:[]},noteId=null,noteDirty=false,bookDirty=false,noteBusy=false,backupPending=false;
  const noteMsg=s=>$('noteStatus').textContent=s;
  document.addEventListener('nexus-knowledge-search',e=>{const d=e.detail;if(!d||typeof d.query!=='string')return;try{d.results=rankKnowledge(notebook.notes,d.query,{morphology:d.morphology!==false})}catch(err){d.error=err.message}});
