@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
-    assert page.locator("#home .home-grid a").count()==12
+    assert page.locator("#home .home-grid a").count()==13
     page.locator("nav a[href='#notes']").click()
     expect(page.locator("#notes")).to_be_visible()
     page.locator("#notes .tool-pin-row button").click()
@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator(".home-grid a:visible").count()==0
     expect(page.locator("#toolCount")).to_contain_text("Ничего не найдено")
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==12
+    assert page.locator(".home-grid a:visible").count()==13
     assert page.locator('[data-category="all"]').get_attribute("aria-pressed")=="true"
     page.locator('[data-category="knowledge"]').click()
     assert page.locator(".home-grid a:visible").count()==4
@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#toolSearch").fill("несуществующий инструмент")
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==12
+    assert page.locator(".home-grid a:visible").count()==13
     page.locator("#toolCatalog a[href='#convert']").click()
     expect(page.locator("#convert")).to_be_visible(timeout=5000)
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -377,9 +377,26 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#sdRun").click()
     expect(page.locator("#sdStatus")).to_contain_text("Некорректный снимок")
     expect(page.locator("#sdSave")).to_be_disabled()
+    page.locator("nav a[href='#encoding']").click()
+    expect(page.locator("#encoding")).to_be_visible()
+    page.locator("#encInput").fill("Привет 🌍")
+    page.locator("#encRun").click()
+    expect(page.locator("#encSave")).to_be_enabled()
+    encoded=page.locator("#encOutput").input_value()
+    with page.expect_download() as d:page.locator("#encSave").click()
+    assert Path(d.value.path()).read_bytes()==encoded.encode()
+    page.locator("#encSwap").click()
+    expect(page.locator("#encSave")).to_be_disabled()
+    expect(page.locator("#encDirection")).to_have_value("decode")
+    page.locator("#encRun").click()
+    expect(page.locator("#encOutput")).to_have_value("Привет 🌍")
+    page.locator("#encInput").fill("Zh==")
+    page.locator("#encRun").click()
+    expect(page.locator("#encStatus")).to_contain_text("Неканоническое")
+    expect(page.locator("#encSave")).to_be_disabled()
     for width in (320,390,768,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory","snapshotdiff"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory","snapshotdiff","encoding"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

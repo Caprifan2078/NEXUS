@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -36,7 +36,7 @@
  $('toolSearch').addEventListener('input',filterTools);
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';setCategory('all')}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
  filterTools();
- const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков'};
+ const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование'};
  const shortcutIds=sections.filter(id=>id!=='home');
  let shortcutStorage=null;try{shortcutStorage=window.localStorage}catch(_){}
  let shortcuts=readShortcutState(shortcutStorage,shortcutIds);
@@ -94,6 +94,27 @@
  $('taskSuggest').onclick=suggestTask;
  $('taskRequest').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();suggestTask()}});
  $('taskRequest').addEventListener('input',()=>$('taskSuggestions').replaceChildren());
+ let encodingResult=null;
+ function resetEncoding(){
+  encodingResult=null;$('encOutput').value='';$('encSave').disabled=true;$('encSwap').disabled=true;$('encStatus').textContent='Входные данные изменились.';
+ }
+ for(const id of ['encInput','encFormat','encDirection'])$(id).addEventListener('input',resetEncoding);
+ $('encRun').onclick=()=>{
+  resetEncoding();
+  try{
+   encodingResult=transformNexusEncoding($('encInput').value,$('encFormat').value,$('encDirection').value);
+   $('encOutput').value=encodingResult.text;
+   $('encStatus').textContent='Готово: '+encodingResult.inputUnits+' → '+encodingResult.outputUnits+' единиц UTF-16.';
+   $('encSave').disabled=false;$('encSwap').disabled=encodingResult.outputUnits>ENCODING_LIMIT;
+  }catch(e){$('encStatus').textContent=e.message}
+ };
+ $('encSwap').onclick=()=>{
+  if(!encodingResult||encodingResult.outputUnits>ENCODING_LIMIT)return;
+  $('encInput').value=encodingResult.text;
+  $('encDirection').value=encodingResult.direction==='encode'?'decode':'encode';
+  resetEncoding();$('encStatus').textContent='Обратная операция подготовлена. Нажмите «Преобразовать».';
+ };
+ $('encSave').onclick=()=>{if(encodingResult)download(new Blob([encodingResult.text],{type:'text/plain;charset=utf-8'}),'nexus-encoding.txt')};
  let sdReport=null,sdGeneration=0,sdBusy=false;
  const sdLabels={added:'Появился',removed:'Отсутствует',size:'Размер',time:'Время'};
  function resetSnapshotDiff(){
