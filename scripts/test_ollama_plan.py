@@ -68,7 +68,7 @@ class PlannerTests(unittest.TestCase):
         self.assertFalse(body["stream"])
         self.assertEqual(body["keep_alive"], "5m")
         self.assertEqual(body["options"]["num_predict"], 96)
-        self.assertEqual(body["options"]["num_ctx"], 512)
+        self.assertNotIn("num_ctx", body["options"])
         self.assertEqual(result["tokensPerSecond"], 120.0)
         self.assertEqual(result["outputTokens"], 96)
         self.assertEqual(result["loadDurationMs"], 500.0)
