@@ -54,6 +54,16 @@ function reportNotebookDraft(kind,report){
   rows=report.rows;
   const labels={match:'Совпадает',changed:'Изменён',new:'Новый',missing:'Отсутствует',hashed:'Вычислено'};
   render=r=>labels[r.status]+' · '+JSON.stringify(r.name)+' · '+r.size+' байт · '+r.sha256;
+ }else if(kind==='search'){
+  title='Поиск по документам';
+  summary='Запрос: '+JSON.stringify(report.query)+'; регистр: '+(report.caseSensitive?'учитывается':'не учитывается')+'\nПроверено: '+report.checked+'; совпадающих строк: '+report.matchedLines+'; фрагментов в JSON: '+report.shown+'; пропущено файлов: '+report.skipped.length+(report.truncated?' (фрагменты ограничены 500 строками)':'');
+  rows=[...report.skipped.map(r=>({...r,failed:true})),...report.fileStats];
+  render=r=>'Выбор №'+r.fileIndex+' · '+JSON.stringify(r.file)+' · '+(r.failed?'Пропущен: '+JSON.stringify(r.reason):'совпадений: '+r.matchedLines+'; фрагментов: '+r.shown);
+ }else if(kind==='quality'){
+  title='Качество таблицы';
+  summary='Формат выхода: '+report.to+'; строк: '+report.rows+'; столбцов: '+report.cols+'; байт результата: '+report.bytes+'; полей, похожих на формулы (данные): '+report.columnStats.reduce((n,c)=>n+c.formulaLike,0);
+  rows=report.columnStats;
+  render=r=>JSON.stringify(r.name)+' · пустых: '+r.blank+'; непустых: '+r.nonBlank+'; похожих на формулы: '+r.formulaLike+'; различных: '+r.distinctAtLeast+(r.distinctCapped?'+':'')+'; макс. длина: '+r.maxLength;
  }else throw Error('Неизвестный вид отчёта.');
  const header=title+'\n'+summary+'\nСводка, не полный отчёт. Для проверки используйте исходный JSON.\n';
  let body=header,shown=0;
