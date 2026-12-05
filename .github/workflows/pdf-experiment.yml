@@ -1,0 +1,36 @@
+name: NEXUS PDF experiment
+on:
+  push:
+    branches: [experiment/offline-pdf-search-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pdf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch exact PDF.js distribution without scripts
+        run: npm pack pdfjs-dist@6.5.438 --ignore-scripts
+      - run: python portal/pdf_experiment.py pdfjs-dist-6.5.438.tgz
+      - run: python -m pip install playwright==1.65.3 reportlab==4.4.10
+      - run: python -m playwright install --with-deps chromium
+      - run: python portal/bundle.py
+      - run: python portal/test_browser.py dist/NEXUS.html
+      - run: python portal/test_pdf_experiment.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: NEXUS-PDF-experiment
+          path: |
+            dist/pdf-workspace/
+            portal/serve_pdf_experiment.py
+          if-no-files-found: error
