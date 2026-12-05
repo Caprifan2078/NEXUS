@@ -401,8 +401,37 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#auditDup").uncheck()
     page.locator("#auditHash").uncheck()
     page.locator("#auditRun").click()
-    expect(page.locator("#auditStatus")).to_contain_text("хотя бы один")
+    expect(page.locator("#auditStatus")).to_contain_text("от 1 до 3 этапов")
     expect(page.locator("#auditSave")).to_be_disabled()
+    # Applying an untrusted JSON plan must not execute it or change file selection.
+    page.locator("#auditPlanText").locator("xpath=ancestor::details").locator("summary").click()
+    plan_text=page.locator("#auditPlanText")
+    plan_text.fill(json.dumps({"schema":"nexus-audit-plan-v1","steps":[{"tool":"shell","command":"echo test"}]}))
+    page.locator("#auditPlanApply").click()
+    expect(page.locator("#auditPlanStatus")).to_contain_text("План отклонён")
+    expect(page.locator("#auditDup")).not_to_be_checked()
+    expect(page.locator("#auditHash")).not_to_be_checked()
+    plan_text.fill(json.dumps({"schema":"nexus-audit-plan-v1","steps":[{"tool":"search","query":"hello","caseSensitive":True},{"tool":"duplicates"}]}))
+    page.locator("#auditPlanApply").click()
+    expect(page.locator("#auditPlanStatus")).to_contain_text("Выполнение не начато")
+    expect(page.locator("#auditDup")).to_be_checked()
+    expect(page.locator("#auditHash")).not_to_be_checked()
+    expect(page.locator("#auditCase")).to_be_checked()
+    assert page.locator("#auditQuery").input_value()=="hello"
+    expect(page.locator("#auditSave")).to_be_disabled()
+    assert page.locator("#auditRows tbody tr").count()==0
+    assert page.locator("#auditFiles").evaluate("(e)=>e.files.length")==2
+    with page.expect_download() as d:page.locator("#auditPlanExport").click()
+    exported=json.loads(Path(d.value.path()).read_bytes())
+    assert [s["tool"] for s in exported["steps"]]==["duplicates","search"]
+    assert set(exported)=={"schema","steps"}
+    page.locator("#auditRun").click()
+    expect(page.locator("#auditSave")).to_be_enabled()
+    with page.expect_download() as d:page.locator("#auditSave").click()
+    audit=json.loads(Path(d.value.path()).read_bytes())
+    assert audit["status"]=="success" and audit["plan"]==exported
+    assert [s["kind"] for s in audit["steps"]]==["duplicates","search"]
+    assert audit["steps"][1]["result"]["matchedLines"]==2
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
         for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","audit"):
