@@ -99,7 +99,7 @@
   dtReport=null;$('dtSave').disabled=true;$('dtRows').replaceChildren();$('dtStatus').textContent='Параметры изменились.';
   const period=$('dtMode').value==='period';$('dtEndLabel').hidden=!period;$('dtOffsetLabel').hidden=period;
  }
- for(const id of ['dtMode','dtStart','dtEnd','dtOffset','dtExcluded'])$(id).addEventListener('input',resetDateCalc);
+ for(const id of ['dtMode','dtStart','dtEnd','dtOffset','dtExcluded','dtIncluded'])$(id).addEventListener('input',resetDateCalc);
  $('dtWeek').addEventListener('change',resetDateCalc);
  $('dtRun').onclick=()=>{
   resetDateCalc();
@@ -108,7 +108,7 @@
    if(mode!=='period'&&!$('dtOffset').value.trim())throw Error('Укажите число дней.');
    const weekdays=[...$('dtWeek').querySelectorAll('input')].map(x=>x.checked);
    const excluded=$('dtExcluded').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-   dtReport=calculateNexusDates({mode,start:$('dtStart').value,end:$('dtEnd').value,offset:Number($('dtOffset').value),weekdays,excluded});
+   dtReport=calculateNexusDates({mode,start:$('dtStart').value,end:$('dtEnd').value,offset:Number($('dtOffset').value),weekdays,excluded,included:$('dtIncluded').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)});
    const r=dtReport,days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
    table('dtRows',['Показатель','Значение'],[['Начальная дата',r.start+' · '+days[r.startWeekday]],['Конечная дата',r.end+' · '+days[r.endWeekday]],['Разность дат, дней',r.elapsedDays],['Календарных дней включительно',r.inclusiveDays],['Рабочих дней включительно',r.workingDaysInclusive],['Рабочих дней без начальной даты (со знаком)',r.workingDaysShift]]);
    $('dtStatus').textContent='Расчёт готов по заданному календарю.';$('dtSave').disabled=false;

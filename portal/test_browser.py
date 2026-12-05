@@ -536,6 +536,16 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     expect(page.locator("#dtSave")).to_be_enabled()
     with page.expect_download() as d:page.locator("#dtSave").click()
     assert json.loads(Path(d.value.path()).read_bytes())["end"]=="2024-03-05"
+    page.locator("#dtIncluded").fill("2024-03-02")
+    expect(page.locator("#dtSave")).to_be_disabled()
+    page.locator("#dtRun").click()
+    with page.expect_download() as d:page.locator("#dtSave").click()
+    assert json.loads(Path(d.value.path()).read_bytes())["end"]=="2024-03-02"
+    page.locator("#dtExcluded").fill("2024-03-02")
+    page.locator("#dtRun").click()
+    expect(page.locator("#dtStatus")).to_contain_text("одновременно")
+    expect(page.locator("#dtSave")).to_be_disabled()
+    page.locator("#dtIncluded").fill("")
     page.locator("#dtExcluded").fill("1900-02-29")
     page.locator("#dtRun").click()
     expect(page.locator("#dtStatus")).to_contain_text("Несуществующая")

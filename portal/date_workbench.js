@@ -19,23 +19,26 @@ function formatNexusDate(n){
  while(d>=nexusMonthLength(lo,m)){d-=nexusMonthLength(lo,m);m++}
  return String(lo).padStart(4,'0')+'-'+String(m).padStart(2,'0')+'-'+String(d+1).padStart(2,'0');
 }
-function nexusCalendar(weekdays,excluded){
+function nexusCalendar(weekdays,excluded,included=[]){
  if(!Array.isArray(weekdays)||weekdays.length!==7||weekdays.some(x=>typeof x!=='boolean')||!weekdays.some(Boolean))throw Error('Выберите хотя бы один рабочий день недели.');
- if(!Array.isArray(excluded)||excluded.length>1000)throw Error('До 1000 исключений календаря.');
- const holidays=[...new Set(excluded.map(parseNexusDate))].filter(n=>weekdays[n%7]).sort((a,b)=>a-b);
- function bound(n){let a=0,b=holidays.length;while(a<b){const m=(a+b)>>1;if(holidays[m]<n)a=m+1;else b=m}return a}
+ if(!Array.isArray(excluded)||!Array.isArray(included)||excluded.length+included.length>1000)throw Error('До 1000 исключений календаря суммарно.');
+ const off=new Set(excluded.map(parseNexusDate)),on=new Set(included.map(parseNexusDate));
+ if([...on].some(n=>off.has(n)))throw Error('Одна дата указана одновременно рабочей и нерабочей.');
+ const holidays=[...off].filter(n=>weekdays[n%7]).sort((a,b)=>a-b);
+ const makeup=[...on].filter(n=>!weekdays[n%7]).sort((a,b)=>a-b);
+ function bound(list,n){let a=0,b=list.length;while(a<b){const m=(a+b)>>1;if(list[m]<n)a=m+1;else b=m}return a}
  const perWeek=weekdays.filter(Boolean).length;
  function count(lo,hi){
   if(lo>hi)return 0;
   const length=hi-lo+1;let n=Math.floor(length/7)*perWeek;
   for(let i=0;i<length%7;i++)if(weekdays[(lo+i)%7])n++;
-  return n-(bound(hi+1)-bound(lo));
+  return n-(bound(holidays,hi+1)-bound(holidays,lo))+(bound(makeup,hi+1)-bound(makeup,lo));
  }
- return {count,weekdays:weekdays.slice(),excluded:[...new Set(excluded)].sort()};
+ return {count,weekdays:weekdays.slice(),excluded:[...new Set(excluded)].sort(),included:[...new Set(included)].sort()};
 }
 function calculateNexusDates(input){
  if(!input||!['period','calendar','work'].includes(input.mode))throw Error('Неизвестный режим.');
- const a=parseNexusDate(input.start),cal=nexusCalendar(input.weekdays,input.excluded);
+ const a=parseNexusDate(input.start),cal=nexusCalendar(input.weekdays,input.excluded,input.included===undefined?[]:input.included);
  let b;
  if(input.mode==='period'){
   b=parseNexusDate(input.end);if(b<a)throw Error('Конечная дата раньше начальной.');
@@ -55,6 +58,6 @@ function calculateNexusDates(input){
   }
  }
  const end=formatNexusDate(b),lo=Math.min(a,b),hi=Math.max(a,b);
- return {version:1,kind:'nexus-date-calculation',mode:input.mode,start:input.start,end,offset:input.mode==='period'?null:input.offset,elapsedDays:b-a,inclusiveDays:hi-lo+1,workingDaysInclusive:cal.count(lo,hi),workingDaysShift:b===a?0:b>a?cal.count(a+1,b):-cal.count(b,a-1),startWeekday:a%7,endWeekday:b%7,weekdays:cal.weekdays,excluded:cal.excluded};
+ return {version:1,kind:'nexus-date-calculation',mode:input.mode,start:input.start,end,offset:input.mode==='period'?null:input.offset,elapsedDays:b-a,inclusiveDays:hi-lo+1,workingDaysInclusive:cal.count(lo,hi),workingDaysShift:b===a?0:b>a?cal.count(a+1,b):-cal.count(b,a-1),startWeekday:a%7,endWeekday:b%7,weekdays:cal.weekdays,excluded:cal.excluded,included:cal.included};
 }
 if(typeof module!=='undefined')module.exports={parseNexusDate,formatNexusDate,calculateNexusDates,nexusCalendar};

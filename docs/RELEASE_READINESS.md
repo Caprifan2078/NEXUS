@@ -40,3 +40,5 @@ Verified 15-tool baseline `9c303ed8e9b51d2d2fd1946110934cd3dccdbd68`: [CI](https
 Verified 16-tool baseline `593feead489886e0a2b61efb7b64ce3b8ad1936d`: [CI](https://github.com/Caprifan2078/NEXUS/actions/runs/47483623867), [Windows artifact](https://github.com/Caprifan2078/NEXUS/actions/runs/47483623867/artifacts/15917183445). Keyed table joins are a subsequent enhancement, not another completed direction.
 
 Verified 16-tool baseline including table joins `97e11b38037deb46fc1319d5b1793641ad631039`: [CI](https://github.com/Caprifan2078/NEXUS/actions/runs/47484311318), [Windows artifact](https://github.com/Caprifan2078/NEXUS/actions/runs/47484311318/artifacts/15917234599). Date calculator is a subsequent candidate.
+
+Verified 17-tool baseline `8a3792f3a29816d5d4661d116c7fddc17d8a4206`: [CI](https://github.com/Caprifan2078/NEXUS/actions/runs/47509637679), [Windows artifact](https://github.com/Caprifan2078/NEXUS/actions/runs/47509637679/artifacts/15928795455). Workday overrides are a subsequent enhancement.

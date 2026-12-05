@@ -44,3 +44,30 @@ function testDates(parse,format,calc){
  return {fixtures:16,rejected,roundtrips:2000,referenceShifts:1000,stress:1000000};
 }
 console.log('PASS civil date calculations',testDates(parseNexusDate,formatNexusDate,calculateNexusDates));
+
+function testOverrides(parse,format,calc){
+ const check=(v,m)=>{if(!v)throw Error(m)};
+ const b={mode:'work',start:'2024-03-01',offset:1,weekdays:[true,true,true,true,true,false,false],excluded:[],included:[]};
+ check(calc({...b,included:['2024-03-02']}).end==='2024-03-02','makeup Saturday');
+ check(calc({...b,included:['2024-03-02','2024-03-02']}).workingDaysShift===1,'duplicate');
+ check(calc({...b,start:'2024-03-04',offset:-1,included:['2024-03-03']}).end==='2024-03-03','negative');
+ check(calc({...b,mode:'period',end:'2024-03-04',excluded:['2024-03-04'],included:['2024-03-02']}).workingDaysInclusive===2,'transfer');
+ check(calc({...b,included:['2024-03-04']}).end==='2024-03-04','ordinary workday');
+ let rejected=0;for(const f of [()=>calc({...b,included:['2024-03-02'],excluded:['2024-03-02']}),()=>calc({...b,included:['1900-02-29']}),()=>calc({...b,included:null}),()=>calc({...b,excluded:Array(600).fill('2024-03-04'),included:Array(401).fill('2024-03-02')})]){try{f()}catch(_){rejected++}}
+ check(rejected===4,'negative cases');
+ let seed=20261205;const rnd=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed/4294967296*n)};
+ for(let i=0;i<2000;i++){
+  const a=parse('2000-01-01')+rnd(10000),k=rnd(201)-100;
+  const weekdays=Array.from({length:7},()=>rnd(2)===1);weekdays[0]=true;
+  const off=new Set(),on=new Set();
+  for(let j=0;j<40;j++){const d=format(a+rnd(101)-50);if(rnd(2)){off.add(d);on.delete(d)}else{on.add(d);off.delete(d)}}
+  const work=n=>on.has(format(n))||(!off.has(format(n))&&weekdays[n%7]);
+  let n=a,left=Math.abs(k);while(left){n+=Math.sign(k);if(work(n))left--}
+  const out=calc({mode:'work',start:format(a),offset:k,weekdays,excluded:[...off],included:[...on]});
+  check(out.end===format(n)&&out.workingDaysShift===k,'shift');
+  let count=0;for(let j=Math.min(a,n);j<=Math.max(a,n);j++)if(work(j))count++;
+  check(out.workingDaysInclusive===count,'count');
+ }
+ return {fixtures:5,rejected,seeded:2000};
+}
+console.log('PASS workday overrides',testOverrides(parseNexusDate,formatNexusDate,calculateNexusDates));
