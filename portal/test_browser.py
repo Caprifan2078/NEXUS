@@ -692,6 +692,23 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#tdRun").click()
     with page.expect_download() as d:page.locator("#tdSave").click()
     assert json.loads(Path(d.value.path()).read_bytes())["counts"]["changed"]==1
+    page.locator("#tdA").fill("id,v\n1,a")
+    page.locator("#tdB").fill("id,v\n")
+    page.locator("#tdPrepare").click()
+    page.locator("#tdKeys input").nth(0).check()
+    page.locator("#tdRun").click()
+    with page.expect_download() as d:page.locator("#tdSave").click()
+    assert json.loads(Path(d.value.path()).read_bytes())["counts"]["removed"]==1
+    page.locator("nav a[href='#notes']").click()
+    fixture={"version":1,"notes":[{"id":"audit-newlines","title":"Before\r\nTitle","body":"a\r\nb\r"}]}
+    page.locator("#noteImport").set_input_files({"name":"audit.json","mimeType":"application/json","buffer":json.dumps(fixture).encode()})
+    expect(page.locator("#noteStatus")).to_contain_text("Добавлено заметок: 1")
+    page.locator("#noteList").select_option("audit-newlines")
+    page.locator("#noteTitle").fill("Edited title")
+    page.locator("#noteSave").click()
+    with page.expect_download() as d:page.locator("#noteExport").click()
+    note=next(n for n in json.loads(Path(d.value.path()).read_bytes())["notes"] if n["id"]=="audit-newlines")
+    assert note["body"]=="a\r\nb\r"
     for width in (320,390,768,1280):
         page.set_viewport_size({"width":width,"height":844})
         for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory","snapshotdiff","encoding","tableprofile","decimalcalc","tablediff","datecalc","uuidwork","colorwork","imagework"):

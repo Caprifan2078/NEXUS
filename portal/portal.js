@@ -227,7 +227,7 @@
  $('tdPrepare').onclick=()=>{
   if(tdBusy.A||tdBusy.B)return;resetTableDiff();
   try{
-   const d={csv:',',scsv:';',tsv:'\t'},a=parseDelimited(tdSources.A.value(),d[$('tdFormatA').value]),b=parseDelimited(tdSources.B.value(),d[$('tdFormatB').value]);
+   const d={csv:',',scsv:';',tsv:'\t'},a=parseDelimited(tdSources.A.value(),d[$('tdFormatA').value],{allowEmptyRows:true}),b=parseDelimited(tdSources.B.value(),d[$('tdFormatB').value],{allowEmptyRows:true});
    if(!a.h.some(x=>b.h.includes(x)))throw Error('Нет общих ключевых столбцов.');
    tdParsed={a,b};const p=document.createElement('p');p.textContent='Выберите 1–4 ключевых столбца:';$('tdKeys').append(p);
    for(const [i,name] of a.h.entries()){if(!b.h.includes(name))continue;const label=document.createElement('label'),box=document.createElement('input');box.type='checkbox';box.value=String(i);box.onchange=()=>{resetTableDiffReport();$('tdStatus').textContent='Выбор ключей изменился.'};label.append(box,document.createTextNode(' '+name));$('tdKeys').append(label)}
@@ -491,7 +491,7 @@
   }catch(e){$('twStatus').textContent=e.message}
  };
  $('twSave').onclick=()=>{if(twResult)download(new Blob([twResult.text],{type:'text/plain;charset=utf-8'}),'nexus-text.txt')};
- let notebook={version:1,notes:[]},noteId=null,noteBodyRaw=null,noteDirty=false,bookDirty=false,noteBusy=false,backupPending=false;
+ let notebook={version:1,notes:[]},noteId=null,noteTitleRaw=null,noteBodyRaw=null,noteDirty=false,bookDirty=false,noteBusy=false,backupPending=false;
  const noteMsg=s=>$('noteStatus').textContent=s;
  document.addEventListener('nexus-knowledge-search',e=>{const d=e.detail;if(!d||typeof d.query!=='string')return;try{d.results=rankKnowledge(notebook.notes,d.query,{morphology:d.morphology!==false})}catch(err){d.error=err.message}});
  document.addEventListener('nexus-knowledge-browse',e=>{const d=e.detail;if(!d)return;try{d.result=browseKnowledge(notebook.notes,d.page)}catch(err){d.error=err.message}});
@@ -514,7 +514,7 @@
  }
  function noteOpen(id){
   const n=notebook.notes.find(x=>x.id===id);noteId=n?n.id:null;
-  $('noteTitle').value=n?n.title:'';noteBodyRaw=n?n.body:null;$('noteBody').value=n?n.body:'';
+  noteTitleRaw=n?n.title:null;$('noteTitle').value=n?n.title:'';noteBodyRaw=n?n.body:null;$('noteBody').value=n?n.body:'';
   noteDirty=false;noteList();
  }
  function allowNoteSwitch(){return !noteDirty||window.confirm('Отменить несохранённые изменения заметки?')}
@@ -539,13 +539,13 @@
   noteDirty=true;noteControls();noteMsg('Черновик из поиска. Проверьте текст и сохраните заметку.');
   location.hash='notes';navigate();$('noteTitle').focus();
  }
- for(const id of ['noteTitle','noteBody'])$(id).addEventListener('input',()=>{if(id==='noteBody')noteBodyRaw=null;noteDirty=true;noteControls();noteMsg('Есть несохранённые изменения. Сначала сохраните заметку.')});
+ for(const id of ['noteTitle','noteBody'])$(id).addEventListener('input',()=>{if(id==='noteBody')noteBodyRaw=null;else noteTitleRaw=null;noteDirty=true;noteControls();noteMsg('Есть несохранённые изменения. Сначала сохраните заметку.')});
  $('noteQuery').oninput=noteList;
  $('noteList').onchange=()=>{const id=$('noteList').value;if(allowNoteSwitch()){noteOpen(id);noteMsg('Заметка открыта.')}else noteList()};
  $('noteNew').onclick=()=>{if(allowNoteSwitch()){noteOpen(null);noteMsg('Новая заметка.')}};
  $('noteSave').onclick=()=>{if(noteBusy||!noteDirty)return;try{
   const id=noteId||crypto.randomUUID();
-  notebook=writeNotebookNote(notebook,{id,title:$('noteTitle').value,body:noteBodyRaw??$('noteBody').value});
+  notebook=writeNotebookNote(notebook,{id,title:noteTitleRaw??$('noteTitle').value,body:noteBodyRaw??$('noteBody').value});
   bookDirty=true;backupPending=false;knowledgeChanged();noteOpen(id);noteMsg('Сохранено в памяти страницы. Скачайте блокнот JSON для постоянного хранения.');
  }catch(e){noteMsg(e.message)}};
  $('noteDelete').onclick=()=>{if(noteBusy||noteDirty||!noteId||!window.confirm('Удалить выбранную заметку из блокнота?'))return;

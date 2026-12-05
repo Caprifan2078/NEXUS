@@ -76,3 +76,13 @@ for(const value of ['=1','  +1','-1','@SUM(A1)','＝1','\tvalue','\nvalue']){
  assert.throws(()=>exportNexusJoinCSV(joinNexusTables(a,b,['id'])),/CSV заблокирован/);
 }
 console.log('PASS join output and CSV formula guard');
+
+const emptyTable={h:['id','v'],rows:[]},oneTable={h:['id','v'],rows:[['001','a']]};
+const emptyAssert=require('node:assert/strict');
+emptyAssert.deepEqual(compareNexusTables(oneTable,emptyTable,['id']).counts,{added:0,removed:1,changed:0,same:0});
+emptyAssert.deepEqual(compareNexusTables(emptyTable,oneTable,['id']).counts,{added:1,removed:0,changed:0,same:0});
+emptyAssert.deepEqual(compareNexusTables(emptyTable,emptyTable,['id']).counts,{added:0,removed:0,changed:0,same:0});
+emptyAssert.equal(joinNexusTables(emptyTable,oneTable,['id'],'left').rows.length,0);
+emptyAssert.deepEqual(joinNexusTables(emptyTable,oneTable,['id'],'full').rows,[['001',null,'a']]);
+emptyAssert.equal(joinNexusTables(oneTable,emptyTable,['id'],'inner').rows.length,0);
+console.log('PASS header-only table comparisons and joins');

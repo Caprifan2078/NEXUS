@@ -29,3 +29,5 @@ for(const [input,format] of [['a,b\n1,2','csv'],['a;b\n1;2','scsv'],['a\tb\n1\t2
 assert.equal(convert('id;value\n001;тест','auto','json').text,convert('id;value\n001;тест','scsv','json').text);
 assert.throws(()=>convert('a,b;c\n1,2;3','auto','json'),/однозначно/);
 console.log('PASS conservative auto detection and ambiguous cases');
+
+{const {parseDelimited}=require('./convert_core.js');const assert=require('node:assert/strict');assert.deepEqual(parseDelimited('id,v\r\n',',',{allowEmptyRows:true}).rows,[]);assert.throws(()=>parseDelimited('id,v\r\n',','));assert.throws(()=>parseDelimited('a\nb','x'));}
