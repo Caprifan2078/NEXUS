@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
-    assert page.locator("#home .home-grid a").count()==19
+    assert page.locator("#home .home-grid a").count()==20
     page.locator("nav a[href='#notes']").click()
     expect(page.locator("#notes")).to_be_visible()
     page.locator("#notes .tool-pin-row button").click()
@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator(".home-grid a:visible").count()==0
     expect(page.locator("#toolCount")).to_contain_text("Ничего не найдено")
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==19
+    assert page.locator(".home-grid a:visible").count()==20
     assert page.locator('[data-category="all"]').get_attribute("aria-pressed")=="true"
     page.locator('[data-category="knowledge"]').click()
     assert page.locator(".home-grid a:visible").count()==4
@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#toolSearch").fill("несуществующий инструмент")
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==19
+    assert page.locator(".home-grid a:visible").count()==20
     page.locator("#toolCatalog a[href='#convert']").click()
     expect(page.locator("#convert")).to_be_visible(timeout=5000)
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -590,9 +590,32 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#cwRun").click()
     expect(page.locator("#cwStatus")).to_contain_text("Введите")
     expect(page.locator("#cwPreview")).to_be_hidden()
+    page.locator("nav a[href='#imagework']").click()
+    expect(page.locator("#imagework")).to_be_visible()
+    # Real RGBA PNG fixture, independent of the app encoder.
+    import struct,zlib
+    def png_chunk(tag,data):
+        return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data)&0xffffffff)
+    png=b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",struct.pack(">IIBBBBB",4,2,8,6,0,0,0))+png_chunk(b"IDAT",zlib.compress((b"\x00"+b"\xff\x00\x00\x80"*4)*2))+png_chunk(b"IEND",b"")
+    page.locator("#iwFile").set_input_files({"name":"fixture.png","mimeType":"image/png","buffer":png})
+    page.locator("#iwWidth").fill("2")
+    page.locator("#iwHeight").fill("2")
+    for mime,signature in [("image/png",b"\x89PNG"),("image/jpeg",b"\xff\xd8"),("image/webp",b"RIFF")]:
+        page.locator("#iwFormat").select_option(mime)
+        page.locator("#iwRun").click()
+        expect(page.locator("#iwSave")).to_be_enabled(timeout=10000)
+        expect(page.locator("#iwPreview")).to_have_attribute("width","2")
+        expect(page.locator("#iwPreview")).to_have_attribute("height","1")
+        with page.expect_download() as d:page.locator("#iwSave").click()
+        assert Path(d.value.path()).read_bytes().startswith(signature)
+    page.locator("#iwFile").set_input_files({"name":"bad.png","mimeType":"image/png","buffer":b"<svg onload=alert(1)>"})
+    expect(page.locator("#iwSave")).to_be_disabled()
+    page.locator("#iwRun").click()
+    expect(page.locator("#iwStatus")).to_contain_text("неподдерживаемый")
+    expect(page.locator("#iwSave")).to_be_disabled()
     for width in (320,390,768,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory","snapshotdiff","encoding","tableprofile","decimalcalc","tablediff","datecalc","uuidwork","colorwork"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory","snapshotdiff","encoding","tableprofile","decimalcalc","tablediff","datecalc","uuidwork","colorwork","imagework"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

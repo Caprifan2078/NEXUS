@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding','tableprofile','decimalcalc','tablediff','datecalc','uuidwork','colorwork'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding','tableprofile','decimalcalc','tablediff','datecalc','uuidwork','colorwork','imagework'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -36,7 +36,7 @@
  $('toolSearch').addEventListener('input',filterTools);
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';setCategory('all')}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
  filterTools();
- const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование',tableprofile:'Качество данных',decimalcalc:'Точный калькулятор',tablediff:'Сравнение и объединение таблиц',datecalc:'Даты и сроки',uuidwork:'UUID',colorwork:'Цвет и контраст'};
+ const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование',tableprofile:'Качество данных',decimalcalc:'Точный калькулятор',tablediff:'Сравнение и объединение таблиц',datecalc:'Даты и сроки',uuidwork:'UUID',colorwork:'Цвет и контраст',imagework:'Изображения'};
  const shortcutIds=sections.filter(id=>id!=='home');
  let shortcutStorage=null;try{shortcutStorage=window.localStorage}catch(_){}
  let shortcuts=readShortcutState(shortcutStorage,shortcutIds);
@@ -94,6 +94,39 @@
  $('taskSuggest').onclick=suggestTask;
  $('taskRequest').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();suggestTask()}});
  $('taskRequest').addEventListener('input',()=>$('taskSuggestions').replaceChildren());
+ let iwResult=null,iwGeneration=0,iwBusy=false;
+ function resetImageWork(){
+  iwGeneration++;iwResult=null;$('iwSave').disabled=true;$('iwPreview').hidden=true;$('iwPreview').width=1;$('iwPreview').height=1;$('iwRows').replaceChildren();$('iwStatus').textContent='Параметры изменились.';
+ }
+ for(const id of ['iwFile','iwWidth','iwHeight','iwFormat','iwQuality','iwUpscale'])$(id).addEventListener('input',resetImageWork);
+ $('iwRun').onclick=async()=>{
+  if(iwBusy)return;resetImageWork();const generation=iwGeneration;let bitmap=null,canvas=null,preview=null;
+  iwBusy=true;$('iwRun').disabled=true;$('iwStatus').textContent='Обработка…';
+  try{
+   const file=$('iwFile').files[0],format=$('iwFormat').value,quality=Number($('iwQuality').value),w=Number($('iwWidth').value),h=Number($('iwHeight').value),up=$('iwUpscale').checked;
+   if(!file||file.size>NEXUS_IMAGE_BYTES)throw Error('Выберите файл до 12 МиБ.');
+   if(!['image/png','image/jpeg','image/webp'].includes(format)||!Number.isInteger(quality)||quality<1||quality>100)throw Error('Некорректный формат или качество.');
+   const bytes=new Uint8Array(await file.arrayBuffer());if(generation!==iwGeneration)return;
+   const source=inspectNexusRaster(bytes);
+   bitmap=await createImageBitmap(new Blob([bytes],{type:source.mime}),{imageOrientation:'from-image'});if(generation!==iwGeneration)return;
+   nexusImageSize(bitmap.width,bitmap.height);
+   if(!((bitmap.width===source.width&&bitmap.height===source.height)||(bitmap.width===source.height&&bitmap.height===source.width)))throw Error('Размер декодированного изображения не совпадает с заголовком.');
+   const out=fitNexusRaster(bitmap.width,bitmap.height,w,h,up);
+   canvas=document.createElement('canvas');canvas.width=out.width;canvas.height=out.height;const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas недоступен.');
+   if(format==='image/jpeg'){ctx.fillStyle='#FFFFFF';ctx.fillRect(0,0,out.width,out.height)}
+   ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(bitmap,0,0,out.width,out.height);bitmap.close();bitmap=null;
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve,format,quality/100));if(generation!==iwGeneration)return;
+   if(!blob||blob.type!==format||blob.size>NEXUS_IMAGE_BYTES)throw Error('Кодек недоступен или результат больше 12 МиБ.');
+   const check=inspectNexusRaster(new Uint8Array(await blob.arrayBuffer()));if(generation!==iwGeneration)return;
+   if(check.mime!==format||check.width!==out.width||check.height!==out.height)throw Error('Формат или размер результата не совпадает.');
+   preview=await createImageBitmap(blob);if(generation!==iwGeneration)return;
+   const target=$('iwPreview'),d=fitNexusRaster(out.width,out.height,640,640);target.width=d.width;target.height=d.height;const p=target.getContext('2d');if(p)p.drawImage(preview,0,0,d.width,d.height);target.hidden=false;
+   iwResult={blob,format};table('iwRows',['Показатель','Значение'],[['Исходный размер',source.width+' × '+source.height],['Результат',out.width+' × '+out.height],['Исходный файл, Б',file.size],['Результат, Б',blob.size],['Формат',format]]);
+   $('iwSave').disabled=false;$('iwStatus').textContent='Готово.';
+  }catch(e){if(generation===iwGeneration)$('iwStatus').textContent=e.message||'Не удалось декодировать изображение.'}
+  finally{if(bitmap)bitmap.close();if(preview)preview.close();if(canvas){canvas.width=1;canvas.height=1}iwBusy=false;$('iwRun').disabled=false}
+ };
+ $('iwSave').onclick=()=>{if(iwResult)download(iwResult.blob,'nexus-image.'+({'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[iwResult.format]))};
  let cwReport=null;
  function resetColorWork(){
   cwReport=null;$('cwSave').disabled=true;$('cwApply').disabled=true;$('cwPreview').hidden=true;$('cwRows').replaceChildren();$('cwStatus').textContent='Цвета изменились.';
