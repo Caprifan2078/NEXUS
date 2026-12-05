@@ -115,7 +115,7 @@ try:
         page.locator("#docQuery").fill("Срок оплаты")
         page.locator("#docRun").click()
         expect(page.locator("#docSave")).to_be_enabled()
-        page.locator("#docRows button").filter(has_text="К ИИ").click()
+        page.locator("#docRows .clip-ai").click()
         expect(page.locator("#home")).to_be_visible()
         expect(page.locator("#documentContext")).to_contain_text("terms.txt")
         page.locator("#aiQuestion").fill("Какой срок?")
