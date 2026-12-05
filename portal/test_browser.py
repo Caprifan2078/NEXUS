@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
-    assert page.locator("#home .home-grid a").count()==9
+    assert page.locator("#home .home-grid a").count()==10
     page.locator("#taskRequest").fill("найди одинаковые файлы")
     page.locator("#taskSuggest").click()
     assert page.locator("#taskSuggestions a").count()==1
@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#toolSearch").fill("несуществующий инструмент")
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==9
+    assert page.locator(".home-grid a:visible").count()==10
     page.locator("#home a[href='#convert']").click()
     expect(page.locator("#convert")).to_be_visible(timeout=5000)
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -266,9 +266,35 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#jwRun").click()
     expect(page.locator("#jwStatus")).to_contain_text("Повторяющийся ключ")
     expect(page.locator("#jwSave")).to_be_disabled()
+    page.locator("nav a[href='#regexwork']").click()
+    expect(page.locator("#regexwork")).to_be_visible()
+    page.locator("#rxPattern").fill(r"(договор)\s+(\d+)")
+    page.locator("#rxI").check()
+    page.locator("#rxText").fill("Договор 12, договор 34")
+    page.locator("#rxRun").click()
+    expect(page.locator("#rxSave")).to_be_enabled()
+    with page.expect_download() as d:page.locator("#rxSave").click()
+    report=json.loads(Path(d.value.path()).read_bytes())
+    assert len(report["rows"])==2 and report["rows"][1]["groups"][1]["text"]=="34"
+    page.locator("#rxPattern").fill("(a+)+$")
+    page.locator("#rxText").fill("a"*30000+"!")
+    expect(page.locator("#rxSave")).to_be_disabled()
+    page.locator("#rxRun").click()
+    expect(page.locator("#rxStatus")).to_contain_text("Превышено время",timeout=6000)
+    expect(page.locator("#rxRun")).to_be_enabled()
+    expect(page.locator("#rxSave")).to_be_disabled()
+    page.locator("#rxRun").click()
+    page.locator("#rxCancel").click()
+    expect(page.locator("#rxStatus")).to_have_text("Поиск отменён.")
+    page.locator("#rxPattern").fill("(?=.)|$")
+    page.locator("#rxText").fill("🌍а")
+    page.locator("#rxRun").click()
+    expect(page.locator("#rxSave")).to_be_enabled()
+    with page.expect_download() as d:page.locator("#rxSave").click()
+    assert [r["offset"] for r in json.loads(Path(d.value.path()).read_bytes())["rows"]]==[0,2,3]
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

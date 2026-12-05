@@ -36,7 +36,10 @@ def build(archive, output):
     for anchor in ("script-src ", "</body>", "</footer>", ".log,.docx\""):
         if source.count(anchor) != 1:
             raise ValueError("Unexpected bundle anchor: " + anchor)
-    source = source.replace("script-src ", "worker-src 'self'; script-src 'self' 'sha256-" + digest + "' ", 1)
+    if source.count("worker-src blob:;") != 1:
+        raise ValueError("Unexpected worker CSP")
+    source = source.replace("worker-src blob:;", "worker-src 'self' blob:;", 1)
+    source = source.replace("script-src ", "script-src 'self' 'sha256-" + digest + "' ", 1)
     source = source.replace("PDF пока не поддерживается.", "PDF (эксперимент): только текстовый слой, без OCR; до 100 страниц.")
     source = source.replace('.log,.docx"', '.log,.docx,.pdf"')
     source = source.replace("Без аккаунта, сетевых запросов и сторонних библиотек.", "Без аккаунта и внешних сетевых запросов. PDF.js " + VERSION + " (эксперимент).")

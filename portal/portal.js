@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -11,7 +11,7 @@
  function filterTools(){const q=$('toolSearch').value.toLowerCase().trim().split(/\s+/).filter(Boolean);let count=0;for(const a of tools){const hay=(a.textContent+' '+a.dataset.keywords).toLowerCase();a.hidden=!q.every(t=>hay.includes(t));if(!a.hidden)count++} $('toolCount').textContent=count?'Найдено: '+count+' из '+tools.length:'Ничего не найдено. Измените запрос.'}
  $('toolSearch').addEventListener('input',filterTools);
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';filterTools()}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
- const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON'};
+ const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения'};
  function suggestTask(){
   const root=$('taskSuggestions'),result=routeNexusTask($('taskRequest').value,{pdf:typeof readNexusPdf==='function'});
   root.replaceChildren();
@@ -28,6 +28,39 @@
  $('taskSuggest').onclick=suggestTask;
  $('taskRequest').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();suggestTask()}});
  $('taskRequest').addEventListener('input',()=>$('taskSuggestions').replaceChildren());
+ let rxJob=null,rxReport=null;
+ function stopRegex(message){
+  if(rxJob){clearTimeout(rxJob.timer);rxJob.worker.terminate();URL.revokeObjectURL(rxJob.url);rxJob=null}
+  $('rxRun').disabled=false;$('rxCancel').disabled=true;
+  if(message)$('rxStatus').textContent=message;
+ }
+ function resetRegex(){
+  stopRegex();rxReport=null;$('rxRows').replaceChildren();$('rxSave').disabled=true;$('rxStatus').textContent='Входные данные изменились.';
+ }
+ for(const id of ['rxPattern','rxText','rxI','rxM','rxS'])$(id).addEventListener('input',resetRegex);
+ $('rxCancel').onclick=()=>{stopRegex('Поиск отменён.');$('rxSave').disabled=true};
+ $('rxRun').onclick=()=>{
+  resetRegex();const pattern=$('rxPattern').value,text=$('rxText').value;
+  const flags=($('rxI').checked?'i':'')+($('rxM').checked?'m':'')+($('rxS').checked?'s':'');
+  if(!pattern){$('rxStatus').textContent='Введите шаблон.';return}
+  let url,worker;
+  try{
+   url=URL.createObjectURL(new Blob([nexusRegexWorkerSource()],{type:'text/javascript'}));worker=new Worker(url);
+   const job={url,worker,timer:0};rxJob=job;
+   $('rxRun').disabled=true;$('rxCancel').disabled=false;$('rxStatus').textContent='Поиск…';
+   job.timer=setTimeout(()=>{if(rxJob===job)stopRegex('Превышено время поиска (2 секунды). Упростите шаблон.')},2000);
+   worker.onmessage=e=>{
+    if(rxJob!==job)return;stopRegex();
+    if(!e.data.ok){$('rxStatus').textContent=e.data.error;return}
+    rxReport=e.data.result;
+    table('rxRows',['Позиция','Длина','Совпадение','Группы'],rxReport.rows.map(r=>[r.offset,r.length,r.match.text+(r.match.truncated?'…':''),r.groups.map((g,i)=>(i+1)+': '+(g===null?'(нет)':g.text+(g.truncated?'…':''))).join(' | ')+(r.groupCount>8?' | …':'')]));
+    $('rxStatus').textContent='Совпадений: '+rxReport.rows.length+(rxReport.truncated?'+ (лимит отчёта)':'')+'.';$('rxSave').disabled=false;
+   };
+   worker.onerror=()=>{if(rxJob===job)stopRegex('Не удалось запустить обработчик регулярных выражений.')};
+   worker.postMessage({pattern,text,flags});
+  }catch(e){if(rxJob)stopRegex(e.message);else{if(worker)worker.terminate();if(url)URL.revokeObjectURL(url);$('rxStatus').textContent=e.message}}
+ };
+ $('rxSave').onclick=()=>{if(rxReport)download(new Blob([JSON.stringify(rxReport,null,2)],{type:'application/json'}),'nexus-regex.json')};
  let jwResult=null,jwGeneration=0,jwLoading=false;
  function resetJSONWork(){jwGeneration++;jwResult=null;$('jwOutput').value='';$('jwStats').replaceChildren();$('jwSave').disabled=true;$('jwStatus').textContent='Входные данные изменились.'}
  $('jwInput').addEventListener('input',resetJSONWork);$('jwMode').addEventListener('change',resetJSONWork);
