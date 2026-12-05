@@ -45,3 +45,8 @@ DOCX search reads only standard `word/document.xml` in a bounded ZIP, using the 
 Additional adversarial DOCX regressions cover incorrect CRC32 and invalid nested Word text markup. Plain UTF-8 search accounts for original byte length without re-encoding every document. All DOCX extraction is in memory; no archive members are written to disk.
 
 DOCX validation also checks streaming ZIP data descriptors against the central directory and rejects contradictory local-header values. Regression fixtures cover a valid non-seekable ZIP writer and corrupt descriptor/header CRC fields. This is validation of the selected member, not validation of all archive metadata.
+
+## Local task suggestions
+The home screen accepts Russian and English task descriptions and suggests only existing panels. Deterministic rules, not a neural model. Ambiguous requests list choices, unknown/negated/destructive requests require manual selection. No automatic navigation, tool execution, file access or persistence; user clicks a suggested link. Unit regression covers 40 examples and 2,197 token combinations. PDF/XLSX requests are not routed as supported input in this standard build.
+
+Generic file-finding requests do not imply content search; explicit content terms or search-inside wording are required. Additional destructive verbs trigger manual choice.

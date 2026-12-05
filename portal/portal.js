@@ -11,6 +11,23 @@
  function filterTools(){const q=$('toolSearch').value.toLowerCase().trim().split(/\s+/).filter(Boolean);let count=0;for(const a of tools){const hay=(a.textContent+' '+a.dataset.keywords).toLowerCase();a.hidden=!q.every(t=>hay.includes(t));if(!a.hidden)count++} $('toolCount').textContent=count?'Найдено: '+count+' из '+tools.length:'Ничего не найдено. Измените запрос.'}
  $('toolSearch').addEventListener('input',filterTools);
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';filterTools()}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
+ const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки'};
+ function suggestTask(){
+  const root=$('taskSuggestions'),result=routeNexusTask($('taskRequest').value);
+  root.replaceChildren();
+  const msg=document.createElement('p');
+  msg.textContent=({match:'Подходящий раздел:',ambiguous:'Есть несколько вариантов. Выберите нужный:',unknown:'Не удалось определить задачу. Выберите инструмент вручную.',manual:'Запрос требует ручного выбора или содержит неподдерживаемое действие.',empty:'Опишите задачу.',invalid:'Запрос слишком длинный.'})[result.status];
+  root.append(msg);
+  for(const tool of result.tools){
+   if(!Object.prototype.hasOwnProperty.call(taskLabels,tool.id))continue;
+   const a=document.createElement('a');a.href='#'+tool.id;
+   a.textContent=taskLabels[tool.id]+' — '+tool.reason;
+   root.append(a);
+  }
+ }
+ $('taskSuggest').onclick=suggestTask;
+ $('taskRequest').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();suggestTask()}});
+ $('taskRequest').addEventListener('input',()=>$('taskSuggestions').replaceChildren());
  let notebook={version:1,notes:[]},noteId=null,noteDirty=false,bookDirty=false,noteBusy=false,backupPending=false;
  const noteMsg=s=>$('noteStatus').textContent=s;
  function noteControls(){

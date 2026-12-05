@@ -1,6 +1,6 @@
 package main
 import("context";"errors";"fmt";"os";"os/signal";"strings";"syscall";"time")
-func main(){var e error;if len(os.Args)>1&&os.Args[1]=="local"{e=local()}else if len(os.Args)>1&&os.Args[1]=="discover"{e=discover()}else if len(os.Args)==1{e=run()}else{e=errors.New("usage: discover | local models | local ask MODEL")};if e!=nil&&!errors.Is(e,context.Canceled){fmt.Fprintln(os.Stderr,e);os.Exit(1)}}
+func main(){var e error;if len(os.Args)>1&&os.Args[1]=="local"{e=local()}else if len(os.Args)>1&&os.Args[1]=="discover"{e=discover()}else if len(os.Args)==1{e=run()}else{e=errors.New("usage: discover | local models | local ask MODEL | local route MODEL")};if e!=nil&&!errors.Is(e,context.Canceled){fmt.Fprintln(os.Stderr,e);os.Exit(1)}}
 func token()string{return strings.TrimSpace(os.Getenv("NEXUS_TELEGRAM_BOT_TOKEN"))}
 func discover()error{
  t,e:=NewTelegram(token());if e!=nil{return e};ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
@@ -21,7 +21,12 @@ func local()error{
  o,e:=NewOllama(os.Getenv("NEXUS_OLLAMA_URL"));if e!=nil{return e}
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
  ctx,cancel:=context.WithTimeout(ctx,2*time.Minute);defer cancel()
- return runLocalCLI(ctx,os.Args[2:],os.Stdin,os.Stdout,o.Models,func(c context.Context,model,question string)(string,error){
+ args:=os.Args[2:];route:=len(args)==2&&args[0]=="route"
+ if route{args=[]string{"ask",args[1]}}
+ return runLocalCLI(ctx,args,os.Stdin,os.Stdout,o.Models,func(c context.Context,model,question string)(string,error){
+  if route{return classifyLocalTask(c,question,func(c context.Context,system,task string)(string,error){
+   return o.Chat(c,model,[]Msg{{Role:"system",Content:system},{Role:"user",Content:task}})
+  })}
   return o.Chat(c,model,[]Msg{{Role:"system",Content:systemPrompt},{Role:"user",Content:question}})
  })
 }
