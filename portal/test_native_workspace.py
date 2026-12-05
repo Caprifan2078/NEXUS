@@ -37,6 +37,12 @@ exe=Path(sys.argv[1]).resolve(strict=True)
 with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
     thread=threading.Thread(target=server.serve_forever,daemon=True)
     thread.start()
+    cli=subprocess.run([str(exe),"-list","-ollama-port",str(server.server_port),"-timeout","10"],
+                       capture_output=True,text=True,encoding="utf-8",timeout=15)
+    assert cli.returncode==0,cli.stderr
+    diagnostics=json.loads(cli.stdout)
+    assert diagnostics["system"]["cpuThreads"]>=1
+    assert any(item["name"]=="mock:local" for item in diagnostics["models"])
     process=subprocess.Popen([str(exe),"-no-open","-ollama-port",str(server.server_port),"-timeout","10"],
                              stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf-8")
     lines=queue.Queue()
