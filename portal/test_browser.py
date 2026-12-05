@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator("#source").input_value()=="manual,edit"
     page.locator("#tableFile").set_input_files([])
     assert page.locator("#source").input_value()=="manual,edit"
-    page.locator("#source").fill("x,y\\n=1,2")
+    page.locator("#source").fill("x,y\n=1,2")
     page.locator("#to").select_option("tsv")
     page.locator("nav a[href='#rename']").click()
     page.locator("#files").set_input_files([{"name":"А.txt","mimeType":"text/plain","buffer":b"alpha"},{"name":"B.txt","mimeType":"text/plain","buffer":b"beta"}])
