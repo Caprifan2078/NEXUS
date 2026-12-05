@@ -6,6 +6,15 @@ on:
 permissions:
   contents: read
 jobs:
+  windows-package-regression:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test Windows package layout
+        run: python scripts/package_windows.py --self-test
   rename-copies:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -156,7 +165,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\dist\NEXUS-Flow-Windows-x64.exe capabilities
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package Windows user distribution
+        if: runner.os == 'Windows'
+        run: python scripts/package_windows.py --flow flow --output NEXUS-Windows-x64.zip
       - uses: actions/upload-artifact@v6
+        if: runner.os == 'Windows'
+        with:
+          name: NEXUS-Windows-x64
+          path: NEXUS-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v6
+        if: runner.os == 'Linux'
         with:
           name: nexus-flow-${{ runner.os }}
           path: |
