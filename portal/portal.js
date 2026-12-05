@@ -1,9 +1,9 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['convert','rename','duplicates','integrity'];
+ const sections=['home','convert','rename','duplicates','integrity'];
  function navigate(){
-  const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'convert';
+  const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
  }
  window.addEventListener('hashchange',navigate);navigate();
