@@ -134,7 +134,7 @@
   const max=Math.max(1,...n.histogram.map(b=>b.count));
   for(const [i,b] of n.histogram.entries()){
    const row=document.createElement('div'),label=document.createElement('span'),meter=document.createElement('meter'),count=document.createElement('span');
-   row.className='tp-bin';label.textContent='['+profileNumber(b.lo)+'; '+profileNumber(b.hi)+(i===n.histogram.length-1?']':')');
+   row.className='tp-bin';label.textContent='['+String(b.lo)+'; '+String(b.hi)+(i===n.histogram.length-1?']':')');
    count.textContent=String(b.count);meter.min=0;meter.max=max;meter.value=b.count;meter.setAttribute('aria-label',label.textContent+': '+b.count);row.append(label,meter,count);target.append(row)
   }
  }

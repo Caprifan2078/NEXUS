@@ -51,9 +51,12 @@ function testDistribution(profile){
   check(r.histogram.reduce((a,b)=>a+b.count,0)===xs.length&&r.histogram.length<=10,'conservation');
   for(const [j,b] of r.histogram.entries())check(b.count===xs.filter(x=>x>=b.lo&&(j===r.histogram.length-1?x<=b.hi:x<b.hi)).length,'bin');
  }
+ const close=[1e12-0.003,1e12-0.002,1e12-0.001,1e12],shifted=close.map(x=>x-close[0]),avg=shifted.reduce((a,b)=>a+b,0)/shifted.length;
+ const ref=Math.sqrt(shifted.reduce((a,b)=>a+(b-avg)**2,0)/shifted.length);
+ check(Math.abs(calc(close).stddev-ref)<1e-14,'large offset tiny spread');
  const maxCells=Array.from({length:20000},(_,i)=>Array.from({length:12},(_,j)=>String(i%100+j)));
  const large=profile(Array.from({length:12},(_,i)=>'c'+i),maxCells,Array.from({length:12},(_,i)=>i));
  check(large.profiles.every(c=>c.numeric.valid===20000&&c.numeric.histogram.reduce((a,b)=>a+b.count,0)===20000),'240000 cells');
- return {fixtures:10,seeded:600,stressCells:240000};
+ return {fixtures:11,seeded:600,stressCells:240000};
 }
 console.log('PASS distribution profile',testDistribution(profileNexusTable));

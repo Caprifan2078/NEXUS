@@ -1,7 +1,7 @@
 'use strict';
 // Exact row equality. Numeric statistics are opt-in and approximate IEEE-754,
 // never silently applied to identifiers or the source table.
-// Linear-interpolated quantiles (R type 7). Scaled two-pass population
+// Linear-interpolated quantiles (R type 7). Centered and scaled population
 // deviation avoids squaring extremely small or large original values.
 function tableDistribution(values){
  if(!values.length)return {median:null,q1:null,q3:null,iqr:null,stddev:null,outliers:0,histogram:[]};
@@ -11,11 +11,13 @@ function tableDistribution(values){
   return f===0?sorted[lo]:sorted[lo]+(sorted[lo+1]-sorted[lo])*f;
  };
  const q1=quantile(.25),median=quantile(.5),q3=quantile(.75),iqr=q3-q1;
- const scale=Math.max(Math.abs(min),Math.abs(max));
+ // Center around the first value before scaling. This avoids losing tiny
+ // differences between very large, nearly equal observations.
+ const scale=max-min;
  let stddev=0;
  if(scale){
   let mean=0,m2=0,count=0;
-  for(const x of sorted){const y=x/scale,d=y-mean;mean+=d/(++count);m2+=d*(y-mean)}
+  for(const x of sorted){const y=(x-min)/scale,d=y-mean;mean+=d/(++count);m2+=d*(y-mean)}
   stddev=scale*Math.sqrt(Math.max(0,m2/n));
  }
  const lower=q1-1.5*iqr,upper=q3+1.5*iqr;
