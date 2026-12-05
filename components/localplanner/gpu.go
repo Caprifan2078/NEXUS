@@ -78,6 +78,25 @@ func classifyAdapterVendor(name string) string {
 }
 
 
+
+func mergeGPUAdapters(measured, discovered []GPUInfo) []GPUInfo {
+	combined := append([]GPUInfo{}, measured...)
+	hasNVIDIA := false
+	for _, gpu := range measured {
+		if gpu.Vendor == "NVIDIA" {
+			hasNVIDIA = true
+			break
+		}
+	}
+	for _, gpu := range discovered {
+		if hasNVIDIA && gpu.Vendor == "NVIDIA" {
+			continue
+		}
+		combined = append(combined, gpu)
+	}
+	return combined
+}
+
 func isVirtualDisplayAdapter(name string) bool {
 	lower := strings.ToLower(name)
 	for _, token := range []string{"remote display", "indirect display", "mirroring", "basic render driver"} {
