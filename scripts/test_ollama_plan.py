@@ -1,5 +1,6 @@
 import json
 import subprocess
+import shutil
 import sys
 import threading
 import unittest
@@ -115,6 +116,15 @@ class PlannerTests(unittest.TestCase):
             with self.assertRaises(p.PlanError):
                 self.run_plan(task=task)
         self.assertEqual(self.calls,[])
+
+    @unittest.skipUnless(shutil.which("node"), "Node unavailable")
+    def test_normalized_plan_accepted_by_portal(self):
+        plan = self.run_plan()
+        root = Path(p.__file__).resolve().parents[1]
+        js = "const fs=require('node:fs');const p=require('./portal/audit_plan.js');process.stdout.write(JSON.stringify(p.parseAuditPlan(fs.readFileSync(0,'utf8')).plan));"
+        result = subprocess.run(["node","-e",js],cwd=root,input=json.dumps(plan).encode(),capture_output=True,timeout=10)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(json.loads(result.stdout),plan)
 
     def test_cli_stdout_and_exit_code(self):
         command = [sys.executable,str(Path(p.__file__)), "--model",MODEL,"--port",str(self.server.server_port),"--timeout","2"]
