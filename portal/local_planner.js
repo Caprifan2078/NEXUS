@@ -68,9 +68,9 @@
   let data={};try{data=await response.json()}catch(_){}
   return {response,data};
  }
- async function discover(){
+ async function discover(preserveBenchmark=false){
   if(active||discovering)return;
-  discovering=true;const previous=model.value;controls();modelsStatus.textContent='Проверка локальной Ollama…';benchmarkStatus.textContent='Обновление списка: прежний результат измерения сброшен.';
+  discovering=true;const previous=model.value;controls();modelsStatus.textContent='Проверка локальной Ollama…';if(!preserveBenchmark)benchmarkStatus.textContent='Обновление списка: прежний результат измерения сброшен.';
   inventory=new Map();runtimeInventory=new Map();
   try{
    let {response,data}=await post('diagnostics'),rich=response.status!==404;
@@ -96,7 +96,7 @@
  }
  benchmark.onclick=async()=>{
   if(active||discovering||!model.value)return;
-  const selected=model.value,controller=new AbortController();active=controller;
+  const selected=model.value,controller=new AbortController();active=controller;let benchmarkSucceeded=false;
   controls();cancel.disabled=false;
   benchmarkStatus.textContent='Измеряем скорость. Модель может впервые загрузиться в память…';
   try{
@@ -109,8 +109,9 @@
    const duration=v=>v<1000?Math.round(v)+' мс':(v/1000).toFixed(2)+' с';
    benchmarkStatus.textContent='Скорость генерации: '+data.tokensPerSecond.toFixed(1)+' токенов/с · вывод: '+data.outputTokens+' токенов за '+duration(data.generationDurationMs)+' · обработка запроса: '+data.promptTokens+' токенов за '+duration(data.promptEvalDurationMs)+' · загрузка модели: '+duration(data.loadDurationMs)+' · полный тест: '+duration(data.totalDurationMs)+'. Результат зависит от прогрева и текущей нагрузки.';
    const samples=benchmarkHistory.get(selected)||[];samples.push({tokensPerSecond:data.tokensPerSecond});if(samples.length>3)samples.shift();benchmarkHistory.set(selected,samples);renderBenchmarkHistory();
+   benchmarkSucceeded=true;
   }catch(e){if(active===controller)benchmarkStatus.textContent=controller.signal.aborted?'Измерение отменено. Модель могла завершать текущий запрос.':String(e.message||e)}
-  finally{if(active===controller){active=null;controls();cancel.disabled=true}}
+  finally{if(active===controller){active=null;controls();cancel.disabled=true;if(benchmarkSucceeded)await discover(true)}}
  };
  model.onchange=()=>{controls();renderFit();benchmarkStatus.textContent='Выбрана другая модель. Запустите тест для неё. История измерений сохранена для сравнения.';status.textContent='Модель изменена. Существующий черновик не изменён.'};
  refresh.onclick=()=>{benchmarkHistory.clear();renderBenchmarkHistory();discover()};
