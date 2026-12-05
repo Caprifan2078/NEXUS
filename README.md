@@ -29,3 +29,6 @@ Text comparison uses exact line-level LCS, normalizes CRLF/CR, preserves whitesp
 Local document search scans explicitly selected UTF-8 text files (100 files, 1 MiB per file, 8 MiB total). Literal phrase matching, optional case sensitivity, line/UTF-16 column locations, cancellation and JSON export of at most 500 matching lines; totals and skipped files are explicit. No persistence or PDF/DOCX parser yet.
 
 Notebook: explicit plaintext JSON backup and conflict-safe import; no browser storage because file URL persistence is browser-dependent. Maximum 200 notes, 2 MiB serialized. The editor warns on unsaved changes; downloads must be verified by the user. No encryption or automatic recovery.
+
+## Cross-platform distribution
+The standalone portal is tested on Windows and Linux with Chromium, including a separate directory containing spaces and Cyrillic, and each panel receives desktop/mobile screenshots. The native Windows Flow package job remains conditional on imported full source; the launcher fixture tests do not substitute for application testing.

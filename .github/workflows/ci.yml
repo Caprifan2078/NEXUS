@@ -6,8 +6,20 @@ on:
 permissions:
   contents: read
 jobs:
+  windows-package-regression:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python scripts/package_windows.py --self-test
   portal-browser:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -17,21 +29,23 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install playwright==1.51.0
-      - run: python -m playwright install --with-deps chromium
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
       - run: python portal/test_browser.py
       - run: python portal/bundle.py
       - name: Test standalone HTML from a separate directory
         run: |
-          cp dist/NEXUS.html /tmp/NEXUS.html
-          python portal/test_browser.py /tmp/NEXUS.html
+          python portal/test_isolated.py
       - uses: actions/upload-artifact@v6
         with:
-          name: NEXUS-single-file
+          name: NEXUS-single-file-${{ runner.os }}
           path: dist/NEXUS.html
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         with:
-          name: nexus-local-tools-portal
+          name: nexus-local-tools-portal-${{ runner.os }}
           path: |
             portal/index.html
             portal/portal.js
@@ -45,7 +59,7 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         with:
-          name: nexus-portal-screenshots
+          name: nexus-portal-screenshots-${{ runner.os }}
           path: portal-*.png
           if-no-files-found: error
   rename-copies:
@@ -208,7 +222,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\dist\NEXUS-Flow-Windows-x64.exe capabilities
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package native Windows build
+        if: runner.os == 'Windows'
+        run: python scripts/package_windows.py --flow flow --output NEXUS-Windows-x64.zip
       - uses: actions/upload-artifact@v6
+        if: runner.os == 'Windows'
+        with:
+          name: NEXUS-Windows-x64
+          path: NEXUS-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v6
+        if: runner.os == 'Linux'
         with:
           name: nexus-flow-${{ runner.os }}
           path: |

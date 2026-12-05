@@ -135,10 +135,10 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
             assert page.locator("#"+name).is_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert page.locator("nav a[aria-current=page]").count()==1
+            page.screenshot(path=f"portal-{width}-{name}.png",full_page=True)
         if width==390:
             assert page.locator("#hashRows tbody tr").first.evaluate("(e)=>getComputedStyle(e).display")=="grid"
             assert page.locator("#hashRows tbody tr td:nth-child(3)").first.evaluate("(e)=>getComputedStyle(e).gridColumn")=="1 / -1"
-        page.screenshot(path=f"portal-{width}.png",full_page=True)
     assert not errors,errors
     assert not network,network
     browser.close()
