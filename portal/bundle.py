@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = (
     '../components/convert/convert_core.js',
     '../components/rename/rename_core.js',
-    'duplicate_core.js', 'integrity_core.js', 'text_diff.js', 'docx_reader.js', 'document_search.js', 'notes_core.js', 'notes_file.js', 'knowledge_core.js', 'text_workbench.js', 'json_workbench.js', 'regex_workbench.js', 'inventory_core.js', 'snapshot_diff.js', 'shortcuts.js', 'encoding_workbench.js', 'table_profile.js', 'decimal_workbench.js', 'table_diff.js', 'date_workbench.js', 'uuid_workbench.js', 'task_router.js', 'portal.js',
+    'duplicate_core.js', 'integrity_core.js', 'text_diff.js', 'docx_reader.js', 'document_search.js', 'notes_core.js', 'notes_file.js', 'knowledge_core.js', 'text_workbench.js', 'json_workbench.js', 'regex_workbench.js', 'inventory_core.js', 'snapshot_diff.js', 'shortcuts.js', 'encoding_workbench.js', 'table_profile.js', 'decimal_workbench.js', 'table_diff.js', 'date_workbench.js', 'uuid_workbench.js', 'color_workbench.js', 'task_router.js', 'portal.js',
 )
 TAG = re.compile(r'<script src="([^"]+)"></script>')
 

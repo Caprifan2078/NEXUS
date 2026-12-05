@@ -175,6 +175,7 @@ jobs:
             portal/table_diff.js
             portal/date_workbench.js
             portal/uuid_workbench.js
+            portal/color_workbench.js
             portal/task_router.js
             components/convert/convert_core.js
             components/rename/rename_core.js
@@ -224,6 +225,8 @@ jobs:
         run: node portal/integrity_core.test.cjs
       - name: Test bounded notebook retrieval
         run: node portal/knowledge_core.test.cjs
+      - name: Test opaque sRGB and contrast
+        run: node portal/color_workbench.test.cjs
       - name: Test bounded UUID generation and inspection
         run: node portal/uuid_workbench.test.cjs
       - name: Test timezone-independent civil date calculations

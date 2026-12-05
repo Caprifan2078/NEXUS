@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding','tableprofile','decimalcalc','tablediff','datecalc','uuidwork'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding','tableprofile','decimalcalc','tablediff','datecalc','uuidwork','colorwork'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -36,7 +36,7 @@
  $('toolSearch').addEventListener('input',filterTools);
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';setCategory('all')}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
  filterTools();
- const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование',tableprofile:'Качество данных',decimalcalc:'Точный калькулятор',tablediff:'Сравнение и объединение таблиц',datecalc:'Даты и сроки',uuidwork:'UUID'};
+ const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование',tableprofile:'Качество данных',decimalcalc:'Точный калькулятор',tablediff:'Сравнение и объединение таблиц',datecalc:'Даты и сроки',uuidwork:'UUID',colorwork:'Цвет и контраст'};
  const shortcutIds=sections.filter(id=>id!=='home');
  let shortcutStorage=null;try{shortcutStorage=window.localStorage}catch(_){}
  let shortcuts=readShortcutState(shortcutStorage,shortcutIds);
@@ -94,6 +94,24 @@
  $('taskSuggest').onclick=suggestTask;
  $('taskRequest').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();suggestTask()}});
  $('taskRequest').addEventListener('input',()=>$('taskSuggestions').replaceChildren());
+ let cwReport=null;
+ function resetColorWork(){
+  cwReport=null;$('cwSave').disabled=true;$('cwApply').disabled=true;$('cwPreview').hidden=true;$('cwRows').replaceChildren();$('cwStatus').textContent='Цвета изменились.';
+ }
+ for(const id of ['cwForeground','cwBackground'])$(id).addEventListener('input',resetColorWork);
+ $('cwRun').onclick=()=>{
+  resetColorWork();
+  try{
+   cwReport=analyzeNexusColors($('cwForeground').value,$('cwBackground').value);
+   const r=cwReport,fmt=c=>c.hex+' · rgb('+c.rgb.join(', ')+') · hsl('+c.hsl[0].toFixed(3)+', '+c.hsl[1].toFixed(3)+'%, '+c.hsl[2].toFixed(3)+'%)';
+   const yes=v=>v?'Соответствует':'Не соответствует';
+   table('cwRows',['Показатель','Результат'],[['Текст',fmt(r.foreground)],['Фон',fmt(r.background)],['Контраст',r.ratio.toFixed(4)+' : 1'],['AA обычный',yes(r.aaNormal)],['AA крупный',yes(r.aaLarge)],['AAA обычный',yes(r.aaaNormal)],['AAA крупный',yes(r.aaaLarge)],['Лучший чёрный/белый',r.bestBlackWhite.hex],['Предлагаемый текст',r.suggestion.hex+' · '+r.suggestion.ratio.toFixed(4)+' : 1']]);
+   const canvas=$('cwPreview'),ctx=canvas.getContext('2d');if(ctx){ctx.fillStyle=r.background.hex;ctx.fillRect(0,0,640,120);ctx.fillStyle=r.foreground.hex;ctx.font='24px sans-serif';ctx.fillText('Пример текста / Sample text',20,48);ctx.font='bold 30px sans-serif';ctx.fillText('NEXUS · '+r.foreground.hex,20,92);canvas.hidden=false}
+   $('cwSave').disabled=false;$('cwApply').disabled=r.aaNormal;$('cwStatus').textContent='Проверка готова. Порог оценивается без округления.';
+  }catch(e){$('cwStatus').textContent=e.message}
+ };
+ $('cwApply').onclick=()=>{if(cwReport){$('cwForeground').value=cwReport.suggestion.hex;resetColorWork();$('cwRun').click()}};
+ $('cwSave').onclick=()=>{if(cwReport)download(new Blob([JSON.stringify(cwReport,null,2)],{type:'application/json'}),'nexus-color-contrast.json')};
  let uuGenerated=null,uuReport=null;
  function resetUUIDGen(){uuGenerated=null;$('uuOutput').value='';$('uuSave').disabled=true;$('uuStatus').textContent='Параметры изменились.'}
  for(const id of ['uuVersion','uuCount'])$(id).addEventListener('input',resetUUIDGen);
