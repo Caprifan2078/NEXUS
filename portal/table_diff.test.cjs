@@ -66,3 +66,13 @@ function testJoin(join,csv){
 }
 const {joinNexusTables,exportNexusJoinCSV}=require('./table_diff.js');
 console.log('PASS keyed table join',testJoin(joinNexusTables,exportNexusJoinCSV));
+
+// Guard output amplification and fullwidth/formula-leading cells.
+const assert=require('node:assert/strict');
+const wide={h:['id',...Array.from({length:127},(_,i)=>'c'+i)],rows:Array.from({length:1000},(_,i)=>[String(i),...Array(127).fill('v')])};
+assert.throws(()=>joinNexusTables(wide,wide,['id'],'full'),/250000/);
+for(const value of ['=1','  +1','-1','@SUM(A1)','＝1','\tvalue','\nvalue']){
+ const a={h:['id','v'],rows:[['001',value]]},b={h:['id'],rows:[['001']]};
+ assert.throws(()=>exportNexusJoinCSV(joinNexusTables(a,b,['id'])),/CSV заблокирован/);
+}
+console.log('PASS join output and CSV formula guard');
