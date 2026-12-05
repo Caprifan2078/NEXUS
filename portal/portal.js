@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','audit'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -216,4 +216,35 @@
  $('hashSave').onclick=()=>{if(hashResult?.manifest.files.length)download(new Blob([JSON.stringify(hashResult.manifest,null,2)],{type:'application/json'}),'nexus-sha256.json')};
  $('hashReport').onclick=()=>{if(hashResult)download(new Blob([JSON.stringify({schema:'nexus-integrity-report-v1',...hashResult},null,2)],{type:'application/json'}),'nexus-integrity-report.json')};
  $('hashNote').onclick=()=>{if(hashResult)openNotebookDraft(reportNotebookDraft('integrity',hashResult),'hashStatus')};
+ let auditResult=null,auditBusy=false,auditGeneration=0;
+ const auditInputs=['auditFiles','auditDup','auditHash','auditQuery','auditCase'];
+ const auditLabels={duplicates:'Дубликаты',integrity:'SHA-256',search:'Поиск'};
+ const auditStates={success:'Готово',partial:'Частично',error:'Ошибка'};
+ function clearAudit(){auditResult=null;$('auditSave').disabled=true;$('auditRows').replaceChildren()}
+ for(const id of auditInputs)$(id).addEventListener('input',()=>{auditGeneration++;clearAudit();$('auditStatus').textContent='Параметры изменились.'});
+ $('auditCancel').onclick=()=>{auditGeneration++;clearAudit();$('auditStatus').textContent='Отмена…'};
+ $('auditRun').onclick=async()=>{
+  if(auditBusy)return;clearAudit();auditBusy=true;const gen=++auditGeneration,current=()=>gen===auditGeneration;
+  for(const id of [...auditInputs,'auditRun'])$(id).disabled=true;
+  $('auditCancel').disabled=false;
+  try{
+   $('auditStatus').textContent='Подготовка сценария…';
+   const report=await runLocalAudit(Array.from($('auditFiles').files),{duplicates:$('auditDup').checked,integrity:$('auditHash').checked,query:$('auditQuery').value,caseSensitive:$('auditCase').checked},p=>{
+    if(current())$('auditStatus').textContent='Этап '+p.step+'/'+p.steps+' · '+auditLabels[p.kind]+' · '+(p.phase==='verify'?'побайтовая проверка: ':'')+p.n+'/'+p.total;
+   },()=>!current());
+   if(!current()||!report)return;
+   auditResult=report;
+   table('auditRows',['Этап','Статус','Результат'],report.steps.map(s=>{
+    const r=s.result;let detail=s.error||'';
+    if(r&&s.kind==='duplicates')detail='Групп: '+r.duplicateGroups+'; лишних копий: '+r.duplicateCopies;
+    if(r&&s.kind==='integrity')detail='Контрольных сумм: '+r.manifest.files.length;
+    if(r&&s.kind==='search')detail='Совпадений: '+r.matchedLines+'; пропущено: '+r.skipped.length+'; фрагментов: '+r.shown;
+    return [auditLabels[s.kind],auditStates[s.status],detail];
+   }));
+   $('auditStatus').textContent='Сценарий: '+auditStates[report.status]+'. Файлов: '+report.selection.length+'. Подробности в JSON.';
+   $('auditSave').disabled=false;
+  }catch(e){if(current())$('auditStatus').textContent=e.message}
+  finally{auditBusy=false;for(const id of [...auditInputs,'auditRun'])$(id).disabled=false;$('auditCancel').disabled=true;if(!current())$('auditStatus').textContent='Сценарий отменён.'}
+ };
+ $('auditSave').onclick=()=>{if(auditResult)download(new Blob([JSON.stringify(auditResult,null,2)],{type:'application/json'}),'nexus-local-audit.json')};
 })();
