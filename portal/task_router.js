@@ -29,9 +29,10 @@ function routeNexusTask(input,capabilities={}) {
  if(starts('инвентаризац','inventory')||((starts('папк','каталог','folder','directory')||has('files'))&&starts('размер','анализ','size','analy','statistic')))add('inventory','Инвентаризация выбранной папки');
  if(compare&&starts('снимк','snapshot'))add('snapshotdiff','Сравнение двух снимков файлов');
  if(has('base64','base64url','hex')||(has('url')&&starts('кодир','декодир','encode','decode')))add('encoding','Обратимое кодирование UTF-8 текста');
+ if((has('csv','tsv')||starts('таблиц','table'))&&starts('качеств','пропуск','quality','missing','profile'))add('tableprofile','Пропуски, дубликаты строк и числовая статистика');
  if(starts('замет','блокнот','notebook','note')||has('notes'))add('notes','Создание и поиск заметок');
  // Do not suggest a format we cannot read, even if other search words match.
- if((has('xlsx','xls','pptx','ppt','ocr')&&found.some(x=>x.id==='docsearch'||x.id==='convert'))||(has('pdf')&&found.some(x=>x.id==='convert'||(x.id==='docsearch'&&capabilities.pdf!==true))))return {status:'manual',tools:[]};
+ if((has('xlsx','xls','pptx','ppt','ocr')&&found.some(x=>x.id==='docsearch'||x.id==='convert'||x.id==='tableprofile'))||(has('pdf')&&found.some(x=>x.id==='convert'||(x.id==='docsearch'&&capabilities.pdf!==true))))return {status:'manual',tools:[]};
  return {status:found.length===1?'match':found.length?'ambiguous':'unknown',tools:found};
 }
 if(typeof module!=='undefined')module.exports={routeNexusTask};

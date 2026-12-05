@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
-    assert page.locator("#home .home-grid a").count()==13
+    assert page.locator("#home .home-grid a").count()==14
     page.locator("nav a[href='#notes']").click()
     expect(page.locator("#notes")).to_be_visible()
     page.locator("#notes .tool-pin-row button").click()
@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator(".home-grid a:visible").count()==0
     expect(page.locator("#toolCount")).to_contain_text("Ничего не найдено")
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==13
+    assert page.locator(".home-grid a:visible").count()==14
     assert page.locator('[data-category="all"]').get_attribute("aria-pressed")=="true"
     page.locator('[data-category="knowledge"]').click()
     assert page.locator(".home-grid a:visible").count()==4
@@ -84,11 +84,11 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     expect(page.locator("#notes")).to_be_visible(timeout=5000)
     page.locator("nav a[href='#home']").click()
     page.locator("#toolSearch").fill("дубликаты")
-    assert page.locator(".home-grid a:visible").count()==1
+    assert page.locator(".home-grid a:visible").count()==2
     page.locator("#toolSearch").fill("несуществующий инструмент")
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==13
+    assert page.locator(".home-grid a:visible").count()==14
     page.locator("#toolCatalog a[href='#convert']").click()
     expect(page.locator("#convert")).to_be_visible(timeout=5000)
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -394,9 +394,35 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#encRun").click()
     expect(page.locator("#encStatus")).to_contain_text("Неканоническое")
     expect(page.locator("#encSave")).to_be_disabled()
+    page.locator("nav a[href='#tableprofile']").click()
+    expect(page.locator("#tableprofile")).to_be_visible()
+    page.locator("#tpInput").fill("id;цена\n001;12,5\n002;\n001;12,5")
+    page.locator("#tpFormat").select_option("scsv")
+    page.locator("#tpDecimal").select_option("comma")
+    page.locator("#tpPrepare").click()
+    expect(page.locator("#tpColumns input")).to_have_count(2)
+    page.locator("#tpColumns input").nth(1).check()
+    page.locator("#tpRun").click()
+    expect(page.locator("#tpSave")).to_be_enabled()
+    with page.expect_download() as d:page.locator("#tpSave").click()
+    report=json.loads(Path(d.value.path()).read_bytes())
+    assert report["blankCells"]==1 and report["duplicateRows"]==1
+    assert report["profiles"][0]["numeric"] is None
+    assert report["profiles"][1]["numeric"]["sum"]==25
+    page.locator("#tpDecimal").select_option("dot")
+    expect(page.locator("#tpSave")).to_be_disabled()
+    page.locator("#tpRun").click()
+    with page.expect_download() as d:page.locator("#tpSave").click()
+    assert json.loads(Path(d.value.path()).read_bytes())["profiles"][1]["numeric"]["invalid"]==2
+    page.locator("#tpInput").fill("a,b\n1")
+    expect(page.locator("#tpRun")).to_be_disabled()
+    page.locator("#tpFormat").select_option("csv")
+    page.locator("#tpPrepare").click()
+    expect(page.locator("#tpStatus")).to_contain_text("Число полей")
+    expect(page.locator("#tpSave")).to_be_disabled()
     for width in (320,390,768,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory","snapshotdiff","encoding"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory","snapshotdiff","encoding","tableprofile"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

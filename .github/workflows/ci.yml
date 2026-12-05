@@ -170,6 +170,7 @@ jobs:
             portal/snapshot_diff.js
             portal/shortcuts.js
             portal/encoding_workbench.js
+            portal/table_profile.js
             portal/task_router.js
             components/convert/convert_core.js
             components/rename/rename_core.js
@@ -219,6 +220,8 @@ jobs:
         run: node portal/integrity_core.test.cjs
       - name: Test bounded notebook retrieval
         run: node portal/knowledge_core.test.cjs
+      - name: Test bounded table quality profile
+        run: node portal/table_profile.test.cjs
       - name: Test strict UTF-8 text encodings
         run: node portal/encoding_workbench.test.cjs
       - name: Test bounded workspace shortcuts
