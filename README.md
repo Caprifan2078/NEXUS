@@ -108,3 +108,16 @@ The local AI panel includes an explicit **Измерить скорость** ac
 The native CLI supports the same operation without reading stdin:
 \`NEXUS-Plan-Windows-x64.exe -benchmark -model qwen3:8b\`
 Use the exact model name shown by \`-list\`. The Python fallback supports \`python scripts/ollama_plan.py --model qwen3:8b --benchmark\`.
+
+
+## Local AI hardware telemetry
+
+The optional local Ollama workspace now separates three kinds of evidence:
+
+- **System RAM hint:** a conservative file-size heuristic only. It is not a prediction of peak memory use or a guarantee that a model will load.
+- **NVIDIA device telemetry:** when nvidia-smi is installed and responsive, NEXUS runs a fixed read-only query with a two-second timeout and reports each NVIDIA adapter's name, driver, total/free/used VRAM and utilization. No shell is invoked. Missing telemetry is reported as unsupported/unavailable; it is never interpreted as proof that no GPU exists. AMD/Intel device telemetry is not yet implemented.
+- **Ollama runtime telemetry:** GET /api/ps is queried without loading or unloading models. NEXUS reports the size_vram allocation for models already loaded by Ollama, plus context_length when the installed runtime supplies it. Unloaded models have no measured VRAM requirement, and a missing runtime metric remains unknown rather than being guessed.
+
+References: [Ollama API — List Running Models](https://github.com/ollama/ollama/blob/main/docs/api.md#list-running-models), [NVIDIA nvidia-smi query reference](https://docs.nvidia.com/deploy/nvidia-smi/index.html).
+
+The native Go workspace and Python fallback share the same response shape. Hardware probing is performed only when the user opens or refreshes diagnostics; ordinary model validation and inference do not launch nvidia-smi.
