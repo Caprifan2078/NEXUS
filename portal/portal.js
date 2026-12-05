@@ -32,14 +32,17 @@
   noteDirty=false;noteList();
  }
  function allowNoteSwitch(){return !noteDirty||window.confirm('Отменить несохранённые изменения заметки?')}
- function draftFromMatch(row,query){
-  if(noteBusy){$('docStatus').textContent='Импорт блокнота ещё выполняется.';return}
+ function openNotebookDraft(draft,status){
+  if(noteBusy){$(status).textContent='Импорт блокнота ещё выполняется.';return}
   if(!allowNoteSwitch())return;
+  if(draft.title.length>NOTE_LIMITS.title||draft.body.length>NOTE_LIMITS.body){$(status).textContent='Черновик превышает лимит заметки.';return}
   noteOpen(null);
-  $('noteTitle').value=('Найдено: '+query).slice(0,NOTE_LIMITS.title);
-  $('noteBody').value='Запрос: '+query+'\nФайл: '+row.file+' (выбор №'+row.fileIndex+')\nСтрока: '+row.line+', позиция: '+row.column+'\n\n'+row.snippet;
-  noteDirty=true;noteControls();noteMsg('Черновик из поиска. Проверьте текст и сохраните заметку.');
+  $('noteTitle').value=draft.title;$('noteBody').value=draft.body;
+  noteDirty=true;noteControls();noteMsg('Черновик из инструмента. Проверьте текст и сохраните заметку.');
   location.hash='notes';navigate();$('noteTitle').focus();
+ }
+ function draftFromMatch(row,query){
+  openNotebookDraft({title:('Найдено: '+query).slice(0,NOTE_LIMITS.title),body:'Запрос: '+query+'\nФайл: '+row.file+' (выбор №'+row.fileIndex+')\nСтрока: '+row.line+', позиция: '+row.column+'\n\n'+row.snippet},'docStatus');
  }
  for(const id of ['noteTitle','noteBody'])$(id).addEventListener('input',()=>{noteDirty=true;noteControls();noteMsg('Есть несохранённые изменения. Сначала сохраните заметку.')});
  $('noteQuery').oninput=noteList;
@@ -98,7 +101,7 @@
  };
  $('docSave').onclick=()=>{if(docResult)download(new Blob([JSON.stringify(docResult,null,2)],{type:'application/json'}),'nexus-document-search.json')};
  let diffResult=null;
- function clearDiff(){diffResult=null;$('diffSave').disabled=true;$('diffRows').replaceChildren();$('diffStatus').textContent='Текст изменился. Выполните сравнение.'}
+ function clearDiff(){diffResult=null;$('diffSave').disabled=true;$('diffNote').disabled=true;$('diffRows').replaceChildren();$('diffStatus').textContent='Текст изменился. Выполните сравнение.'}
  for(const id of ['diffBefore','diffAfter'])$(id).addEventListener('input',clearDiff);
  $('diffRun').onclick=()=>{clearDiff();try{
   diffResult=compareNexusText($('diffBefore').value,$('diffAfter').value);
@@ -106,9 +109,10 @@
   $('diffStatus').textContent='Добавлено: '+r.added+' · Удалено: '+r.removed+' · Без изменений: '+r.unchanged+(r.rows.length>limit?' · Показано '+limit+' из '+r.rows.length+' строк. Полный результат в отчёте.':'');
   table('diffRows',['Действие','Было','Стало','Текст'],r.rows.slice(0,limit).map(x=>[{same:'=',added:'+',removed:'−'}[x.kind],x.before??'',x.after??'',x.text]));
   $('diffRows').querySelectorAll('tbody tr').forEach((el,i)=>el.classList.add('diff-'+r.rows[i].kind));
-  $('diffSave').disabled=false;
+  $('diffSave').disabled=false;$('diffNote').disabled=false;
  }catch(e){$('diffStatus').textContent=e.message}};
  $('diffSave').onclick=()=>{if(diffResult)download(new Blob([JSON.stringify(diffResult,null,2)],{type:'application/json'}),'nexus-text-diff.json')};
+ $('diffNote').onclick=()=>{if(diffResult)openNotebookDraft(reportNotebookDraft('diff',diffResult),'diffStatus')};
  let result=null,entries=null,selected=[],busy=false,readGeneration=0,tableReadPending=false;
  function table(target,head,rows){
   const root=$(target);root.replaceChildren();if(!rows.length)return;
@@ -162,7 +166,7 @@
   finally{busy=false;for(const id of ['files',...opts,'preview'])$(id).disabled=false;$('zipBtn').disabled=!entries}
  };
  let dupResult=null,dupBusy=false,dupGeneration=0;
- function clearDuplicates(){dupResult=null;$('dupSave').disabled=true;$('dupRows').replaceChildren()}
+ function clearDuplicates(){dupResult=null;$('dupSave').disabled=true;$('dupNote').disabled=true;$('dupRows').replaceChildren()}
  $('dupFiles').onchange=()=>{dupGeneration++;clearDuplicates();$('dupStatus').textContent='Выбор изменился.'};
  $('dupCancel').onclick=()=>{dupGeneration++;$('dupStatus').textContent='Отмена…'};
  $('dupScan').onclick=async()=>{
@@ -177,14 +181,15 @@
    dupResult=report;
    $('dupStatus').textContent=report.checked+' файлов · '+report.duplicateGroups+' групп · '+report.duplicateCopies+' лишних копий · '+report.duplicateBytes+' байт';
    table('dupRows',['Группа','Файл','Размер'],report.groups.flatMap((g,i)=>g.files.map(f=>[i+1,f.name,g.size])));
-   $('dupSave').disabled=false;
+   $('dupSave').disabled=false;$('dupNote').disabled=false;
   }catch(e){if(current())$('dupStatus').textContent=e.message}
   finally{dupBusy=false;$('dupScan').disabled=false;$('dupCancel').disabled=true;$('dupFiles').disabled=false;if(!current())$('dupStatus').textContent='Проверка отменена.'}
  };
  $('dupSave').onclick=()=>{if(dupResult)download(new Blob([JSON.stringify(dupResult,null,2)],{type:'application/json'}),'nexus-duplicates.json')};
+ $('dupNote').onclick=()=>{if(dupResult)openNotebookDraft(reportNotebookDraft('duplicates',dupResult),'dupStatus')};
  let hashResult=null,hashBusy=false,hashGeneration=0;
  const hashLabels={match:'Совпадает',changed:'Изменён',new:'Новый',missing:'Отсутствует',hashed:'Вычислено'};
- function clearHash(){hashResult=null;$('hashSave').disabled=true;$('hashRows').replaceChildren();$('hashSummary').hidden=true;$('hashSummary').replaceChildren()}
+ function clearHash(){hashResult=null;$('hashSave').disabled=true;$('hashNote').disabled=true;$('hashReport').disabled=true;$('hashRows').replaceChildren();$('hashSummary').hidden=true;$('hashSummary').replaceChildren()}
  for(const id of ['hashFiles','hashManifest'])$(id).onchange=()=>{hashGeneration++;clearHash();$('hashStatus').textContent='Выбор изменился.'};
  $('hashCancel').onclick=()=>{hashGeneration++;$('hashStatus').textContent='Отмена…'};
  $('hashRun').onclick=async()=>{
@@ -200,9 +205,11 @@
    for(const [key,value] of Object.entries(report.counts)){if(!expected&&key!=='hashed'||expected&&key==='hashed')continue;const div=document.createElement('div'),num=document.createElement('strong'),label=document.createElement('span');num.textContent=String(value);label.textContent=hashLabels[key];div.append(num,label);$('hashSummary').append(div)}
    $('hashSummary').hidden=false;
    table('hashRows',['Файл','Статус','SHA-256'],report.rows.map(r=>[r.name,hashLabels[r.status],r.sha256]));
-   $('hashStatus').textContent=report.manifest.files.length?'Готово: '+report.manifest.files.length+' файлов.':'Ни одного файла не выбрано: все записи отчёта отсутствуют в текущем выборе.';$('hashSave').disabled=!report.manifest.files.length;
+   $('hashStatus').textContent=report.manifest.files.length?'Готово: '+report.manifest.files.length+' файлов.':'Ни одного файла не выбрано: все записи отчёта отсутствуют в текущем выборе.';$('hashSave').disabled=!report.manifest.files.length;$('hashNote').disabled=false;$('hashReport').disabled=false;
   }catch(e){if(current())$('hashStatus').textContent=e.message}
   finally{hashBusy=false;for(const id of ['hashFiles','hashManifest','hashRun'])$(id).disabled=false;$('hashCancel').disabled=true;if(!current())$('hashStatus').textContent='Проверка отменена.'}
  };
  $('hashSave').onclick=()=>{if(hashResult?.manifest.files.length)download(new Blob([JSON.stringify(hashResult.manifest,null,2)],{type:'application/json'}),'nexus-sha256.json')};
+ $('hashReport').onclick=()=>{if(hashResult)download(new Blob([JSON.stringify({schema:'nexus-integrity-report-v1',...hashResult},null,2)],{type:'application/json'}),'nexus-integrity-report.json')};
+ $('hashNote').onclick=()=>{if(hashResult)openNotebookDraft(reportNotebookDraft('integrity',hashResult),'hashStatus')};
 })();
