@@ -189,6 +189,16 @@ class PlannerTests(unittest.TestCase):
         result = subprocess.run(command,input=b"test",capture_output=True,timeout=10)
         self.assertEqual(result.returncode,2)
         self.assertEqual(result.stdout,b"")
+        self.reply = {
+            "done": True, "total_duration": 1_500_000_000, "load_duration": 500_000_000,
+            "prompt_eval_count": 15, "prompt_eval_duration": 200_000_000,
+            "eval_count": 96, "eval_duration": 800_000_000,
+        }
+        self.calls.clear()
+        result = subprocess.run(command + ["--benchmark"], input=b"", capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["tokensPerSecond"], 120.0)
+        self.assertEqual([x[0] for x in self.calls], ["/api/tags", "/api/generate"])
 
 if __name__ == "__main__":
     unittest.main()
