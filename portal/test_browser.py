@@ -38,6 +38,15 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.once("dialog",lambda d:d.accept())
     page.locator("#shortcutClear").click()
     expect(page.locator("#shortcutRecent a")).to_have_count(0)
+    page.once("dialog",lambda d:d.accept())
+    page.locator("#shortcutImport").set_input_files({"name":"settings.json","mimeType":"application/json","buffer":b'{"version":1,"pins":["notes","invalid"],"recent":["convert"]}'})
+    expect(page.locator("#shortcutPins a[href='#notes']")).to_be_visible()
+    with page.expect_download() as d:page.locator("#shortcutExport").click()
+    exported=json.loads(Path(d.value.path()).read_bytes())
+    assert exported=={"version":1,"pins":["notes"],"recent":["convert"]}
+    page.locator("#shortcutImport").set_input_files({"name":"bad.json","mimeType":"application/json","buffer":b"{}"})
+    expect(page.locator("#shortcutStatus")).to_contain_text("Некорректный формат")
+    expect(page.locator("#shortcutPins a[href='#notes']")).to_be_visible()
     assert page.locator("#toolCatalog .tool-group:visible").count()==3
     page.locator('[data-category="files"]').click()
     assert page.locator(".home-grid a:visible").count()==5

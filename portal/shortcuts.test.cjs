@@ -24,3 +24,12 @@ function testShortcuts(clean,read,change,write){
  return {checks:13};
 }
 console.log('PASS shortcuts',testShortcuts(shortcutState,readShortcutState,changeShortcut,writeShortcutState));
+
+function testShortcutImport(load){
+ const ids=['a','b'];
+ const v=load('{"version":1,"pins":["a","unknown","a"],"recent":["b"],"extra":"ignored"}',ids);
+ if(JSON.stringify(v)!=='{"version":1,"pins":["a"],"recent":["b"]}')throw Error('import sanitization');
+ let rejected=0;for(const x of ['{}','null','not json','{"version":2,"pins":[],"recent":[]}','x'.repeat(4097),'{"version":1,"pins":{},"recent":[]}']){try{load(x,ids)}catch(_){rejected++}}
+ if(rejected!==6)throw Error('invalid import accepted');return {valid:1,rejected};
+}
+console.log('PASS portable shortcut import',testShortcutImport(require('./shortcuts.js').importShortcutState));

@@ -40,7 +40,7 @@
  const shortcutIds=sections.filter(id=>id!=='home');
  let shortcutStorage=null;try{shortcutStorage=window.localStorage}catch(_){}
  let shortcuts=readShortcutState(shortcutStorage,shortcutIds);
- let shortcutPersistent=true;
+ let shortcutPersistent=writeShortcutState(shortcutStorage,shortcuts,shortcutIds);
  const pinButtons=new Map();
  function renderShortcuts(){
   for(const [target,ids,label] of [['shortcutPins',shortcuts.pins,'Избранное'],['shortcutRecent',shortcuts.recent,'Недавние']]){
@@ -50,7 +50,7 @@
   }
   for(const [id,b] of pinButtons){const pinned=shortcuts.pins.includes(id);b.textContent=pinned?'★ В избранном':'☆ В избранное';b.setAttribute('aria-pressed',String(pinned));b.setAttribute('aria-label',(pinned?'Убрать из избранного: ':'В избранное: ')+taskLabels[id])}
   $('shortcutClear').disabled=!shortcuts.pins.length&&!shortcuts.recent.length;
-  $('shortcutStatus').textContent=shortcutPersistent?'До 6 избранных и 5 недавних инструментов.':'Сохранение недоступно: быстрый доступ действует только до закрытия страницы.';
+  $('shortcutStatus').textContent=shortcutPersistent?'До 6 избранных и 5 недавних. Для переноса между запусками EXE скачайте настройки.':'Сохранение недоступно: быстрый доступ действует только до закрытия страницы.';
  }
  function updateShortcuts(action,id){
   shortcuts=changeShortcut(shortcuts,action,id,shortcutIds);
@@ -63,6 +63,19 @@
   row.append(b);$(id).prepend(row);pinButtons.set(id,b);
  }
  $('shortcutClear').onclick=()=>{if(confirm('Очистить избранные и недавние инструменты?'))updateShortcuts('clear',null)};
+ $('shortcutExport').onclick=()=>download(new Blob([JSON.stringify(shortcutState(shortcuts,shortcutIds),null,2)],{type:'application/json'}),'nexus-shortcuts.json');
+ $('shortcutImport').onchange=async()=>{
+  const input=$('shortcutImport'),file=input.files[0];if(!file)return;
+  input.disabled=true;
+  try{
+   if(file.size>4096)throw Error('Файл настроек больше 4 КиБ.');
+   const imported=importShortcutState(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()),shortcutIds);
+   if(!confirm('Заменить избранные и недавние инструменты настройками из файла?'))return;
+   shortcuts=imported;shortcutPersistent=writeShortcutState(shortcutStorage,shortcuts,shortcutIds);renderShortcuts();
+   $('shortcutStatus').textContent='Настройки загружены.'+(shortcutPersistent?'':' Сохранение доступно только до закрытия страницы.');
+  }catch(e){$('shortcutStatus').textContent=e.message}
+  finally{input.value='';input.disabled=false}
+ };
  function navigateWorkspace(){navigate();const id=location.hash.slice(1);if(shortcutIds.includes(id))updateShortcuts('visit',id)}
  window.addEventListener('hashchange',navigateWorkspace);renderShortcuts();navigateWorkspace();
  function suggestTask(){

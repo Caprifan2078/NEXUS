@@ -23,4 +23,10 @@ function changeShortcut(state,action,id,allowed){
 function writeShortcutState(storage,state,allowed){
  try{storage.setItem(NEXUS_SHORTCUT_KEY,JSON.stringify(shortcutState(state,allowed)));return true}catch(_){return false}
 }
-if(typeof module!=='undefined')module.exports={shortcutState,readShortcutState,changeShortcut,writeShortcutState,NEXUS_SHORTCUT_KEY};
+function importShortcutState(text,allowed){
+ if(typeof text!=='string'||text.length>4096)throw Error('Файл настроек больше допустимого размера.');
+ const value=JSON.parse(text);
+ if(!value||value.version!==1||!Array.isArray(value.pins)||!Array.isArray(value.recent))throw Error('Некорректный формат настроек.');
+ return shortcutState(value,allowed);
+}
+if(typeof module!=='undefined')module.exports={shortcutState,readShortcutState,changeShortcut,writeShortcutState,importShortcutState,NEXUS_SHORTCUT_KEY};
