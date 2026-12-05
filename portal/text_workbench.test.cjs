@@ -24,3 +24,5 @@ function testTextWorkbench(run,stats){
  return {transformations:cases.length,other:3,rejected,stressLines:65001};
 }
 console.log('PASS text workbench',testTextWorkbench(transformNexusText,textWorkStats));
+
+require('node:assert/strict').throws(()=>transformNexusText('\ud800','stats'));

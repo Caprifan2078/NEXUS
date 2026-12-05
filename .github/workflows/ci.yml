@@ -177,6 +177,7 @@ jobs:
             portal/uuid_workbench.js
             portal/color_workbench.js
             portal/image_workbench.js
+            portal/text_source.js
             portal/task_router.js
             components/convert/convert_core.js
             components/rename/rename_core.js
@@ -226,6 +227,8 @@ jobs:
         run: node portal/integrity_core.test.cjs
       - name: Test bounded notebook retrieval
         run: node portal/knowledge_core.test.cjs
+      - name: Test transactional text source buffer
+        run: node portal/text_source.test.cjs
       - name: Test bounded raster header preflight and resizing
         run: node portal/image_workbench.test.cjs
       - name: Test opaque sRGB and contrast
