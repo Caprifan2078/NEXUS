@@ -35,6 +35,49 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator("#saveTable").is_disabled()
     page.locator("#to").select_option("tsv");page.locator("#convertBtn").click()
     assert page.locator("#saveTable").is_disabled()
+    # A real file read is asynchronous. Change options during the same event
+    # turn; the import must survive and conversion must be disabled until ready.
+    assert page.evaluate("""() => {
+        const input=document.getElementById('tableFile'), dt=new DataTransfer();
+        dt.items.add(new File(['id,name\\n003,Anna'],'incoming.csv'));
+        input.files=dt.files;input.dispatchEvent(new Event('change'));
+        const pending=document.getElementById('convertBtn').disabled;
+        const to=document.getElementById('to');to.value='json';
+        to.dispatchEvent(new Event('input'));
+        return pending && document.getElementById('convertBtn').disabled;
+    }""")
+    expect(page.locator("#convertStatus")).to_have_text("Файл открыт.")
+    expect(page.locator("#convertBtn")).to_be_enabled()
+    page.locator("#convertBtn").click()
+    assert json.loads(page.locator("#result").input_value())[0]["id"]=="003"
+    # An edit made after selecting a file supersedes the pending read.
+    # Await the real read, not a timing-dependent sleep.
+    assert page.evaluate("""async () => {
+        const input=document.getElementById('tableFile'), dt=new DataTransfer();
+        dt.items.add(new File(['stale,content'],'stale.csv'));
+        const original=File.prototype.arrayBuffer;let pending;
+        File.prototype.arrayBuffer=function(){pending=original.call(this);return pending};
+        try {
+            input.files=dt.files;input.dispatchEvent(new Event('change'));
+            const source=document.getElementById('source');source.value='manual,edit';
+            source.dispatchEvent(new Event('input'));
+            await pending;
+            return source.value==='manual,edit' && !document.getElementById('convertBtn').disabled
+                && document.getElementById('saveTable').disabled && input.files.length===0;
+        } finally {File.prototype.arrayBuffer=original}
+    }""")
+    page.locator("#tableFile").set_input_files({"name":"bad.csv","mimeType":"text/csv","buffer":bytes([255,254,255])})
+    expect(page.locator("#convertStatus")).to_contain_text("Исходный текст сохранён.")
+    assert page.locator("#source").input_value()=="manual,edit"
+    assert page.locator("#saveTable").is_disabled()
+    expect(page.locator("#convertBtn")).to_be_enabled()
+    page.locator("#tableFile").set_input_files({"name":"large.csv","mimeType":"text/csv","buffer":b"x"*(2*1024*1024+1)})
+    expect(page.locator("#convertStatus")).to_contain_text("Лимит 2 МиБ")
+    assert page.locator("#source").input_value()=="manual,edit"
+    page.locator("#tableFile").set_input_files([])
+    assert page.locator("#source").input_value()=="manual,edit"
+    page.locator("#source").fill("x,y\\n=1,2")
+    page.locator("#to").select_option("tsv")
     page.locator("nav a[href='#rename']").click()
     page.locator("#files").set_input_files([{"name":"А.txt","mimeType":"text/plain","buffer":b"alpha"},{"name":"B.txt","mimeType":"text/plain","buffer":b"beta"}])
     page.locator("#prefix").fill("Копия_");page.locator("#number").check();page.locator("#preview").click()
