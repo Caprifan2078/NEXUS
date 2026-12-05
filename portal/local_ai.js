@@ -19,11 +19,13 @@
  };
  async function call(path,payload,onResult){
   if(active)return;
+  const body=JSON.stringify(payload);
+  if(new TextEncoder().encode(body).length>20*1024){status.textContent='Запрос превышает лимит 20 КиБ. Сократите текст или число источников.';return}
   lastAnswer=null;answer.textContent='';suggestion.replaceChildren();
   const controller=new AbortController();active=controller;controls();status.textContent='Обработка локальной моделью…';
   const timer=setTimeout(()=>controller.abort(),105000);
   try{
-   const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Token':token},body:JSON.stringify(payload),signal:controller.signal,credentials:'omit',redirect:'error'});
+   const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Token':token},body,signal:controller.signal,credentials:'omit',redirect:'error'});
    if(!response.ok)throw Error('HTTP '+response.status);
    const result=await response.json();
    if(controller.signal.aborted)return;
@@ -45,7 +47,7 @@
    const label=document.createElement('label'),check=document.createElement('input'),title=document.createElement('strong'),snippet=document.createElement('p');
    check.type='checkbox';check.addEventListener('change',controls);title.textContent=item.title+' · '+item.id;
    snippet.textContent=item.text;snippet.style.whiteSpace='pre-wrap';snippet.style.overflowWrap='anywhere';
-   label.append(check,title,snippet);knowledgeRoot.append(label);
+   label.className='knowledge-source';label.append(check,title,snippet);knowledgeRoot.append(label);
   }
   knowledgeStatus.textContent=knowledge.length?'Найдено фрагментов: '+knowledge.length+'. Отметьте только нужные.':'Подходящие сохранённые заметки не найдены.';
   controls();

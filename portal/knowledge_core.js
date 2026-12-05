@@ -1,12 +1,15 @@
 'use strict';
 // Bounded lexical retrieval over saved notebook snapshots. No embeddings or network.
 const KNOWLEDGE_LIMITS=Object.freeze({query:4000,terms:32,chunk:720,step:560,results:4,prompt:4000});
+const KNOWLEDGE_STOP=new Set('а и в во на с со к ко по из за для от у о об до не но или что как когда где какой какая какие сколько это the a an of to in on for from with and or is are was were what when where how which'.split(' '));
 function knowledgeTerms(value){
  return (value.normalize('NFKC').toLowerCase().replace(/ё/g,'е').match(/[\p{L}\p{N}]+/gu)||[]);
 }
 function rankKnowledge(notes,query){
  if(typeof query!=='string'||query.length>KNOWLEDGE_LIMITS.query||!Array.isArray(notes)||notes.length>200)throw Error('Некорректный запрос или блокнот.');
- const terms=[...new Set(knowledgeTerms(query).filter(t=>t.length>=2))].slice(0,KNOWLEDGE_LIMITS.terms);
+ const tokens=[...new Set(knowledgeTerms(query).filter(t=>t.length>=2||/^\p{N}$/u.test(t)))];
+ const significant=tokens.filter(t=>!KNOWLEDGE_STOP.has(t));
+ const terms=(significant.length?significant:tokens).slice(0,KNOWLEDGE_LIMITS.terms);
  if(!terms.length)return [];
  const wanted=new Set(terms),df=new Map(terms.map(t=>[t,0])),candidates=[];
  let total=0;
@@ -48,7 +51,7 @@ function buildKnowledgePrompt(question,sources){
  if(typeof question!=='string'||!question.trim()||question.length>4000||!Array.isArray(sources)||!sources.length||sources.length>4)throw Error('Выберите источники и введите вопрос.');
  const seen=new Set();
  const records=sources.map(s=>{
-  if(!s||typeof s.id!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(s.id)||seen.has(s.id)||typeof s.title!=='string'||s.title.length>120||typeof s.text!=='string'||s.text.length>721||!Number.isSafeInteger(s.start)||s.start<0)throw Error('Некорректный источник.');
+  if(!s||typeof s.id!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(s.id)||seen.has(s.id)||typeof s.title!=='string'||s.title.length>120||typeof s.text!=='string'||s.text.length>KNOWLEDGE_LIMITS.chunk+2||!Number.isSafeInteger(s.start)||s.start<0||s.start+s.text.length>20000)throw Error('Некорректный источник.');
   seen.add(s.id);
   return {id:s.id,title:s.title,offset_utf16:s.start,text:s.text};
  });

@@ -95,11 +95,21 @@ try:
         page.locator("#knowledgeFind").click()
         expect(page.locator("#knowledgeResults input")).to_have_count(1)
         expect(page.locator("#knowledgeAsk")).to_be_disabled()
+        assert calls==["Привет"],calls
+        page.locator("#knowledgeResults input").check()
+        page.locator("nav a[href='#notes']").click()
+        page.locator("#noteBody").fill("Оплата через 12 дней.")
+        page.locator("#noteSave").click()
+        page.locator("nav a[href='#home']").click()
+        expect(page.locator("#knowledgeResults input")).to_have_count(0)
+        expect(page.locator("#knowledgeAsk")).to_be_disabled()
+        page.locator("#knowledgeFind").click()
+        expect(page.locator("#knowledgeResults")).to_contain_text("Оплата через 12 дней.")
         page.locator("#knowledgeResults input").check()
         page.locator("#knowledgeAsk").click()
         expect(page.locator("#aiAnswer")).to_have_text("<svg onload=alert(1)> Привет")
-        assert "Оплата через 10 дней." in calls[-1] and "Когда оплата?" in calls[-1]
-        assert "Несохранённая заметка" not in calls[-1]
+        assert "Оплата через 12 дней." in calls[-1] and "Когда оплата?" in calls[-1]
+        assert "Несохранённая заметка" not in calls[-1] and "Оплата через 10 дней." not in calls[-1]
         page.locator("#aiQuestion").fill("bad route")
         expect(page.locator("#aiToNote")).to_be_disabled()
         page.locator("#aiRoute").click()
