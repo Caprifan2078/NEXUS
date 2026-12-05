@@ -19,3 +19,5 @@ Ollama использует локальные GET /api/tags и POST /api/chat (
 
 ## Локальный режим без Telegram
 Из каталога интеграции: `go run . local models` выводит доступные модели, `go run . local ask MODEL` читает вопрос из UTF-8 stdin до EOF. Например, в PowerShell 7: `"Объясни SHA-256" | go run . local ask qwen:4b` (имя должно точно совпадать с выводом models). Telegram token и allowlist не нужны. Неизвестные модели отклоняются, автоматической загрузки моделей, файлового доступа или истории нет. Клиент подключается только к локальному Ollama; для гарантии отсутствия внешней передачи отключите cloud в Ollama и ограничьте его сеть. Новый CLI покрыт модульными тестами с подставным клиентом; качество реальной модели не измерено.
+
+`go run . local route MODEL` reads a task (maximum 300 Unicode characters) and asks the selected local model for one existing panel ID or `manual`. Model output is strictly allowlisted, not executed; no GUI connection yet. Classification is advisory and may be incorrect even if the response is valid. Unknown outputs become `manual`; model connection errors remain visible. Rule-based home suggestions remain independent and offline.
