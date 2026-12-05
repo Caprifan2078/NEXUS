@@ -6,9 +6,10 @@
  const labels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки'};
  let active=null;
  const controls=()=>{
-  const ready=!!model.value&&!active;
+  const length=Array.from(question.value.trim()).length;
+  const ready=!!model.value&&!active&&length>0&&length<=4000;
   $('aiModels').disabled=!!active;model.disabled=!!active||!model.options.length;question.disabled=!!active;
-  $('aiAsk').disabled=!ready;$('aiRoute').disabled=!ready;$('aiCancel').disabled=!active;
+  $('aiAsk').disabled=!ready;$('aiRoute').disabled=!ready||length>300;$('aiCancel').disabled=!active;
  };
  async function call(path,payload,onResult){
   if(active)return;
@@ -33,6 +34,8 @@
   if(!Object.prototype.hasOwnProperty.call(labels,r.answer)){answer.textContent='Выберите инструмент вручную.';return}
   const link=document.createElement('a');link.href='#'+r.answer;link.textContent='Открыть раздел: '+labels[r.answer];suggestion.append(link);
  });
+ question.addEventListener('input',()=>{suggestion.replaceChildren();controls()});
+ model.addEventListener('change',()=>{answer.textContent='';suggestion.replaceChildren();controls()});
  $('aiCancel').onclick=()=>{if(active)active.abort()};
  controls();
 })();

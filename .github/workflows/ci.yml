@@ -11,7 +11,15 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   local-ai-integration:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            binary: nexus-local-ai
+          - os: windows-latest
+            binary: NEXUS-local-ai.exe
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -27,18 +35,27 @@ jobs:
       - run: python portal/build_local_ai.py
       - name: Test and compile local server
         working-directory: integrations/telegram-bridge
+        shell: bash
         run: |
-          go test -race -count=1 ./...
+          set -e
+          if [ "$RUNNER_OS" = Linux ]; then
+            go test -race -count=1 ./...
+          else
+            go test -count=1 ./...
+          fi
           go vet ./...
-          go build -trimpath -o ../../dist/nexus-local-ai .
+          go build -trimpath -o ../../dist/${{ matrix.binary }} .
       - run: python -m pip install playwright==1.51.0
-      - run: python -m playwright install --with-deps chromium
-      - run: python portal/test_local_ai.py dist/nexus-local-ai
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - run: python portal/test_local_ai.py dist/${{ matrix.binary }}
       - uses: actions/upload-artifact@v6
         with:
-          name: nexus-local-ai-linux-experiment
+          name: nexus-local-ai-${{ runner.os }}-experiment
           path: |
-            dist/nexus-local-ai
+            dist/${{ matrix.binary }}
             dist/NEXUS-local-ai.html
           if-no-files-found: error
   desktop-windows:
