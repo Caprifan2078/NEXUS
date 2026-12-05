@@ -328,6 +328,52 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     updated=json.loads(Path(d.value.path()).read_bytes())
     assert any(n["title"]=="Проверка целостности" for n in updated["notes"])
     page.locator("#noteBackupConfirm").click()
+    # Search statistics retain coverage even when an earlier document fills the snippet budget.
+    page.locator("nav a[href='#docsearch']").click()
+    page.locator("#docFiles").set_input_files([{"name":"dense.txt","mimeType":"text/plain","buffer":b"x\n"*501},{"name":"later.txt","mimeType":"text/plain","buffer":b"x"},{"name":"none.txt","mimeType":"text/plain","buffer":b"none"},{"name":"bad.txt","mimeType":"text/plain","buffer":b"\xff"}])
+    page.locator("#docQuery").fill("x")
+    expect(page.locator("#docNote")).to_be_disabled()
+    page.locator("#docRun").click()
+    expect(page.locator("#docNote")).to_be_enabled()
+    assert page.locator("#docStats tbody tr").count()==3
+    with page.expect_download() as d:page.locator("#docSave").click()
+    coverage=json.loads(Path(d.value.path()).read_bytes())
+    assert coverage["matchedLines"]==502 and coverage["shown"]==500
+    assert [(r["fileIndex"],r["matchedLines"],r["shown"]) for r in coverage["fileStats"]]==[(1,501,500),(2,1,0),(3,0,0)]
+    assert coverage["skipped"][0]["fileIndex"]==4
+    page.locator("#docNote").click()
+    expect(page.locator("#notes")).to_be_visible()
+    assert "later.txt" in page.locator("#noteBody").input_value()
+    assert "совпадений: 1; фрагментов: 0" in page.locator("#noteBody").input_value()
+    page.locator("#noteSave").click()
+    page.locator("nav a[href='#docsearch']").click()
+    page.locator("#docQuery").fill("different")
+    expect(page.locator("#docNote")).to_be_disabled()
+    assert page.locator("#docStats tbody tr").count()==0
+    # Export schema contains only column diagnostics, not raw cells or converted text.
+    page.locator("nav a[href='#convert']").click()
+    page.locator("#source").fill("id,name\n001,SECRET_CELL_VALUE\n002,")
+    page.locator("#to").select_option("json")
+    expect(page.locator("#qualityReport")).to_be_disabled()
+    page.locator("#convertBtn").click()
+    expect(page.locator("#qualityReport")).to_be_enabled()
+    with page.expect_download() as d:page.locator("#qualityReport").click()
+    quality=json.loads(Path(d.value.path()).read_bytes())
+    assert quality["schema"]=="nexus-table-quality-v1" and quality["rows"]==2
+    assert quality["columnStats"][1]["blank"]==1
+    assert "SECRET_CELL_VALUE" not in json.dumps(quality)
+    page.locator("#qualityNote").click()
+    expect(page.locator("#notes")).to_be_visible()
+    assert "Качество таблицы"==page.locator("#noteTitle").input_value()
+    assert "SECRET_CELL_VALUE" not in page.locator("#noteBody").input_value()
+    page.locator("#noteSave").click()
+    assert page.locator("#noteList option").count()==7
+    with page.expect_download() as d:page.locator("#noteExport").click()
+    page.locator("#noteBackupConfirm").click()
+    page.locator("nav a[href='#convert']").click()
+    page.locator("#source").fill("edited")
+    expect(page.locator("#qualityReport")).to_be_disabled()
+    expect(page.locator("#qualityNote")).to_be_disabled()
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
         for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity"):
