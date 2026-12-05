@@ -81,6 +81,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             page.locator("#localPlannerBenchmark").click()
             expect(page.locator("#localPlannerBenchmarkStatus")).to_contain_text("Скорость генерации: 120.0 токенов/с")
             assert len(benchmark_calls)==2 and benchmark_calls[-1]["model"]=="mock:local"
+            expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("mock:local")
             assert benchmark_calls[-1]["options"]["num_predict"]==96
             assert "find hello" not in json.dumps(benchmark_calls)
             page.locator("#auditFiles").set_input_files({"name":"private.txt","mimeType":"text/plain","buffer":b"hello"})
