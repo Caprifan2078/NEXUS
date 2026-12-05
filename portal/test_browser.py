@@ -23,6 +23,21 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
     assert page.locator("#home .home-grid a").count()==12
+    page.locator("nav a[href='#notes']").click()
+    expect(page.locator("#notes")).to_be_visible()
+    page.locator("#notes .tool-pin-row button").click()
+    expect(page.locator("#notes .tool-pin-row button")).to_have_attribute("aria-pressed","true")
+    page.locator("nav a[href='#home']").click()
+    expect(page.locator("#shortcutPins a[href='#notes']")).to_be_visible()
+    expect(page.locator("#shortcutRecent a[href='#notes']")).to_be_visible()
+    page.locator("#shortcutPins a[href='#notes']").click()
+    expect(page.locator("#notes")).to_be_visible()
+    page.locator("#notes .tool-pin-row button").click()
+    page.locator("nav a[href='#home']").click()
+    expect(page.locator("#shortcutPins a")).to_have_count(0)
+    page.once("dialog",lambda d:d.accept())
+    page.locator("#shortcutClear").click()
+    expect(page.locator("#shortcutRecent a")).to_have_count(0)
     assert page.locator("#toolCatalog .tool-group:visible").count()==3
     page.locator('[data-category="files"]').click()
     assert page.locator(".home-grid a:visible").count()==5
