@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding','tableprofile'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -36,7 +36,7 @@
  $('toolSearch').addEventListener('input',filterTools);
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';setCategory('all')}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
  filterTools();
- const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование'};
+ const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование',tableprofile:'Качество данных'};
  const shortcutIds=sections.filter(id=>id!=='home');
  let shortcutStorage=null;try{shortcutStorage=window.localStorage}catch(_){}
  let shortcuts=readShortcutState(shortcutStorage,shortcutIds);
@@ -94,6 +94,69 @@
  $('taskSuggest').onclick=suggestTask;
  $('taskRequest').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();suggestTask()}});
  $('taskRequest').addEventListener('input',()=>$('taskSuggestions').replaceChildren());
+ let tpParsed=null,tpReport=null,tpGeneration=0,tpLoading=false;
+ function resetProfileReport(){
+  tpReport=null;$('tpSave').disabled=true;$('tpSummary').hidden=true;$('tpSummary').replaceChildren();$('tpRows').replaceChildren();$('tpDistribution').hidden=true;$('tpHistogramColumn').replaceChildren();$('tpHistogram').replaceChildren();
+ }
+ function resetProfile(){
+  tpGeneration++;tpParsed=null;resetProfileReport();$('tpRun').disabled=true;$('tpColumns').replaceChildren();$('tpStatus').textContent='Входные данные изменились.';
+ }
+ for(const id of ['tpInput','tpFormat'])$(id).addEventListener('input',resetProfile);
+ $('tpDecimal').addEventListener('input',()=>{resetProfileReport();$('tpStatus').textContent='Рассчитайте статистику заново.'});
+ $('tpFile').onchange=async()=>{
+  resetProfile();const file=$('tpFile').files[0],generation=tpGeneration;if(!file)return;
+  tpLoading=true;$('tpPrepare').disabled=true;$('tpFile').disabled=true;$('tpInput').value='';
+  try{
+   if(file.size>2*1024*1024)throw Error('Файл больше 2 МиБ.');
+   const s=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(generation!==tpGeneration)return;
+   $('tpInput').value=s;$('tpStatus').textContent='Файл прочитан. Выберите разделитель.';
+  }catch(e){if(generation===tpGeneration)$('tpStatus').textContent=e.message}
+  finally{tpLoading=false;$('tpPrepare').disabled=false;$('tpFile').disabled=false}
+ };
+ $('tpPrepare').onclick=()=>{
+  if(tpLoading)return;resetProfile();
+  try{
+   const d={csv:',',scsv:';',tsv:'\t'}[$('tpFormat').value];
+   tpParsed=parseDelimited($('tpInput').value,d);
+   const p=document.createElement('p');p.textContent='Выберите столбцы для приблизительной числовой статистики (необязательно):';$('tpColumns').append(p);
+   for(const [i,name] of tpParsed.h.entries()){
+    const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=String(i);
+    input.onchange=()=>{resetProfileReport();$('tpStatus').textContent='Рассчитайте статистику заново.'};
+    label.append(input,document.createTextNode(' '+name));$('tpColumns').append(label)
+   }
+   $('tpRun').disabled=false;$('tpStatus').textContent='Прочитано строк: '+tpParsed.rows.length+'.';
+  }catch(e){$('tpStatus').textContent=e.message}
+ };
+ function profileNumber(x){return x===null?'—':Number(x.toPrecision(10)).toString()}
+ function renderProfileHistogram(){
+  const target=$('tpHistogram');target.replaceChildren();if(!tpReport)return;
+  const c=tpReport.profiles[Number($('tpHistogramColumn').value)],n=c?.numeric;if(!n)return;
+  const max=Math.max(1,...n.histogram.map(b=>b.count));
+  for(const [i,b] of n.histogram.entries()){
+   const row=document.createElement('div'),label=document.createElement('span'),meter=document.createElement('meter'),count=document.createElement('span');
+   row.className='tp-bin';label.textContent='['+String(b.lo)+'; '+String(b.hi)+(i===n.histogram.length-1?']':')');
+   count.textContent=String(b.count);meter.min=0;meter.max=max;meter.value=b.count;meter.setAttribute('aria-label',label.textContent+': '+b.count);row.append(label,meter,count);target.append(row)
+  }
+ }
+ $('tpHistogramColumn').onchange=renderProfileHistogram;
+ $('tpRun').onclick=()=>{
+  if(!tpParsed)return;resetProfileReport();
+  try{
+   const indices=[...$('tpColumns').querySelectorAll('input:checked')].map(x=>Number(x.value));
+   tpReport=profileNexusTable(tpParsed.h,tpParsed.rows,indices,$('tpDecimal').value);
+   for(const [name,value] of [['Строк',tpReport.rows],['Столбцов',tpReport.columns],['Пропусков',tpReport.blankCells],['Повторных строк',tpReport.duplicateRows]]){
+    const div=document.createElement('div'),num=document.createElement('strong'),label=document.createElement('span');num.textContent=String(value);label.textContent=name;div.append(num,label);$('tpSummary').append(div)
+   }
+   const show=profileNumber;
+   table('tpRows',['Столбец','Пустых','Различных','Чисел','Ошибок','Мин','Макс','Сумма','Среднее','Медиана','Q1','Q3','IQR','Ст. откл.','Выбросы'],tpReport.profiles.map(c=>[c.name,c.blank,c.distinctAtLeast+(c.distinctCapped?'+':''),c.numeric?.valid??'—',c.numeric?.invalid??'—',show(c.numeric?.min??null),show(c.numeric?.max??null),show(c.numeric?.sum??null),show(c.numeric?.mean??null),show(c.numeric?.median??null),show(c.numeric?.q1??null),show(c.numeric?.q3??null),show(c.numeric?.iqr??null),show(c.numeric?.stddev??null),c.numeric?.outliers??'—']));
+   for(const c of tpReport.profiles.filter(c=>c.numeric?.valid)){
+    const o=document.createElement('option');o.value=String(c.index);o.textContent=c.name;$('tpHistogramColumn').append(o)
+   }
+   $('tpDistribution').hidden=!$('tpHistogramColumn').options.length;renderProfileHistogram();
+   $('tpSummary').hidden=false;$('tpSave').disabled=false;$('tpStatus').textContent='Отчёт готов. Номера первых повторных строк доступны в JSON.';
+  }catch(e){$('tpStatus').textContent=e.message}
+ };
+ $('tpSave').onclick=()=>{if(tpReport)download(new Blob([JSON.stringify(tpReport,null,2)],{type:'application/json'}),'nexus-table-profile.json')};
  let encodingResult=null;
  function resetEncoding(){
   encodingResult=null;$('encOutput').value='';$('encSave').disabled=true;$('encSwap').disabled=true;$('encStatus').textContent='Входные данные изменились.';
