@@ -34,4 +34,37 @@ function writeNotebookNote(book,n){
 function filterNotebook(book,query){
  const q=query.toLowerCase();return book.notes.filter(n=>n.title.toLowerCase().includes(q)||n.body.toLowerCase().includes(q));
 }
-if(typeof module!=='undefined')module.exports={NOTE_LIMITS,validateNotebook,mergeNotebooks,writeNotebookNote,filterNotebook};
+// Reports are editable summaries, not substitutes for the full JSON evidence.
+function reportNotebookDraft(kind,report){
+ let title,summary,rows,render;
+ if(kind==='diff'){
+  title='Сравнение версий текста';
+  summary='Добавлено: '+report.added+'; удалено: '+report.removed+'; без изменений: '+report.unchanged;
+  rows=report.rows.filter(r=>r.kind!=='same');
+  render=r=>(r.kind==='added'?'+ ':'− ')+(r.before??r.after)+': '+JSON.stringify(r.text);
+ }else if(kind==='duplicates'){
+  title='Проверка дубликатов';
+  summary='Проверено: '+report.checked+'; групп: '+report.duplicateGroups+'; лишних копий: '+report.duplicateCopies+'; байт: '+report.duplicateBytes;
+  rows=report.groups.flatMap((g,i)=>g.files.map(f=>({group:i+1,size:g.size,name:f.name,index:f.index})));
+  render=r=>'Группа '+r.group+' · '+r.size+' байт · выбор №'+(r.index+1)+': '+JSON.stringify(r.name);
+ }else if(kind==='integrity'){
+  title='Проверка целостности';
+  const c=report.counts;
+  summary='Совпадает: '+c.match+'; изменено: '+c.changed+'; новых: '+c.new+'; отсутствует: '+c.missing+'; вычислено: '+c.hashed;
+  rows=report.rows;
+  const labels={match:'Совпадает',changed:'Изменён',new:'Новый',missing:'Отсутствует',hashed:'Вычислено'};
+  render=r=>labels[r.status]+' · '+JSON.stringify(r.name)+' · '+r.size+' байт · '+r.sha256;
+ }else throw Error('Неизвестный вид отчёта.');
+ const header=title+'\n'+summary+'\nСводка, не полный отчёт. Для проверки используйте исходный JSON.\n';
+ let body=header,shown=0;
+ for(const row of rows){
+  if(shown>=100)break;
+  const line=render(row)+'\n';
+  if(body.length+line.length>NOTE_LIMITS.body-200)break;
+  body+=line;shown++;
+ }
+ body+='\nПоказано записей: '+shown+' из '+rows.length+'.';
+ if(shown<rows.length)body+=' Остальные записи см. в полном отчёте.';
+ return {title,body};
+}
+if(typeof module!=='undefined')module.exports={NOTE_LIMITS,validateNotebook,mergeNotebooks,writeNotebookNote,filterNotebook,reportNotebookDraft};
