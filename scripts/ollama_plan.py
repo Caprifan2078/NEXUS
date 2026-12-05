@@ -198,9 +198,67 @@ def parse_nvidia_smi(text):
     return rows
 
 
+
+def classify_display_adapter(name):
+    lowered = name.lower()
+    if any(token in lowered for token in ("nvidia", "geforce", "quadro", "tesla")):
+        return "NVIDIA"
+    if any(token in lowered for token in ("amd", "radeon")):
+        return "AMD"
+    if any(token in lowered for token in ("intel", "arc")):
+        return "Intel"
+    return "Unknown"
+
+
+def windows_display_adapter_info(name, state_flags=0):
+    name = name.strip() if isinstance(name, str) else ""
+    if not name or len(name) > 256 or any(ord(ch) < 32 for ch in name) or state_flags & 0x8:
+        return None
+    lowered = name.lower()
+    if any(token in lowered for token in ("remote display", "indirect display", "mirroring")):
+        return None
+    return {"vendor":classify_display_adapter(name), "name":name,
+            "memoryKnown":False, "utilizationKnown":False}
+
+
+def detect_windows_display_adapters():
+    if sys.platform != "win32":
+        return []
+    class DISPLAY_DEVICEW(ctypes.Structure):
+        _fields_ = [
+            ("cb", ctypes.c_ulong), ("DeviceName", ctypes.c_wchar * 32),
+            ("DeviceString", ctypes.c_wchar * 128), ("StateFlags", ctypes.c_ulong),
+            ("DeviceID", ctypes.c_wchar * 128), ("DeviceKey", ctypes.c_wchar * 128),
+        ]
+    try:
+        enum = ctypes.windll.user32.EnumDisplayDevicesW
+        enum.argtypes = [ctypes.c_wchar_p, ctypes.c_uint, ctypes.POINTER(DISPLAY_DEVICEW), ctypes.c_uint]
+        enum.restype = ctypes.c_int
+        result, seen = [], set()
+        for index in range(32):
+            device = DISPLAY_DEVICEW()
+            device.cb = ctypes.sizeof(device)
+            if not enum(None, index, ctypes.byref(device), 0):
+                break
+            item = windows_display_adapter_info(device.DeviceString, int(device.StateFlags))
+            if item is None:
+                continue
+            key = item["name"].casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            result.append(item)
+        return result
+    except (AttributeError, OSError, TypeError, ValueError):
+        return []
+
+
 def detect_gpus():
     executable = shutil.which("nvidia-smi")
     if not executable:
+        adapters = detect_windows_display_adapters()
+        if adapters:
+            return adapters, "detected", "Имена графических адаптеров получены через Windows Display Devices; этот источник не измеряет VRAM."
         return [], "unsupported", "Телеметрия NVIDIA недоступна; это не означает, что GPU отсутствует."
     try:
         result = subprocess.run(
@@ -210,10 +268,16 @@ def detect_gpus():
             timeout=2, check=False,
         )
         if result.returncode != 0:
+            adapters = detect_windows_display_adapters()
+            if adapters:
+                return adapters, "detected", "Имена графических адаптеров получены через Windows Display Devices; этот источник не измеряет VRAM."
             return [], "unavailable", "nvidia-smi найден, но не смог прочитать GPU."
         gpus = parse_nvidia_smi(result.stdout)
         return gpus, "detected", "Данные GPU получены локально через nvidia-smi."
     except (OSError, subprocess.TimeoutExpired, PlanError):
+        adapters = detect_windows_display_adapters()
+        if adapters:
+            return adapters, "detected", "Имена графических адаптеров получены через Windows Display Devices; этот источник не измеряет VRAM."
         return [], "unavailable", "Не удалось получить достоверные данные GPU через nvidia-smi."
 
 
