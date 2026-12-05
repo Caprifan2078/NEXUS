@@ -253,12 +253,101 @@ def detect_windows_display_adapters():
         return []
 
 
+
+def _sysfs_text(path):
+    try:
+        with open(path, "r", encoding="ascii", errors="strict") as source:
+            value = source.read(256).strip()
+        return value if value and len(value) <= 256 else None
+    except (OSError, UnicodeError):
+        return None
+
+
+def _sysfs_hex(path):
+    raw = _sysfs_text(path)
+    if not raw:
+        return None
+    if raw.lower().startswith("0x"):
+        raw = raw[2:]
+    if not raw or len(raw) > 4:
+        return None
+    try:
+        value = int(raw, 16)
+        return value if 0 <= value <= 0xFFFF else None
+    except ValueError:
+        return None
+
+
+def _sysfs_uint(path):
+    raw = _sysfs_text(path)
+    if raw is None or not raw.isascii() or not raw.isdigit():
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
+def _linux_vendor_name(vendor_id):
+    return {0x10DE:"NVIDIA", 0x1002:"AMD", 0x8086:"Intel"}.get(vendor_id, "Unknown")
+
+
+def read_linux_drm_adapters(root="/sys/class/drm"):
+    """Read only fixed DRM sysfs attributes; absent or contradictory metrics stay unknown."""
+    if type(root) is not str or not root or len(root) > 1024:
+        return []
+    try:
+        names = sorted(name for name in os.listdir(root)
+                       if name.startswith("card") and name[4:].isdigit())[:32]
+    except OSError:
+        return []
+    result, seen = [], set()
+    for card in names:
+        device_path = os.path.join(root, card, "device")
+        vendor_id = _sysfs_hex(os.path.join(device_path, "vendor"))
+        device_id = _sysfs_hex(os.path.join(device_path, "device"))
+        if vendor_id is None or device_id is None:
+            continue
+        identity = os.path.realpath(device_path)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        vendor = _linux_vendor_name(vendor_id)
+        name = None
+        for candidate in ("product_name", "label"):
+            value = _sysfs_text(os.path.join(device_path, candidate))
+            if value and not any(ord(ch) < 32 for ch in value):
+                name = value
+                break
+        if not name:
+            name = (f"{vendor} GPU" if vendor != "Unknown" else "GPU") + f" (PCI {vendor_id:04x}:{device_id:04x})"
+        item = {"vendor":vendor, "name":name, "memoryKnown":False, "utilizationKnown":False}
+        total = _sysfs_uint(os.path.join(device_path, "mem_info_vram_total"))
+        used = _sysfs_uint(os.path.join(device_path, "mem_info_vram_used"))
+        if total is not None and used is not None and total > 0 and used <= total:
+            item.update(memoryTotalBytes=total, memoryUsedBytes=used,
+                        memoryFreeBytes=total-used, memoryKnown=True)
+        busy = _sysfs_uint(os.path.join(device_path, "gpu_busy_percent"))
+        if busy is not None and busy <= 100:
+            item.update(utilizationPercent=busy, utilizationKnown=True)
+        result.append(item)
+    return result
+
+
+def detect_platform_display_adapters():
+    if sys.platform == "win32":
+        return detect_windows_display_adapters()
+    if sys.platform == "linux":
+        return read_linux_drm_adapters()
+    return []
+
+
 def detect_gpus():
+    adapters = detect_platform_display_adapters()
     executable = shutil.which("nvidia-smi")
     if not executable:
-        adapters = detect_windows_display_adapters()
         if adapters:
-            return adapters, "detected", "Имена графических адаптеров получены через Windows Display Devices; этот источник не измеряет VRAM."
+            return adapters, "detected", "Адаптеры обнаружены через системный интерфейс; VRAM и загрузка показаны только при наличии метрик драйвера."
         return [], "unsupported", "Телеметрия NVIDIA недоступна; это не означает, что GPU отсутствует."
     try:
         result = subprocess.run(
@@ -267,19 +356,20 @@ def detect_gpus():
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=2, check=False,
         )
-        if result.returncode != 0:
-            adapters = detect_windows_display_adapters()
-            if adapters:
-                return adapters, "detected", "Имена графических адаптеров получены через Windows Display Devices; этот источник не измеряет VRAM."
-            return [], "unavailable", "nvidia-smi найден, но не смог прочитать GPU."
-        gpus = parse_nvidia_smi(result.stdout)
-        return gpus, "detected", "Данные GPU получены локально через nvidia-smi."
-    except (OSError, subprocess.TimeoutExpired, PlanError):
-        adapters = detect_windows_display_adapters()
+        if result.returncode == 0:
+            nvidia = parse_nvidia_smi(result.stdout)
+            combined = list(nvidia)
+            combined.extend(item for item in adapters if item.get("vendor") != "NVIDIA")
+            if len(combined) > len(nvidia):
+                return combined, "detected", "NVIDIA измеряется через nvidia-smi; дополнительные адаптеры прочитаны из системного интерфейса."
+            return combined, "detected", "Данные GPU получены локально через nvidia-smi."
         if adapters:
-            return adapters, "detected", "Имена графических адаптеров получены через Windows Display Devices; этот источник не измеряет VRAM."
+            return adapters, "detected", "nvidia-smi недоступен; адаптеры обнаружены через системный интерфейс без догадок о VRAM."
+        return [], "unavailable", "nvidia-smi найден, но не смог прочитать GPU."
+    except (OSError, subprocess.TimeoutExpired, PlanError):
+        if adapters:
+            return adapters, "detected", "nvidia-smi недоступен; адаптеры обнаружены через системный интерфейс без догадок о VRAM."
         return [], "unavailable", "Не удалось получить достоверные данные GPU через nvidia-smi."
-
 
 def _physical_memory():
     try:
