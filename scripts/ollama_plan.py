@@ -1,8 +1,15 @@
 """Generate an unexecuted NEXUS audit plan using a local Ollama model."""
 import argparse
+import csv
+import ctypes
 import http.client
+import io
 import json
+import os
+import platform
 import re
+import shutil
+import subprocess
 import sys
 
 SCHEMA = "nexus-audit-plan-v1"
@@ -143,6 +150,183 @@ def list_local_models(*, port=11434, timeout=120):
             continue
         result.append(entry)
     return sorted(result, key=lambda entry: entry["name"])
+
+
+def parse_nvidia_smi(text):
+    """Parse the fixed six-column nvidia-smi CSV query; never infer missing values."""
+    rows = []
+    try:
+        for row in csv.reader(io.StringIO(text), skipinitialspace=True):
+            if not row or (len(row) == 1 and not row[0].strip()):
+                continue
+            if len(row) != 6:
+                raise PlanError("Invalid NVIDIA telemetry field count")
+            name = row[0].strip()
+            if not name or len(name) > 256 or any(ord(ch) < 32 for ch in name):
+                raise PlanError("Invalid GPU name")
+            item = {"vendor":"NVIDIA", "name":name, "driverVersion":row[5].strip(),
+                    "memoryKnown":False, "utilizationKnown":False}
+            metrics = []
+            for raw in row[1:4]:
+                value = raw.strip()
+                if value.upper() in ("N/A", "[N/A]"):
+                    metrics.append(None)
+                    continue
+                if not value.isascii() or not value.isdigit():
+                    raise PlanError("Invalid NVIDIA memory metric")
+                mib = int(value)
+                if mib > ((1 << 64) - 1) // (1024 * 1024):
+                    raise PlanError("NVIDIA memory metric overflow")
+                metrics.append(mib * 1024 * 1024)
+            total, free, used = metrics
+            if all(value is not None for value in metrics):
+                if total > 0 and (free > total or used > total):
+                    raise PlanError("Inconsistent NVIDIA memory metrics")
+                if total > 0:
+                    item.update(memoryTotalBytes=total, memoryFreeBytes=free,
+                                memoryUsedBytes=used, memoryKnown=True)
+            utilization = row[4].strip()
+            if utilization.isascii() and utilization.isdigit() and 0 <= int(utilization) <= 100:
+                item.update(utilizationPercent=int(utilization), utilizationKnown=True)
+            rows.append(item)
+    except (csv.Error, ValueError, OverflowError) as exc:
+        if isinstance(exc, PlanError):
+            raise
+        raise PlanError("Invalid NVIDIA telemetry CSV") from exc
+    if not rows:
+        raise PlanError("No NVIDIA GPUs reported")
+    return rows
+
+
+def detect_gpus():
+    executable = shutil.which("nvidia-smi")
+    if not executable:
+        return [], "unsupported", "Телеметрия NVIDIA недоступна; это не означает, что GPU отсутствует."
+    try:
+        result = subprocess.run(
+            [executable, "--query-gpu=name,memory.total,memory.free,memory.used,utilization.gpu,driver_version",
+             "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=2, check=False,
+        )
+        if result.returncode != 0:
+            return [], "unavailable", "nvidia-smi найден, но не смог прочитать GPU."
+        gpus = parse_nvidia_smi(result.stdout)
+        return gpus, "detected", "Данные GPU получены локально через nvidia-smi."
+    except (OSError, subprocess.TimeoutExpired, PlanError):
+        return [], "unavailable", "Не удалось получить достоверные данные GPU через nvidia-smi."
+
+
+def _physical_memory():
+    try:
+        if sys.platform == "win32":
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+            status = MEMORYSTATUSEX()
+            status.dwLength = ctypes.sizeof(status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                total, available = int(status.ullTotalPhys), int(status.ullAvailPhys)
+                if total > 0 and 0 <= available <= total:
+                    return total, available, True
+        elif sys.platform == "linux":
+            values = {}
+            with open("/proc/meminfo", "r", encoding="ascii") as source:
+                for line in source:
+                    fields = line.split()
+                    if len(fields) >= 3 and fields[0] in ("MemTotal:", "MemAvailable:") and fields[2] == "kB":
+                        values[fields[0]] = int(fields[1]) * 1024
+            total, available = values["MemTotal:"], values["MemAvailable:"]
+            if total > 0 and 0 <= available <= total:
+                return total, available, True
+        elif hasattr(os, "sysconf"):
+            page_size = os.sysconf("SC_PAGE_SIZE")
+            total_pages = os.sysconf("SC_PHYS_PAGES")
+            available_pages = os.sysconf("SC_AVPHYS_PAGES")
+            total, available = page_size * total_pages, page_size * available_pages
+            if total > 0 and 0 <= available <= total:
+                return total, available, True
+    except (OSError, ValueError, KeyError, AttributeError, OverflowError):
+        pass
+    return 0, 0, False
+
+
+def _runtime_models(*, port=11434, timeout=5):
+    reply = local_request("GET", "/api/ps", port=port, timeout=timeout)
+    entries = reply.get("models") if isinstance(reply, dict) else None
+    if not isinstance(entries, list):
+        raise PlanError("Invalid Ollama runtime model list")
+    counts = {}
+    records = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name")
+        if not is_local_model_name(name) or entry.get("remote_host") or entry.get("remote_model"):
+            continue
+        counts[name] = counts.get(name, 0) + 1
+        records[name] = entry
+    result = []
+    for name, count in counts.items():
+        if count != 1:
+            continue
+        raw = records[name]
+        item = {"name":name, "sizeKnown":type(raw.get("size")) is int and raw["size"] >= 0,
+                "vramKnown":type(raw.get("size_vram")) is int and raw["size_vram"] >= 0,
+                "contextKnown":type(raw.get("context_length")) is int and raw["context_length"] > 0}
+        if item["sizeKnown"]:
+            item["sizeBytes"] = raw["size"]
+        if item["vramKnown"]:
+            item["vramBytes"] = raw["size_vram"]
+        if item["contextKnown"]:
+            item["contextLength"] = raw["context_length"]
+        result.append(item)
+    return sorted(result, key=lambda item:item["name"])
+
+
+def get_diagnostics(*, port=11434, timeout=5):
+    """Return local hardware, installed-model and read-only Ollama runtime telemetry."""
+    if type(port) is not int or not 1 <= port <= 65535 or type(timeout) is not int or not 1 <= timeout <= 600:
+        raise PlanError("Invalid local connection settings")
+    installed = list_local_models(port=port, timeout=timeout)
+    total, available, memory_known = _physical_memory()
+    gpus, gpu_status, gpu_note = detect_gpus()
+    system = {
+        "os":platform.system().lower(), "arch":platform.machine(),
+        "cpuThreads":os.cpu_count() or 1,
+        "memoryTotalBytes":total, "memoryAvailableBytes":available, "memoryKnown":memory_known,
+        "gpus":gpus, "gpuStatus":gpu_status, "gpuStatusNote":gpu_note,
+    }
+    models = []
+    for raw in installed:
+        details = raw.get("details") if isinstance(raw.get("details"), dict) else {}
+        size = raw.get("size") if type(raw.get("size")) is int and raw["size"] >= 0 else 0
+        fit = "unknown"
+        if memory_known and available > 0 and size > 0:
+            fit = "headroom" if size <= available // 2 else (
+                "tight" if size <= available // 4 * 3 + available % 4 * 3 // 4 else "pressure")
+        models.append({
+            "name":raw["name"], "sizeBytes":size, "parameterSize":details.get("parameter_size", ""),
+            "quantization":details.get("quantization_level", ""), "fit":fit,
+        })
+    runtime_known = True
+    runtime_note = ""
+    try:
+        running = _runtime_models(port=port, timeout=min(timeout, 5))
+    except PlanError:
+        running, runtime_known = [], False
+        runtime_note = "Не удалось получить состояние загруженных моделей Ollama; фактическое использование VRAM пока неизвестно."
+    return {
+        "system":system, "models":models, "runtimeModels":running,
+        "runtimeModelsKnown":runtime_known, "runtimeNote":runtime_note,
+        "note":"Оценка RAM по размеру файла остаётся ориентировочной. GPU-память и контекст показываются как фактические данные Ollama только для уже загруженных моделей.",
+    }
+
 
 def check_local_model(model, *, port=11434, timeout=120):
     if not is_local_model_name(model):
