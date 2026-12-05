@@ -1,6 +1,6 @@
 from pathlib import Path
 import tempfile,zipfile,json,sys
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright,expect
 ROOT=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     browser=p.chromium.launch(headless=True)
@@ -20,8 +20,8 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
       return {kind:'file',name:'verified.json',createWritable:async()=>({write:async v=>{pending=v},close:async()=>{window.nexusTestSaved=pending},abort:async()=>{}}),getFile:async()=>window.nexusTestSaveMode==='corrupt'?new Blob(['bad']):window.nexusTestSaved};
     }});""")
     page.goto(entry.as_uri())
-    assert page.locator("#home").is_visible()
-    assert page.locator("#convert").is_hidden()
+    expect(page.locator("#home")).to_be_visible(timeout=5000)
+    expect(page.locator("#convert")).to_be_hidden(timeout=5000)
     assert page.locator("#home .home-grid a").count()==7
     page.locator("#toolSearch").fill("дубликаты")
     assert page.locator(".home-grid a:visible").count()==1
@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#toolSearch").press("Escape")
     assert page.locator(".home-grid a:visible").count()==7
     page.locator("#home a[href='#convert']").click()
-    assert page.locator("#convert").is_visible()
+    expect(page.locator("#convert")).to_be_visible(timeout=5000)
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
     page.locator("#convertBtn").click()
     assert json.loads(page.locator("#result").input_value())[0]["id"]=="001"
@@ -80,9 +80,9 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert [r.inner_text() for r in page.locator("#hashRows tbody tr td:nth-child(2)").all()]==["Изменён","Новый","Отсутствует"]
     page.locator("nav a[href='#convert']").click()
     assert page.locator("#source").input_value()=="x,y\n=1,2"
-    assert page.locator("#integrity").is_hidden()
+    expect(page.locator("#integrity")).to_be_hidden(timeout=5000)
     page.go_back()
-    assert page.locator("#integrity").is_visible()
+    expect(page.locator("#integrity")).to_be_visible(timeout=5000)
     assert page.locator("#hashRows tbody tr").count()==3
     page.locator("#hashManifest").set_input_files({"name":"bad.json","mimeType":"application/json","buffer":b"null"})
     page.locator("#hashRun").click()
@@ -132,9 +132,9 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     saved=page.evaluate("async()=>JSON.parse(await window.nexusTestSaved.text())")
     assert saved["notes"][0]["body"]=="Привет <svg onload=alert(1)>"
     with page.expect_download() as d:page.locator("#noteExport").click()
-    assert page.locator("#noteBackupConfirm").is_visible()
+    expect(page.locator("#noteBackupConfirm")).to_be_visible(timeout=5000)
     page.locator("#noteBackupConfirm").click()
-    assert page.locator("#noteBackupConfirm").is_hidden()
+    expect(page.locator("#noteBackupConfirm")).to_be_hidden(timeout=5000)
     backup=Path(d.value.path()).read_bytes()
     book=json.loads(backup)
     assert book["notes"][0]["body"]=="Привет <svg onload=alert(1)>"
@@ -190,7 +190,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#docRun").click()
     page.wait_for_function("!document.getElementById('docSave').disabled")
     page.locator("#docRows .clip-note").first.click()
-    assert page.locator("#notes").is_visible()
+    expect(page.locator("#notes")).to_be_visible(timeout=5000)
     assert "a.txt" in page.locator("#noteBody").input_value()
     assert "Строка: 2" in page.locator("#noteBody").input_value()
     assert "МИР" in page.locator("#noteBody").input_value()
@@ -199,7 +199,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("nav a[href='#docsearch']").click()
     page.once("dialog",lambda d:d.dismiss())
     page.locator("#docRows .clip-note").last.click()
-    assert page.locator("#docsearch").is_visible()
+    expect(page.locator("#docsearch")).to_be_visible(timeout=5000)
     page.locator("nav a[href='#notes']").click()
     assert page.locator("#noteBody").input_value()=="Несохранённый черновик"
     page.locator("nav a[href='#docsearch']").click()
@@ -216,7 +216,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         page.set_viewport_size({"width":width,"height":844})
         for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity"):
             page.locator(f"nav a[href='#{name}']").click()
-            assert page.locator("#"+name).is_visible()
+            expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert page.locator("nav a[aria-current=page]").count()==1
             page.screenshot(path=f"portal-{'standalone' if len(sys.argv)>1 else 'source'}-{width}-{name}.png",full_page=True)
