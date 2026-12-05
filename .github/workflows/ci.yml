@@ -10,6 +10,62 @@ concurrency:
   group: nexus-ci-${{ github.event_name }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
+  local-ai-integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            binary: nexus-local-ai
+          - os: windows-latest
+            binary: NEXUS-local-ai.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: integrations/telegram-bridge/go.mod
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python portal/build_local_ai.py
+      - name: Test and compile local server
+        working-directory: integrations/telegram-bridge
+        shell: bash
+        run: |
+          set -e
+          if [ "$RUNNER_OS" = Linux ]; then
+            go test -race -count=1 ./...
+          else
+            go test -count=1 ./...
+          fi
+          go vet ./...
+          cp ../../dist/NEXUS-local-ai.html ai_workspace.html
+          go test -tags nexus_ai_desktop -count=1 ./...
+          go vet -tags nexus_ai_desktop ./...
+          CGO_ENABLED=0 go build -tags nexus_ai_desktop -trimpath -o ../../dist/${{ matrix.binary }} .
+      - run: python -m pip install playwright==1.51.0
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - run: python portal/test_local_ai.py dist/${{ matrix.binary }}
+      - name: Test embedded workspace without external HTML
+        shell: bash
+        run: |
+          mv dist/NEXUS-local-ai.html dist/NEXUS-local-ai.html.test-backup
+          python portal/test_local_ai.py dist/${{ matrix.binary }} --embedded
+          mv dist/NEXUS-local-ai.html.test-backup dist/NEXUS-local-ai.html
+      - uses: actions/upload-artifact@v6
+        with:
+          name: nexus-local-ai-${{ runner.os }}-experiment
+          path: |
+            dist/${{ matrix.binary }}
+          if-no-files-found: error
   desktop-windows:
     runs-on: windows-latest
     timeout-minutes: 12
@@ -96,6 +152,7 @@ jobs:
             portal/document_search.js
             portal/docx_reader.js
             portal/notes_core.js
+            portal/notes_file.js
             portal/task_router.js
             components/convert/convert_core.js
             components/rename/rename_core.js
@@ -145,6 +202,8 @@ jobs:
         run: node portal/integrity_core.test.cjs
       - name: Test local task routing
         run: node portal/task_router.test.cjs
+      - name: Test verified notebook file save
+        run: node portal/notes_file.test.cjs
       - name: Test notebook import and merge
         run: node portal/notes_core.test.cjs
       - name: Test local document search

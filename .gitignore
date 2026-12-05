@@ -16,3 +16,6 @@
 
 # Generated desktop payload
 /desktop/NEXUS.html
+
+# Generated embedded local AI workspace
+/integrations/telegram-bridge/ai_workspace.html
