@@ -51,3 +51,12 @@ Select files once and explicitly enable exact duplicate scanning, SHA-256 manife
 
 ### Validated audit plans (v1)
 The audit panel can export a small JSON plan or validate and apply pasted JSON from an external planner. Example: `{"schema":"nexus-audit-plan-v1","steps":[{"tool":"duplicates"},{"tool":"search","query":"договор","caseSensitive":false}]}`. Only duplicates, integrity and literal search are allowed. The plan has a 4 KiB input limit, unique steps, strict field/type checks, and a canonical execution order (duplicates, integrity, search). It contains no file paths; only the separately selected local files can be processed. Applying a plan does not run it: the user must explicitly press Run. Reports include the executed normalized plan. Search queries may contain sensitive text, so keep exported plans local when needed. This is a data contract for a future model adapter, not an integrated LLM. No network, shell or arbitrary command execution.
+
+### Optional local Ollama planner
+The offline portal has no network access. The separate standard-library Python CLI `scripts/ollama_plan.py` translates a UTF-8 task from stdin into a validated JSON plan. Install Ollama yourself, disable its cloud features (OLLAMA_NO_CLOUD=1 on the Ollama server), and choose an exact already-installed local model from `ollama list`. The adapter only connects to 127.0.0.1, checks the installed model list, rejects cloud-marked models, does not follow redirects or use proxy environment settings, and never downloads models. For stronger privacy also block external network access for the Ollama process; loopback alone cannot guarantee that a separate server never forwards data.
+
+Example in Windows cmd, with task.txt saved as UTF-8 and MODEL replaced by an installed model name:
+```cmd
+python scripts\ollama_plan.py --model MODEL < task.txt > plan.json
+```
+Exit code 0 means validated JSON on stdout; exit code 2 means no usable plan. Paste the output into the audit panel, check the selected tools and search phrase, apply, select local files, then explicitly run. Only task text and the schema go to Ollama; no file contents or names are collected by the adapter. Model plans can be semantically wrong even if valid. This is not a general agent and never executes plans. Tests use a loopback mock server, not real inference. Python 3.10+; no pip dependencies. The timeout is a socket timeout, not a strict whole-request deadline.

@@ -1,0 +1,141 @@
+import json
+import subprocess
+import shutil
+import sys
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+import ollama_plan as p
+
+MODEL = "qwen-test:local"
+PLAN = {"schema": p.SCHEMA, "steps": [{"tool":"search","query":"договор","caseSensitive":False},{"tool":"duplicates"}]}
+
+class PlannerTests(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.tags = {"models":[{"name":MODEL}]}
+        self.reply = {"done":True,"done_reason":"stop","message":{"role":"assistant","content":json.dumps(PLAN)}}
+        self.status = 200
+        self.raw = None
+        owner = self
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+            def do_GET(self):
+                owner.calls.append((self.path, None))
+                self.respond(owner.tags)
+            def do_POST(self):
+                data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                owner.calls.append((self.path, data))
+                self.respond(owner.reply)
+            def respond(self, obj):
+                data = owner.raw if owner.raw is not None else json.dumps(obj).encode()
+                self.send_response(owner.status)
+                if owner.status == 302:
+                    self.send_header("Location", "http://127.0.0.1:1/")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+        self.server = ThreadingHTTPServer(("127.0.0.1",0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval":0.01}, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.close_server)
+
+    def close_server(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+    def run_plan(self, task="Найди дубликаты и слово договор", model=MODEL):
+        return p.generate_plan(task, model, port=self.server.server_port, timeout=2)
+
+    def test_request_and_normalization(self):
+        with patch.dict("os.environ", {"HTTP_PROXY":"http://127.0.0.1:1","ALL_PROXY":"http://127.0.0.1:1"}):
+            result = self.run_plan()
+        self.assertEqual([s["tool"] for s in result["steps"]], ["duplicates","search"])
+        self.assertEqual([x[0] for x in self.calls], ["/api/tags","/api/chat"])
+        body = self.calls[1][1]
+        self.assertEqual(body["model"], MODEL)
+        self.assertFalse(body["stream"])
+        self.assertEqual(body["format"], p.FORMAT)
+        self.assertEqual(body["options"]["temperature"], 0)
+        self.assertNotIn("tools", body)
+        self.assertEqual(body["messages"][1]["content"], "Найди дубликаты и слово договор")
+
+    def test_missing_and_remote_model(self):
+        for tags in ({"models":[]},{"models":[{"name":MODEL,"remote_host":"https://example.invalid"}]},
+                     {"models":[{"name":MODEL,"remote_model":"remote"}]}):
+            self.tags = tags
+            self.calls.clear()
+            with self.assertRaises(p.PlanError):
+                self.run_plan()
+            self.assertEqual(len(self.calls),1)
+        self.calls.clear()
+        with self.assertRaises(p.PlanError):
+            self.run_plan(model="remote-cloud")
+        self.assertEqual(self.calls,[])
+
+    def test_reject_unsafe_and_malformed_plans(self):
+        for steps in ([], [{"tool":"shell","command":"echo"}], [{"tool":"integrity","path":"C:/"}],
+                      [{"tool":"integrity"},{"tool":"integrity"}],
+                      [{"tool":"search","query":"x","caseSensitive":1}],
+                      [{"tool":"search","query":"😀"*81,"caseSensitive":False}],
+                      [{"tool":"search","query":"x\nx","caseSensitive":False}]):
+            with self.subTest(steps=steps), self.assertRaises(p.PlanError):
+                p.normalize_plan(json.dumps({"schema":p.SCHEMA,"steps":steps}))
+        for raw in ('{"schema":"nexus-audit-plan-v1","steps":[{"tool":"shell","tool":"integrity"}]}',
+                    '{"schema":"nexus-audit-plan-v1","steps":[{"tool":"integrity","__proto__":{}}]}',
+                    "not JSON", "x"*4097, "null", '{"schema":NaN}'):
+            with self.subTest(raw=raw[:50]), self.assertRaises(p.PlanError):
+                p.normalize_plan(raw)
+
+    def test_reject_unfinished_or_tool_calls(self):
+        for changes in ({"done":False},{"done_reason":"length"},{"message":{"role":"assistant","tool_calls":[{}],"content":json.dumps(PLAN)}},
+                        {"message":{"role":"user","content":json.dumps(PLAN)}}):
+            self.reply = {"done":True,"done_reason":"stop","message":{"role":"assistant","content":json.dumps(PLAN)},**changes}
+            with self.assertRaises(p.PlanError):
+                self.run_plan()
+
+    def test_http_and_size_limits(self):
+        self.status = 302
+        with self.assertRaisesRegex(p.PlanError,"HTTP 302"):
+            self.run_plan()
+        self.assertEqual(len(self.calls),1)
+        self.status = 200
+        self.raw = b"x"*(p.MAX_REPLY+1)
+        with self.assertRaisesRegex(p.PlanError,"exceeds limit"):
+            self.run_plan()
+        self.raw = b"\xff"
+        with self.assertRaises(p.PlanError):
+            self.run_plan()
+
+    def test_invalid_task_before_network(self):
+        for task in ("", " ", "я"*4097, "x\0x"):
+            with self.assertRaises(p.PlanError):
+                self.run_plan(task=task)
+        self.assertEqual(self.calls,[])
+
+    @unittest.skipUnless(shutil.which("node"), "Node unavailable")
+    def test_normalized_plan_accepted_by_portal(self):
+        plan = self.run_plan()
+        root = Path(p.__file__).resolve().parents[1]
+        js = "const fs=require('node:fs');const p=require('./portal/audit_plan.js');process.stdout.write(JSON.stringify(p.parseAuditPlan(fs.readFileSync(0,'utf8')).plan));"
+        result = subprocess.run(["node","-e",js],cwd=root,input=json.dumps(plan).encode(),capture_output=True,timeout=10)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(json.loads(result.stdout),plan)
+
+    def test_cli_stdout_and_exit_code(self):
+        command = [sys.executable,str(Path(p.__file__)), "--model",MODEL,"--port",str(self.server.server_port),"--timeout","2"]
+        result = subprocess.run(command,input="договор".encode(),capture_output=True,timeout=10)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(result.stderr,b"")
+        self.assertEqual(json.loads(result.stdout)["steps"][1]["query"],"договор")
+        self.reply["message"]["content"] = "{}"
+        result = subprocess.run(command,input=b"test",capture_output=True,timeout=10)
+        self.assertEqual(result.returncode,2)
+        self.assertEqual(result.stdout,b"")
+
+if __name__ == "__main__":
+    unittest.main()
