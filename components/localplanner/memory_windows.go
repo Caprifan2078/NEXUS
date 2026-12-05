@@ -4,6 +4,7 @@ package localplanner
 
 import (
  "syscall"
+ "runtime"
  "unsafe"
 )
 type memoryStatusEx struct{
@@ -22,6 +23,7 @@ func physicalMemory()(uint64,uint64,bool){
  status:=memoryStatusEx{}
  status.Length=uint32(unsafe.Sizeof(status))
  result,_,_:=globalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&status)))
+ runtime.KeepAlive(&status)
  if result==0||status.TotalPhys==0||status.AvailPhys>status.TotalPhys{return 0,0,false}
  return status.TotalPhys,status.AvailPhys,true
 }
