@@ -67,6 +67,7 @@ func(c *Client)Diagnostics(ctx context.Context)(Diagnostics,error){
  models,e:=c.inventory(ctx,system);if e!=nil{return Diagnostics{},e}
  runtimeModels,runtimeErr:=c.RunningModels(ctx)
  if ctx.Err()!=nil{return Diagnostics{},ctx.Err()}
+ if runtimeModels==nil{runtimeModels=[]RuntimeModelInfo{}}
  result:=Diagnostics{
   System:system,Models:models,RuntimeModels:runtimeModels,
   RuntimeModelsKnown:runtimeErr==nil,
