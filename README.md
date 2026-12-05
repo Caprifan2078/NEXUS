@@ -35,3 +35,5 @@ The standalone portal is tested on Windows and Linux with Chromium, including a 
 
 ## NEXUS Desktop launcher (Windows x64)
 `NEXUS-Desktop-x64.exe` embeds the seven-tool portal and opens it in the default browser using Windows ShellExecuteW. No local server, installer, external runtime or administrator rights are needed. The versioned HTML cache resides under the user cache directory (`NEXUS/desktop`); it contains application code, not user notes. NTFS or another filesystem supporting hard links is required for safe publication; damaged cache files are rejected instead of overwritten. The executable is unsigned and not the full Flow application. CI verifies the executable extraction and embedded browser behavior; interactive shell launch is not exercised by headless CI. Notes still require JSON backup.
+
+The home screen supports task search by Russian/English keywords. Backup downloads remain unconfirmed until the user explicitly confirms saving the file; a new edit invalidates the previous confirmation. Tests read JSON explicitly as UTF-8 on Windows and Linux, and source/standalone screenshots use distinct filenames.

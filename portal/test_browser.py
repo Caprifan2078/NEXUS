@@ -17,6 +17,12 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator("#home").is_visible()
     assert page.locator("#convert").is_hidden()
     assert page.locator("#home .home-grid a").count()==7
+    page.locator("#toolSearch").fill("дубликаты")
+    assert page.locator(".home-grid a:visible").count()==1
+    page.locator("#toolSearch").fill("несуществующий инструмент")
+    assert page.locator(".home-grid a:visible").count()==0
+    page.locator("#toolSearch").press("Escape")
+    assert page.locator(".home-grid a:visible").count()==7
     page.locator("#home a[href='#convert']").click()
     assert page.locator("#convert").is_visible()
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -24,7 +30,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert json.loads(page.locator("#result").input_value())[0]["id"]=="001"
     assert page.locator("#quality tbody tr").count()==2
     with page.expect_download() as d:page.locator("#saveTable").click()
-    assert json.loads(Path(d.value.path()).read_text())[1]["name"]=="Борис"
+    assert json.loads(Path(d.value.path()).read_text(encoding='utf-8'))[1]["name"]=="Борис"
     page.locator("#source").fill("x,y\n=1,2")
     assert page.locator("#saveTable").is_disabled()
     page.locator("#to").select_option("tsv");page.locator("#convertBtn").click()
@@ -46,7 +52,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.wait_for_function("!document.getElementById('dupSave').disabled")
     assert page.locator("#dupRows tbody tr").count()==4
     with page.expect_download() as d:page.locator("#dupSave").click()
-    report=json.loads(Path(d.value.path()).read_text())
+    report=json.loads(Path(d.value.path()).read_text(encoding='utf-8'))
     assert report["checked"]==5 and report["duplicateGroups"]==2
     assert report["duplicateCopies"]==2 and report["duplicateBytes"]==5
     assert report["hashed"]==5
@@ -87,7 +93,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator("#diffRows svg").count()==0
     assert page.locator("#diffRows .diff-added td:last-child").inner_text()=="<svg onload=alert(1)>"
     with page.expect_download() as d:page.locator("#diffSave").click()
-    report=json.loads(Path(d.value.path()).read_text())
+    report=json.loads(Path(d.value.path()).read_text(encoding='utf-8'))
     assert (report["added"],report["removed"],report["unchanged"])==(1,1,1)
     page.locator("#diffAfter").fill("Другой текст")
     assert page.locator("#diffSave").is_disabled()
@@ -98,7 +104,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.wait_for_function("!document.getElementById('docSave').disabled")
     assert page.locator("#docRows tbody tr").count()==2
     with page.expect_download() as d:page.locator("#docSave").click()
-    report=json.loads(Path(d.value.path()).read_text())
+    report=json.loads(Path(d.value.path()).read_text(encoding='utf-8'))
     assert report["matchedLines"]==2
     page.locator("#docCase").check()
     assert page.locator("#docSave").is_disabled()
@@ -109,9 +115,14 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#noteSave").click()
     assert page.locator("#noteList option").count()==1
     with page.expect_download() as d:page.locator("#noteExport").click()
+    assert page.locator("#noteBackupConfirm").is_visible()
+    page.locator("#noteBackupConfirm").click()
+    assert page.locator("#noteBackupConfirm").is_hidden()
     backup=Path(d.value.path()).read_bytes()
     book=json.loads(backup)
     assert book["notes"][0]["body"]=="Привет <svg onload=alert(1)>"
+    page.locator("#noteQuery").fill("нет совпадений")
+    assert page.locator("#noteList").input_value()==book["notes"][0]["id"]
     page.locator("#noteQuery").fill("привет")
     assert page.locator("#noteList option").count()==1
     page.locator("#noteQuery").fill("")
@@ -128,6 +139,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.wait_for_function("document.getElementById('noteStatus').textContent.includes('Добавлено заметок: 1')")
     assert page.locator("#noteList option").count()==1
     with page.expect_download() as d:page.locator("#noteExport").click()
+    page.locator("#noteBackupConfirm").click()
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
         for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity"):
@@ -135,7 +147,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
             assert page.locator("#"+name).is_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert page.locator("nav a[aria-current=page]").count()==1
-            page.screenshot(path=f"portal-{width}-{name}.png",full_page=True)
+            page.screenshot(path=f"portal-{'standalone' if len(sys.argv)>1 else 'source'}-{width}-{name}.png",full_page=True)
         if width==390:
             assert page.locator("#hashRows tbody tr").first.evaluate("(e)=>getComputedStyle(e).display")=="grid"
             assert page.locator("#hashRows tbody tr td:nth-child(3)").first.evaluate("(e)=>getComputedStyle(e).gridColumn")=="1 / -1"
