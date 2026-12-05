@@ -1,5 +1,7 @@
 """Build a user-facing Windows ZIP from an already built Flow source tree."""
 import argparse
+import os
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -85,6 +87,21 @@ class PackageTests(unittest.TestCase):
 
     def test_workspace_fallback(self):
         self.assertEqual(package(self.flow, self.out), 'start-workspace.cmd')
+
+    @unittest.skipUnless(os.name == "nt", "Windows cmd integration")
+    def test_double_click_entrypoint(self):
+        (self.flow / 'start-workspace.cmd').write_bytes(
+            b'@echo off\r\nif not exist dist\\NEXUS-Flow-Windows-x64.exe exit /b 9\r\n'
+            b'echo ok>started.txt\r\nexit /b 0\r\n')
+        package(self.flow, self.out)
+        target = self.root / 'Extracted NEXUS'
+        with zipfile.ZipFile(self.out) as z:
+            z.extractall(target)
+        result = subprocess.run(
+            ['cmd.exe', '/d', '/c', 'START NEXUS.cmd'], cwd=target,
+            input=b'\r\n', capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual((target / 'app' / 'started.txt').read_text().strip(), 'ok')
 
     def test_missing_executable(self):
         (self.flow / EXE).unlink()
