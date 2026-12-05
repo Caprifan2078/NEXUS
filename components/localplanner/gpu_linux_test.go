@@ -102,6 +102,9 @@ func TestReadLinuxDRMGPUsAtDeduplicatesSamePCIAdapter(t *testing.T) {
 	root := t.TempDir()
 	writeSysfsFixture(t, root, "card0", "vendor", "0x1002")
 	writeSysfsFixture(t, root, "card0", "device", "0x73bf")
+	if err := os.MkdirAll(filepath.Join(root, "card1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink(filepath.Join(root, "card0", "device"), filepath.Join(root, "card1", "device")); err != nil {
 		t.Fatal(err)
 	}
