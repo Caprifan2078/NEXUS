@@ -28,3 +28,32 @@ function testProfile(profile){
  return {valid:12,rejected,seeded:500,stressRows:20000,stressCells:40000};
 }
 console.log('PASS table profile',testProfile(profileNexusTable));
+
+function testDistribution(profile){
+ const check=(v,m)=>{if(!v)throw Error(m)};
+ const calc=xs=>profile(['x'],xs.map(x=>[String(x)]),[0]).profiles[0].numeric;
+ const near=(a,b)=>Math.abs(a-b)<=1e-10*Math.max(1,Math.abs(b));
+ let q=calc([1,2,3,4,5]);check(q.median===3&&q.q1===2&&q.q3===4&&q.iqr===2&&near(q.stddev,Math.sqrt(2)),'quartiles odd');
+ q=calc([1,2,3,4]);check(q.median===2.5&&q.q1===1.75&&q.q3===3.25,'quartiles even');
+ q=calc([7,7,7]);check(q.stddev===0&&q.outliers===0&&q.histogram.length===1&&q.histogram[0].count===3,'constant');
+ q=calc([0,0,0,0,100]);check(q.outliers===1&&q.iqr===0,'outlier');
+ q=calc([1e12,0.00001,-1e12]);check(q.sum===0.00001,'cancellation');
+ q=calc([5e-324,1e-323,1.5e-323]);check(Number.isFinite(q.stddev)&&q.histogram.reduce((a,b)=>a+b.count,0)===3,'subnormal');
+ q=calc([-1e12,1e12]);check(near(q.stddev,1e12)&&q.histogram.reduce((a,b)=>a+b.count,0)===2,'range');
+ q=calc(['bad','']);check(q.median===null&&q.stddev===null&&q.histogram.length===0,'no valid');
+ q=calc([1]);check(q.median===1&&q.stddev===0&&q.histogram[0].count===1,'singleton');
+ let seed=20261205;const rnd=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed/4294967296*n)};
+ for(let i=0;i<600;i++){
+  const xs=Array.from({length:1+rnd(100)},()=>rnd(2001)-1000),sorted=xs.slice().sort((a,b)=>a-b),r=calc(xs);
+  const mean=xs.reduce((a,b)=>a+b,0)/xs.length,sd=Math.sqrt(xs.reduce((a,b)=>a+(b-mean)**2,0)/xs.length);
+  const mid=(sorted[Math.floor((xs.length-1)/2)]+sorted[Math.floor(xs.length/2)])/2;
+  check(r.median===mid&&near(r.stddev,sd)&&r.q1<=r.median&&r.median<=r.q3,'reference');
+  check(r.histogram.reduce((a,b)=>a+b.count,0)===xs.length&&r.histogram.length<=10,'conservation');
+  for(const [j,b] of r.histogram.entries())check(b.count===xs.filter(x=>x>=b.lo&&(j===r.histogram.length-1?x<=b.hi:x<b.hi)).length,'bin');
+ }
+ const maxCells=Array.from({length:20000},(_,i)=>Array.from({length:12},(_,j)=>String(i%100+j)));
+ const large=profile(Array.from({length:12},(_,i)=>'c'+i),maxCells,Array.from({length:12},(_,i)=>i));
+ check(large.profiles.every(c=>c.numeric.valid===20000&&c.numeric.histogram.reduce((a,b)=>a+b.count,0)===20000),'240000 cells');
+ return {fixtures:10,seeded:600,stressCells:240000};
+}
+console.log('PASS distribution profile',testDistribution(profileNexusTable));

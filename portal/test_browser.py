@@ -409,9 +409,16 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert report["blankCells"]==1 and report["duplicateRows"]==1
     assert report["profiles"][0]["numeric"] is None
     assert report["profiles"][1]["numeric"]["sum"]==25
+    assert report["profiles"][1]["numeric"]["median"]==12.5
+    assert report["profiles"][1]["numeric"]["stddev"]==0
+    expect(page.locator("#tpDistribution")).to_be_visible()
+    expect(page.locator("#tpHistogram meter")).to_have_count(1)
+    expect(page.locator("#tpHistogram meter")).to_have_attribute("value","2")
     page.locator("#tpDecimal").select_option("dot")
     expect(page.locator("#tpSave")).to_be_disabled()
+    expect(page.locator("#tpDistribution")).to_be_hidden()
     page.locator("#tpRun").click()
+    expect(page.locator("#tpDistribution")).to_be_hidden()
     with page.expect_download() as d:page.locator("#tpSave").click()
     assert json.loads(Path(d.value.path()).read_bytes())["profiles"][1]["numeric"]["invalid"]==2
     page.locator("#tpInput").fill("a,b\n1")
