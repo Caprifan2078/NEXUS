@@ -12,13 +12,15 @@ async function scanExactDuplicates(files,progress=()=>{},cancel=()=>false){
  if(!Array.isArray(files)||files.length<1||files.length>1000)throw Error('Выберите от 1 до 1000 файлов.');
  if(!globalThis.crypto?.subtle)throw Error('SHA-256 недоступен. Откройте портал локально в современном браузере.');
  const jobs=files.map((f,i)=>{
-  if(typeof f.name!=='string'||f.name.length>1024||!Number.isSafeInteger(f.size)||f.size<0)throw Error('Неверный файл.');
+  if(!f||typeof f.arrayBuffer!=='function'||typeof f.name!=='string'||f.name.length>1024||!Number.isSafeInteger(f.size)||f.size<0)throw Error('Неверный файл.');
   return {file:f,name:f.name,size:f.size,index:i};
  });
  if(jobs.reduce((sum,j)=>sum+j.size,0)>64*1024*1024)throw Error('Лимит исходников: 64 МиБ.');
  const bySize=new Map();for(const j of jobs){if(!bySize.has(j.size))bySize.set(j.size,[]);bySize.get(j.size).push(j)}
  const candidates=[...bySize.values()].filter(g=>g.length>1).flat(),groups=new Map();
  let completed=0;
+ if(cancel())throw Error('Проверка отменена.');
+ progress(0,candidates.length,'hash');
  for(const j of candidates){
   if(cancel())throw Error('Проверка отменена.');
   const bytes=new Uint8Array(await j.file.arrayBuffer());if(bytes.length!==j.size)throw Error('Размер файла изменился.');
@@ -28,9 +30,13 @@ async function scanExactDuplicates(files,progress=()=>{},cancel=()=>false){
   const key=j.size+':'+digest;
   if(!groups.has(key))groups.set(key,{sha256:digest,size:j.size,entries:[]});
   groups.get(key).entries.push(j);
-  progress(++completed,candidates.length);
+  progress(++completed,candidates.length,'hash');
  }
  const duplicates=[];
+ const verificationTotal=[...groups.values()].reduce((n,g)=>n+(g.entries.length>1?g.entries.length:0),0);
+ let verified=0;
+ if(cancel())throw Error('Проверка отменена.');
+ if(verificationTotal)progress(0,verificationTotal,'verify');
  for(const group of groups.values()){
   if(group.entries.length<2)continue;
   if(cancel())throw Error('Проверка отменена.');
@@ -40,11 +46,13 @@ async function scanExactDuplicates(files,progress=()=>{},cancel=()=>false){
   const confirmed=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',first)),b=>b.toString(16).padStart(2,'0')).join('');
   if(confirmed!==group.sha256)throw Error('Содержимое файла изменилось. Повторите проверку.');
   if(cancel())throw Error('Проверка отменена.');
+  progress(++verified,verificationTotal,'verify');
   for(const entry of group.entries.slice(1)){
    if(cancel())throw Error('Проверка отменена.');
    const bytes=new Uint8Array(await entry.file.arrayBuffer());
    if(cancel())throw Error('Проверка отменена.');
    if(!sameBytes(bytes,first))throw Error('Файлы изменились или не совпадают побайтово.');
+   progress(++verified,verificationTotal,'verify');
   }
   duplicates.push({sha256:group.sha256,size:group.size,files:group.entries.map(({index,name})=>({index,name}))});
  }
