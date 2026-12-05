@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = (
     '../components/convert/convert_core.js',
     '../components/rename/rename_core.js',
-    'duplicate_core.js', 'integrity_core.js', 'portal.js',
+    'duplicate_core.js', 'integrity_core.js', 'text_diff.js', 'portal.js',
 )
 TAG = re.compile(r'<script src="([^"]+)"></script>')
 
