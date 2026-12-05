@@ -23,6 +23,21 @@ def benchmark(model, **kwargs):
         "generationDurationMs":800.0,"tokensPerSecond":120.0,"note":"mock",
     }
 
+def diagnose(**kwargs):
+    return {
+        "system":{"os":"windows","arch":"amd64","cpuThreads":16,"memoryTotalBytes":16*1024**3,
+                 "memoryAvailableBytes":8*1024**3,"memoryKnown":True,
+                 "gpus":[{"vendor":"NVIDIA","name":"Mock RTX","memoryTotalBytes":8*1024**3,
+                          "memoryFreeBytes":6*1024**3,"memoryUsedBytes":2*1024**3,
+                          "memoryKnown":True,"utilizationKnown":True,"utilizationPercent":20}],
+                 "gpuStatus":"detected","gpuStatusNote":"mock"},
+        "models":[{"name":item["name"],"sizeBytes":1024,"fit":"headroom"} for item in models],
+        "runtimeModels":[{"name":"mock:local","sizeBytes":2048,"sizeKnown":True,
+                          "vramBytes":1024**3,"vramKnown":True,"contextLength":4096,"contextKnown":True}],
+        "runtimeModelsKnown":True,"runtimeNote":"",
+        "note":"mock",
+    }
+
 def generate(task,model,**kwargs):
     calls.append(task)
     model_calls.append(model)
@@ -34,7 +49,7 @@ def generate(task,model,**kwargs):
             raise ValueError("fixture timeout")
     return {"schema":SCHEMA,"steps":[{"tool":"search","query":"hello","caseSensitive":False}]}
 
-with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(models),benchmark=benchmark) as server:
+with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(models),benchmark=benchmark,diagnose=diagnose) as server:
     thread=threading.Thread(target=server.serve_forever,daemon=True)
     thread.start()
     try:
@@ -49,6 +64,9 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#audit")).to_be_visible()
             expect(page.locator("#localPlannerModel")).to_have_value("mock:local")
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            expect(page.locator("#localPlannerSystemStatus")).to_contain_text("Mock RTX")
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("mock:local")
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("VRAM")
             expect(page.locator("#localPlannerBenchmark")).to_be_enabled()
             page.locator("#localPlannerBenchmark").click()
             expect(page.locator("#localPlannerBenchmarkStatus")).to_contain_text("Скорость генерации: 120.0 токенов/с")
