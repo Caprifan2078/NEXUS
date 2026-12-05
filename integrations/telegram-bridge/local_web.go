@@ -24,6 +24,7 @@ type localWeb struct {
  host, token, page string
  models func(context.Context)([]string,error)
  ask func(context.Context,string,string,bool)(string,error)
+ semantic func(context.Context,string,string,[]string)([]semanticHit,error)
  slot chan struct{}
  pdfMain,pdfWorker,pdfLicense string
 }
@@ -63,12 +64,13 @@ func (w *localWeb) ServeHTTP(rw http.ResponseWriter,r *http.Request){
    return
   }
  }
- if r.URL.Path!="/api/models"&&r.URL.Path!="/api/ask"&&r.URL.Path!="/api/route" {http.NotFound(rw,r);return}
+ if r.URL.Path!="/api/models"&&r.URL.Path!="/api/ask"&&r.URL.Path!="/api/route"&&r.URL.Path!="/api/semantic" {http.NotFound(rw,r);return}
  if r.Method!="POST" {http.Error(rw,"POST required",http.StatusMethodNotAllowed);return}
  if r.Header.Get("Origin")!="http://"+w.host||subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Nexus-Token")),[]byte(w.token))!=1 {
   http.Error(rw,"forbidden",http.StatusForbidden);return
  }
  if r.Header.Get("Content-Type")!="application/json" {http.Error(rw,"JSON required",http.StatusUnsupportedMediaType);return}
+ if r.URL.Path=="/api/semantic"{w.serveSemantic(rw,r);return}
  r.Body=http.MaxBytesReader(rw,r.Body,20<<10)
  defer r.Body.Close()
  var q struct{Model string `json:"model"`; Question string `json:"question"`}
@@ -119,6 +121,7 @@ func serveLocalWorkspacePage(ctx context.Context,page string,o *Ollama,open bool
   if route{return classifyLocalTask(c,question,func(c context.Context,system,task string)(string,error){return o.Chat(c,model,[]Msg{{Role:"system",Content:system},{Role:"user",Content:task}})})}
   return o.Chat(c,model,[]Msg{{Role:"system",Content:systemPrompt},{Role:"user",Content:question}})
  });if err!=nil{return err}
+ w.semantic=o.SemanticRank
  w.pdfMain,w.pdfWorker,w.pdfLicense=embeddedPdfMain,embeddedPdfWorker,embeddedPdfLicense
  server:=&http.Server{Handler:w,ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:110*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:16<<10,BaseContext:func(net.Listener)context.Context{return ctx}}
  done:=make(chan struct{})
