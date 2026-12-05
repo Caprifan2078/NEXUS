@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -11,7 +11,7 @@
  function filterTools(){const q=$('toolSearch').value.toLowerCase().trim().split(/\s+/).filter(Boolean);let count=0;for(const a of tools){const hay=(a.textContent+' '+a.dataset.keywords).toLowerCase();a.hidden=!q.every(t=>hay.includes(t));if(!a.hidden)count++} $('toolCount').textContent=count?'Найдено: '+count+' из '+tools.length:'Ничего не найдено. Измените запрос.'}
  $('toolSearch').addEventListener('input',filterTools);
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';filterTools()}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
- const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения'};
+ const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок'};
  function suggestTask(){
   const root=$('taskSuggestions'),result=routeNexusTask($('taskRequest').value,{pdf:typeof readNexusPdf==='function'});
   root.replaceChildren();
@@ -28,6 +28,33 @@
  $('taskSuggest').onclick=suggestTask;
  $('taskRequest').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();suggestTask()}});
  $('taskRequest').addEventListener('input',()=>$('taskSuggestions').replaceChildren());
+ let invReport=null,invMode='folder';
+ function resetInventory(){
+  invReport=null;$('invSave').disabled=true;$('invSummary').hidden=true;
+  for(const id of ['invSummary','invExt','invDirs','invLargest'])$(id).replaceChildren();
+  $('invStatus').textContent='Выбор изменился.';
+ }
+ $('invFolder').onchange=()=>{invMode='folder';$('invFiles').value='';resetInventory()};
+ $('invFiles').onchange=()=>{invMode='files';$('invFolder').value='';resetInventory()};
+ function inventorySize(bytes){return bytes<1024?bytes+' Б':bytes<1048576?(bytes/1024).toFixed(1)+' КиБ':bytes<1073741824?(bytes/1048576).toFixed(1)+' МиБ':(bytes/1073741824).toFixed(2)+' ГиБ'}
+ $('invRun').onclick=()=>{
+  resetInventory();
+  try{
+   const chosen=$(invMode==='folder'?'invFolder':'invFiles').files;
+   if(chosen.length>INVENTORY_LIMIT)throw Error('Лимит: 10000 файлов.');
+   const r=inventoryFiles(Array.from(chosen),invMode);
+   invReport=r;
+   for(const [name,value] of [['Файлов',r.count],['Размер',inventorySize(r.bytes)],['Пустых',r.empty],['Расширений',r.extensions.length]]){
+    const div=document.createElement('div'),num=document.createElement('strong'),label=document.createElement('span');num.textContent=String(value);label.textContent=name;div.append(num,label);$('invSummary').append(div)
+   }
+   $('invSummary').hidden=false;
+   table('invExt',['Расширение','Файлы','Размер'],r.extensions.slice(0,100).map(x=>[x.name||'(без расширения)',x.count,inventorySize(x.bytes)]));
+   table('invDirs',['Подкаталог','Файлы','Размер'],r.folders.slice(0,100).map(x=>[x.name||'(корневые файлы)',x.count,inventorySize(x.bytes)]));
+   table('invLargest',['Относительный путь','Размер'],r.files.slice(0,100).map(x=>[x.path,inventorySize(x.bytes)]));
+   $('invStatus').textContent='Готово: '+r.count+' файлов. Полный список в JSON.';$('invSave').disabled=false;
+  }catch(e){$('invStatus').textContent=e.message}
+ };
+ $('invSave').onclick=()=>{if(invReport)download(new Blob([JSON.stringify(invReport,null,2)],{type:'application/json'}),'nexus-inventory.json')};
  let rxJob=null,rxReport=null;
  function stopRegex(message){
   if(rxJob){clearTimeout(rxJob.timer);rxJob.worker.terminate();URL.revokeObjectURL(rxJob.url);rxJob=null}
