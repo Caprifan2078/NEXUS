@@ -18,3 +18,34 @@ function testRegex(scan){
  return {valid:10,rejected,stressUnits:131072};
 }
 console.log('PASS regex workbench',testRegex(scanNexusRegex));
+
+ // Node transport shim for the same static worker body. Browser CSP is tested separately.
+const {Worker}=require('node:worker_threads');
+const assert=require('node:assert/strict');
+const workerCode="const {parentPort}=require('node:worker_threads');global.self={postMessage:v=>parentPort.postMessage(v)};parentPort.on('message',data=>self.onmessage({data}));\n"+nexusRegexWorkerSource();
+function workerRun(pattern,text,flags='',timeout=2000,cancel=false){
+ return new Promise((resolve,reject)=>{
+  const w=new Worker(workerCode,{eval:true});let finished=false;
+  const finish=async(result)=>{if(finished)return;finished=true;clearTimeout(timer);try{await w.terminate();resolve(result)}catch(e){reject(e)}};
+  const timer=setTimeout(()=>finish(cancel?'cancelled':'timeout'),timeout);
+  w.once('message',finish);
+  w.once('error',e=>{if(finished)return;finished=true;clearTimeout(timer);w.terminate().finally(()=>reject(e))});
+  w.postMessage({pattern,text,flags});
+ });
+}
+(async()=>{
+ let ticks=0;const heart=setInterval(()=>ticks++,25);
+ try{
+  const first=await workerRun('(договор)\\s+(\\d+)','Договор 12, договор 34','i');
+  assert.equal(first.result.rows[1].groups[1].text,'34');
+  const start=performance.now(),before=ticks;
+  assert.equal(await workerRun('(a+)+$','a'.repeat(30000)+'!'),'timeout');
+  const elapsed=performance.now()-start,delta=ticks-before;
+  assert.ok(delta>=20,'main thread must remain responsive');
+  assert.ok(elapsed<6000,'worker termination deadline');
+  assert.equal(await workerRun('(a+)+$','a'.repeat(30000)+'!','',50,true),'cancelled');
+  const recovery=await workerRun('(?=.)|$','🌍а');
+  assert.deepEqual(recovery.result.rows.map(r=>r.offset),[0,2,3]);
+  console.log('PASS isolated worker deadline, cancellation, recovery',{timeoutMs:Math.round(elapsed),heartbeatTicks:delta});
+ }finally{clearInterval(heart)}
+})().catch(e=>{console.error(e);process.exitCode=1});
