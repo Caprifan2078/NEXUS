@@ -261,13 +261,17 @@ def main():
     parser.add_argument("--model", required=True, help="Exact name from ollama list")
     parser.add_argument("--port", type=int, default=11434)
     parser.add_argument("--timeout", type=int, default=120)
+    parser.add_argument("--benchmark", action="store_true", help="Run a bounded local inference speed test")
     args = parser.parse_args()
     try:
-        task = sys.stdin.buffer.read(MAX_TASK + 1)
-        if len(task) > MAX_TASK:
-            raise PlanError("Task exceeds 8192 bytes")
-        plan = generate_plan(task.decode("utf-8", errors="strict"), args.model, port=args.port, timeout=args.timeout)
-        sys.stdout.buffer.write((json.dumps(plan, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+        if args.benchmark:
+            result = benchmark_model(args.model, port=args.port, timeout=args.timeout)
+        else:
+            task = sys.stdin.buffer.read(MAX_TASK + 1)
+            if len(task) > MAX_TASK:
+                raise PlanError("Task exceeds 8192 bytes")
+            result = generate_plan(task.decode("utf-8", errors="strict"), args.model, port=args.port, timeout=args.timeout)
+        sys.stdout.buffer.write((json.dumps(result, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     except (PlanError, UnicodeError) as exc:
         print("NEXUS planner: " + str(exc), file=sys.stderr)
         return 2
