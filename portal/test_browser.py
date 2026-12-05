@@ -16,13 +16,13 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
-    assert page.locator("#home .home-grid a").count()==7
+    assert page.locator("#home .home-grid a").count()==8
     page.locator("#toolSearch").fill("дубликаты")
     assert page.locator(".home-grid a:visible").count()==1
     page.locator("#toolSearch").fill("несуществующий инструмент")
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==7
+    assert page.locator(".home-grid a:visible").count()==8
     page.locator("#home a[href='#convert']").click()
     expect(page.locator("#convert")).to_be_visible(timeout=5000)
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -374,9 +374,37 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#source").fill("edited")
     expect(page.locator("#qualityReport")).to_be_disabled()
     expect(page.locator("#qualityNote")).to_be_disabled()
+    # One explicit selection drives three read-only engines; errors remain visible.
+    page.locator("nav a[href='#audit']").click()
+    expect(page.locator("#auditSave")).to_be_disabled()
+    page.locator("#auditFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":b"hello"},{"name":"b.txt","mimeType":"text/plain","buffer":b"hello"},{"name":"c.txt","mimeType":"text/plain","buffer":b"other"}])
+    page.locator("#auditQuery").fill("hello")
+    page.locator("#auditRun").click()
+    expect(page.locator("#auditSave")).to_be_enabled()
+    assert page.locator("#auditRows tbody tr").count()==3
+    with page.expect_download() as d:page.locator("#auditSave").click()
+    audit=json.loads(Path(d.value.path()).read_bytes())
+    assert audit["schema"]=="nexus-local-audit-v1" and audit["status"]=="success"
+    assert audit["steps"][0]["result"]["duplicateCopies"]==1
+    assert len(audit["steps"][1]["result"]["manifest"]["files"])==3
+    assert audit["steps"][2]["result"]["matchedLines"]==2
+    page.locator("#auditFiles").set_input_files([{"name":"same.txt","mimeType":"text/plain","buffer":b"hello"},{"name":"same.txt","mimeType":"text/plain","buffer":b"hello"}])
+    expect(page.locator("#auditSave")).to_be_disabled()
+    page.locator("#auditRun").click()
+    expect(page.locator("#auditSave")).to_be_enabled()
+    with page.expect_download() as d:page.locator("#auditSave").click()
+    audit=json.loads(Path(d.value.path()).read_bytes())
+    assert audit["status"]=="partial"
+    assert [s["status"] for s in audit["steps"]]==["success","error","success"]
+    page.locator("#auditQuery").fill("")
+    page.locator("#auditDup").uncheck()
+    page.locator("#auditHash").uncheck()
+    page.locator("#auditRun").click()
+    expect(page.locator("#auditStatus")).to_contain_text("хотя бы один")
+    expect(page.locator("#auditSave")).to_be_disabled()
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","audit"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
