@@ -33,6 +33,7 @@ func TestParseNvidiaSMIRejectsMalformedRows(t *testing.T) {
 		nil,
 		[]byte(""),
 		[]byte("NVIDIA GPU, 1024, 512\n"),
+		[]byte("NVIDIA GPU, , 512, 512, 20, 550.1\\n"),
 		[]byte(" , 1024, 512, 512, 20, 550.1\n"),
 		[]byte("NVIDIA GPU, 18446744073709551615, 512, 512, 20, 550.1\n"),
 		[]byte("NVIDIA GPU, 1024, 2048, 512, 20, 550.1\n"),
