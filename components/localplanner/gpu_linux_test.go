@@ -75,6 +75,10 @@ func TestReadLinuxDRMGPUsAtRejectsContradictoryMetricsAndVirtualEntries(t *testi
 		{"card1", "device", "0x2684"},
 		{"card1", "mem_info_vram_total", "not-a-number"},
 		{"card1", "mem_info_vram_used", "512"},
+		{"card2", "vendor", "0x1002"},
+		{"card2", "device", "0x73bf"},
+		{"card2", "mem_info_vram_total", "18446744073709551616"},
+		{"card2", "mem_info_vram_used", "1"},
 		{"card0-DP-1", "vendor", "0x1002"},
 		{"card0-DP-1", "device", "0x73bf"},
 		{"cardX", "vendor", "0x1002"},
@@ -83,7 +87,7 @@ func TestReadLinuxDRMGPUsAtRejectsContradictoryMetricsAndVirtualEntries(t *testi
 		writeSysfsFixture(t, root, item.card, item.file, item.value)
 	}
 	gpus := readLinuxDRMGPUsAt(context.Background(), root)
-	if len(gpus) != 2 {
+	if len(gpus) != 3 {
 		t.Fatalf("connector or malformed entries were included: %+v", gpus)
 	}
 	for _, gpu := range gpus {
