@@ -167,6 +167,7 @@ jobs:
             portal/json_workbench.js
             portal/regex_workbench.js
             portal/inventory_core.js
+            portal/snapshot_diff.js
             portal/task_router.js
             components/convert/convert_core.js
             components/rename/rename_core.js
@@ -216,6 +217,8 @@ jobs:
         run: node portal/integrity_core.test.cjs
       - name: Test bounded notebook retrieval
         run: node portal/knowledge_core.test.cjs
+      - name: Test inventory snapshot comparison
+        run: node portal/snapshot_diff.test.cjs
       - name: Test metadata-only folder inventory
         run: node portal/inventory_core.test.cjs
       - name: Test bounded regex result engine
