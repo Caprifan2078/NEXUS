@@ -20,3 +20,6 @@ Use separate branches and pull requests. Preserve existing behavior and record a
 
 ## Offline renamed-copy archives
 `components/rename` contains the exact standalone planning and STORE-only ZIP implementation used in Flow 0.33, with tests. It never writes original files and does not implement in-place rename. CI independently verifies the generated ZIP with Python.
+
+## Windows distribution
+After the full Flow source is imported and built, CI packages `NEXUS-Windows-x64.zip`. Extract the entire ZIP and double-click `START NEXUS.cmd`; leave `app/` intact. The launcher delegates to the existing Flow GUI start script. No Windows application ZIP is produced while the source import is pending. The separate Windows package regression job uses fixtures, not a full application build.
