@@ -283,7 +283,8 @@ def _sysfs_uint(path):
     if raw is None or not raw.isascii() or not raw.isdigit():
         return None
     try:
-        return int(raw)
+        value = int(raw)
+        return value if value <= (1 << 64) - 1 else None
     except ValueError:
         return None
 
