@@ -138,12 +138,7 @@ func detectGPUs(ctx context.Context) ([]GPUInfo, string, string) {
 	}
 	adapters := readLinuxDRMGPUsAt(ctx, "/sys/class/drm")
 	if len(nvidia) > 0 {
-		combined := append([]GPUInfo{}, nvidia...)
-		for _, adapter := range adapters {
-			if adapter.Vendor != "NVIDIA" {
-				combined = append(combined, adapter)
-			}
-		}
+		combined := mergeGPUAdapters(nvidia, adapters)
 		if len(combined) > len(nvidia) {
 			return combined, "detected", "NVIDIA VRAM измерена через nvidia-smi; дополнительные адаптеры и доступные метрики прочитаны из Linux DRM sysfs."
 		}
