@@ -12,8 +12,17 @@ from ollama_plan import SCHEMA, UnsupportedTask
 calls=[]
 models=[{"name":"mock:local"},{"name":"second:local"}]
 model_calls=[]
+benchmark_calls=[]
 release=threading.Event()
 entered=threading.Event()
+def benchmark(model, **kwargs):
+    benchmark_calls.append(model)
+    return {
+        "model":model,"totalDurationMs":1200.0,"loadDurationMs":300.0,
+        "promptTokens":18,"promptEvalDurationMs":100.0,"outputTokens":96,
+        "generationDurationMs":800.0,"tokensPerSecond":120.0,"note":"mock",
+    }
+
 def generate(task,model,**kwargs):
     calls.append(task)
     model_calls.append(model)
@@ -25,7 +34,7 @@ def generate(task,model,**kwargs):
             raise ValueError("fixture timeout")
     return {"schema":SCHEMA,"steps":[{"tool":"search","query":"hello","caseSensitive":False}]}
 
-with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(models)) as server:
+with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(models),benchmark=benchmark) as server:
     thread=threading.Thread(target=server.serve_forever,daemon=True)
     thread.start()
     try:
@@ -40,6 +49,10 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#audit")).to_be_visible()
             expect(page.locator("#localPlannerModel")).to_have_value("mock:local")
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            expect(page.locator("#localPlannerBenchmark")).to_be_enabled()
+            page.locator("#localPlannerBenchmark").click()
+            expect(page.locator("#localPlannerBenchmarkStatus")).to_contain_text("Скорость генерации: 120.0 токенов/с")
+            assert benchmark_calls==["mock:local"]
             page.locator("#auditFiles").set_input_files({"name":"private.txt","mimeType":"text/plain","buffer":b"hello"})
             page.locator("#localPlannerTask").fill("find hello")
             page.locator("#localPlannerGenerate").click()
