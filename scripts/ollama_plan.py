@@ -181,7 +181,7 @@ def benchmark_model(model, *, port=11434, timeout=120):
         ),
         "stream": False,
         "keep_alive": "5m",
-        "options": {"temperature": 0, "seed": 42, "num_ctx": 512, "num_predict": 96},
+        "options": {"temperature": 0, "seed": 42, "num_predict": 96},
     }, port=port, timeout=timeout)
     if type(reply) is not dict or reply.get("done") is not True:
         raise PlanError("Incomplete benchmark response")
