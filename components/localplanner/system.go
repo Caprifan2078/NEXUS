@@ -6,15 +6,15 @@ import (
 )
 
 type SystemInfo struct {
-	OS                    string    §json:"os"§
-	Arch                  string    §json:"arch"§
-	CPUThreads            int       §json:"cpuThreads"§
-	MemoryTotalBytes      uint64    §json:"memoryTotalBytes"§
-	MemoryAvailableBytes  uint64    §json:"memoryAvailableBytes"§
-	MemoryKnown           bool      §json:"memoryKnown"§
-	GPUs                  []GPUInfo §json:"gpus"§
-	GPUStatus             string    §json:"gpuStatus"§
-	GPUStatusNote         string    §json:"gpuStatusNote"§
+	OS                    string    `json:"os"`
+	Arch                  string    `json:"arch"`
+	CPUThreads            int       `json:"cpuThreads"`
+	MemoryTotalBytes      uint64    `json:"memoryTotalBytes"`
+	MemoryAvailableBytes  uint64    `json:"memoryAvailableBytes"`
+	MemoryKnown           bool      `json:"memoryKnown"`
+	GPUs                  []GPUInfo `json:"gpus"`
+	GPUStatus             string    `json:"gpuStatus"`
+	GPUStatusNote         string    `json:"gpuStatusNote"`
 }
 
 func System() SystemInfo {
@@ -32,11 +32,11 @@ func SystemContext(ctx context.Context) SystemInfo {
 }
 
 type ModelInfo struct {
-	Name          string §json:"name"§
-	SizeBytes     uint64 §json:"sizeBytes"§
-	ParameterSize string §json:"parameterSize,omitempty"§
-	Quantization  string §json:"quantization,omitempty"§
-	Fit           string §json:"fit"§
+	Name          string `json:"name"`
+	SizeBytes     uint64 `json:"sizeBytes"`
+	ParameterSize string `json:"parameterSize,omitempty"`
+	Quantization  string `json:"quantization,omitempty"`
+	Fit           string `json:"fit"`
 }
 
 func assessModel(size, available uint64, known bool) string {
