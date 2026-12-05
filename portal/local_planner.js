@@ -16,7 +16,7 @@
    :' · объём доступной RAM не определён';
   const gpus=Array.isArray(system.gpus)?system.gpus:[];
   const gpuText=gpus.length?' · GPU: '+gpus.map(g=>{
-   const memory=g.memoryKnown?'VRAM '+gib(g.memoryFreeBytes)+' свободно / '+gib(g.memoryTotalBytes):'VRAM неизвестна';
+   const memory=g.memoryKnown?'VRAM свободно '+gib(g.memoryFreeBytes)+' / '+gib(g.memoryTotalBytes)+', занято '+gib(g.memoryUsedBytes):'VRAM неизвестна';
    const utilization=g.utilizationKnown?' · '+g.utilizationPercent+'% загрузки':'';
    return (typeof g.name==='string'?g.name:'NVIDIA GPU')+' ('+memory+utilization+')';
   }).join('; '):system.gpuStatus==='unavailable'?' · GPU: не удалось прочитать телеметрию':
