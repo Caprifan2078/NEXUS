@@ -96,6 +96,7 @@ jobs:
             portal/document_search.js
             portal/docx_reader.js
             portal/notes_core.js
+            portal/audit_workflow.js
             components/convert/convert_core.js
             components/rename/rename_core.js
           if-no-files-found: error
@@ -148,6 +149,8 @@ jobs:
         run: node portal/document_search.test.cjs
       - name: Test exact text comparison
         run: node portal/text_diff.test.cjs
+      - name: Test read-only local audit workflow
+        run: node portal/audit_workflow.test.cjs
       - name: Test duplicate scanner snapshot integrity
         run: node portal/duplicate_core.test.cjs
   shared-searchrank:
