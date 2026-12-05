@@ -5,25 +5,64 @@ const KNOWLEDGE_STOP=new Set('а и в во на с со к ко по из за 
 function knowledgeTerms(value){
  return (value.normalize('NFKC').toLowerCase().replace(/ё/g,'е').match(/[\p{L}\p{N}]+/gu)||[]);
 }
-function rankKnowledge(notes,query){
+// Conservative noun/adjective ending reduction inspired by the RV boundary in
+// Snowball's Russian algorithm. Not a full stemmer or morphological dictionary.
+// Keep at least four root letters; exact tokens always receive full weight.
+const RU_ENDINGS='иями ями ами иями ого ему ому его ыми ими иях иям ием ией иею иою ых их ая яя ое ее ые ие ой ей ый ий ом ем ам ям ах ях ов ев ей ью ья ье ьи ия ию ие а я ы и у ю е о'.split(' ').sort((a,b)=>b.length-a.length);
+function knowledgeStem(token){
+ if(token.length<5||token.length>64||!/^[а-я]+$/.test(token))return token;
+ const rv=token.search(/[аеёиоуыэюя]/)+1;
+ if(!rv)return token;
+ for(const suffix of RU_ENDINGS){
+  const n=token.length-suffix.length;
+  if(n>=4&&n>=rv&&token.endsWith(suffix))return token.slice(0,n);
+ }
+ return token;
+}
+function rankKnowledge(notes,query,{morphology=true}={}){
  if(typeof query!=='string'||query.length>KNOWLEDGE_LIMITS.query||!Array.isArray(notes)||notes.length>200)throw Error('Некорректный запрос или блокнот.');
  const tokens=[...new Set(knowledgeTerms(query).filter(t=>t.length>=2||/^\p{N}$/u.test(t)))];
  const significant=tokens.filter(t=>!KNOWLEDGE_STOP.has(t));
  const terms=(significant.length?significant:tokens).slice(0,KNOWLEDGE_LIMITS.terms);
  if(!terms.length)return [];
- const wanted=new Set(terms),df=new Map(terms.map(t=>[t,0])),candidates=[];
+ const groups=new Map();
+ for(const term of terms){
+  const key=morphology?knowledgeStem(term):term;
+  if(!groups.has(key))groups.set(key,new Set());
+  groups.get(key).add(term);
+ }
+ const df=new Map([...groups.keys()].map(t=>[t,0])),candidates=[],cache=new Map();
+ const stem=t=>{
+  if(!morphology)return t;
+  if(cache.has(t))return cache.get(t);
+  const key=knowledgeStem(t);
+  if(cache.size<8192)cache.set(t,key);
+  return key;
+ };
+ function matches(text){
+  const map=new Map();
+  for(const token of knowledgeTerms(text)){
+   const key=stem(token),group=groups.get(key);
+   if(!group)continue;
+   const hit=map.get(key)||{exact:0,related:0};
+   const field=group.has(token)?'exact':'related';
+   hit[field]=Math.min(3,hit[field]+1);map.set(key,hit);
+  }
+  return map;
+ }
+ const keys=[...groups.keys()];
  let total=0;
  for(const n of notes){
   if(!n||typeof n.id!=='string'||typeof n.title!=='string'||typeof n.body!=='string'||n.title.length>120||n.body.length>20000)throw Error('Некорректная заметка.');
   total+=n.title.length+n.body.length;if(total>2*1024*1024)throw Error('Блокнот слишком большой.');
-  const title=new Set(knowledgeTerms(n.title).filter(t=>wanted.has(t)));
-  const seen=new Set(title),chunks=[];
+  const title=matches(n.title);
+  const seen=new Set(title.keys()),chunks=[];
   for(let offset=0;offset<n.body.length||offset===0;offset+=KNOWLEDGE_LIMITS.step){
    let start=offset,end=Math.min(n.body.length,offset+KNOWLEDGE_LIMITS.chunk);
    if(start>0&&/[\uDC00-\uDFFF]/.test(n.body[start]))start--;
    if(end<n.body.length&&/[\uDC00-\uDFFF]/.test(n.body[end]))end++;
-   const snippet=n.body.slice(start,end),freq=new Map();
-   for(const t of knowledgeTerms(snippet))if(wanted.has(t)){freq.set(t,Math.min(3,(freq.get(t)||0)+1));seen.add(t)}
+   const snippet=n.body.slice(start,end),freq=matches(snippet);
+   for(const t of freq.keys())seen.add(t);
    if(freq.size||title.size)chunks.push({start,end,snippet,freq});
    if(end>=n.body.length)break;
   }
@@ -36,10 +75,16 @@ function rankKnowledge(notes,query){
   let best=null;
   for(const c of chunks){
    let score=0,matched=0;
-   for(const t of terms){const count=c.freq.get(t)||0,head=title.has(t);
-    if(count||head){matched++;score+=weight(t)*((head?2:0)+(count?1+Math.log(count):0))}
+   for(const t of keys){
+    const body=c.freq.get(t),head=title.get(t);
+    if(body||head){
+     matched++;
+     const bodyScore=body?(body.exact?1+Math.log(body.exact):0.5*(1+Math.log(body.related))):0;
+     const titleScore=head?(head.exact?2:1):0;
+     score+=weight(t)*(titleScore+bodyScore);
+    }
    }
-   score*=matched/terms.length;
+   score*=matched/keys.length;
    if(!best||score>best.score)best={id:n.id,title:n.title,start:c.start,end:c.end,text:c.snippet,score};
   }
   if(best)ranked.push(best);
@@ -75,4 +120,4 @@ function buildKnowledgePrompt(question,sources){
  if(prompt.includes('\0')||Array.from(prompt).length>KNOWLEDGE_LIMITS.prompt||prompt.length>8000)throw Error('Вопрос и источники превышают лимит 4000 символов. Сократите вопрос или снимите часть отметок.');
  return prompt;
 }
-if(typeof module!=='undefined')module.exports={rankKnowledge,buildKnowledgePrompt,documentKnowledgeSource,KNOWLEDGE_LIMITS};
+if(typeof module!=='undefined')module.exports={rankKnowledge,buildKnowledgePrompt,documentKnowledgeSource,knowledgeStem,KNOWLEDGE_LIMITS};
