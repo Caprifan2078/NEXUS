@@ -55,6 +55,16 @@ jobs:
         with:
           persist-credentials: false
       - run: python scripts/package_windows.py --self-test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s scripts -p 'test_package_ai_windows.py' -v
+      - run: python scripts/package_ai_windows.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: NEXUS-AI-Windows
+          path: dist/NEXUS-AI-Windows.zip
+          if-no-files-found: error
   portal-browser:
     strategy:
       fail-fast: false
