@@ -215,7 +215,7 @@ def windows_display_adapter_info(name, state_flags=0):
     if not name or len(name) > 256 or any(ord(ch) < 32 for ch in name) or state_flags & 0x8:
         return None
     lowered = name.lower()
-    if any(token in lowered for token in ("remote display", "indirect display", "mirroring")):
+    if any(token in lowered for token in ("remote display", "indirect display", "mirroring", "basic render driver")):
         return None
     return {"vendor":classify_display_adapter(name), "name":name,
             "memoryKnown":False, "utilizationKnown":False}
