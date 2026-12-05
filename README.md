@@ -85,3 +85,16 @@ The optional workspace now starts even when Ollama is unavailable. The audit pan
 
 ### Windows AI launch package
 Build with `python scripts/package_ai_windows.py`. The resulting `dist/NEXUS-AI-Windows.zip` contains an explicit source allowlist, reproducible ZIP metadata, SHA-256 manifest, instructions and `Start-NEXUS-AI.cmd`. Extract the entire archive and double-click the launcher. Requires installed Python 3.10+ and Ollama with an installed local model for AI; no automatic runtime installation. The standard offline EXE remains separate. CI verifies repeat builds, archive contents, manifest hashes and isolated workspace initialization under a path containing spaces and Cyrillic. Interactive double-click and real inference are not tested by the package regression. The manifest detects accidental changes but is not a signature.
+
+### Native local planner (Go)
+The dependency-free Go module in `components/localplanner` provides the native planning client and console entry point. Build with `go build ./cmd/nexus-plan` from that directory. The Windows CI artifact is `NEXUS-Plan-Windows-x64.exe`. No Python runtime is required for this CLI; an installed cloud-disabled Ollama and a local model are still needed.
+
+```cmd
+NEXUS-Plan-Windows-x64.exe -list
+NEXUS-Plan-Windows-x64.exe -model MODEL < task.txt > plan.json
+```
+
+The client uses a fixed IPv4 loopback endpoint, rejects redirects and proxies, checks installed model names, limits response bytes and JSON nesting, rejects duplicate keys, and canonicalizes the same three-tool plan contract. Invalid Unicode and replacement characters are conservatively rejected. The CLI uses a total deadline for discovery plus generation and supports interrupt cancellation of HTTP waiting; this does not guarantee Ollama stops inference. Explicit empty plans are refused, not executed. The native CLI does not yet replace the Python browser workspace or its optional Windows ZIP. Plans must still be reviewed and explicitly applied in the portal. Tests use local mock HTTP servers; actual model accuracy is not established by those tests.
+
+### Native AI workspace (single executable)
+The new Go command `components/localplanner/cmd/nexus-workspace` embeds the existing audit UI at build time. From the repository root, run `python scripts/build_native_workspace.py`, then build from `components/localplanner` using `go build ./cmd/nexus-workspace`. Python is required only to generate the embedded HTML at build time. The resulting console executable starts a random IPv4 loopback server and opens the audit panel in the default browser. It supports `-no-open`, `-model`, `-ollama-port`, and `-timeout`; stop with Ctrl+C. Ollama and a local model are still external prerequisites for AI. The server does not read or upload selected files. Session capability, exact Host/Origin checks, bounded JSON, independent plan revalidation and an inference slot protect the local endpoint. Closing the browser request cancels Go's upstream HTTP wait but does not guarantee Ollama terminates inference. The standard offline EXE and Python workspace are retained. The new Windows CI artifact is `NEXUS-AI-Workspace-Windows-x64`, with browser regression against the actual executable and a mock Ollama. Native interactive desktop launch and real model accuracy still need verification. No automatic model download.
