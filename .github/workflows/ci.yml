@@ -6,6 +6,43 @@ on:
 permissions:
   contents: read
 jobs:
+  desktop-windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: desktop/go.mod
+          cache: false
+      - run: python portal/bundle.py
+      - name: Embed portal and test launcher
+        shell: pwsh
+        run: |
+          Copy-Item dist/NEXUS.html desktop/NEXUS.html
+          Push-Location desktop
+          go test -count=1 ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:CGO_ENABLED = "0"
+          $env:GOARCH = "amd64"
+          go build -trimpath -ldflags "-s -w -H=windowsgui" -o ../dist/NEXUS-Desktop-x64.exe .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+      - run: python -m pip install playwright==1.51.0
+      - run: python -m playwright install chromium
+      - run: python desktop/test_executable.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: NEXUS-Desktop-Windows-x64
+          path: dist/NEXUS-Desktop-x64.exe
+          if-no-files-found: error
   windows-package-regression:
     runs-on: windows-latest
     timeout-minutes: 5
