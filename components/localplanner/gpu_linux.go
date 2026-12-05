@@ -65,6 +65,9 @@ func readLinuxDRMGPUsAt(ctx context.Context, root string) []GPUInfo {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if ctx.Err() != nil {
+		return []GPUInfo{}
+	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return []GPUInfo{}
