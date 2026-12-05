@@ -22,8 +22,8 @@ from portal.bundle import bundle
 MAX_BODY = 16 * 1024
 PANEL = """<div class="panel-title"><h3>Локальный ИИ-планировщик</h3></div>
 <p class="help">Только текст задачи отправляется локальной модели. Файлы не передаются. План не запускается автоматически.</p>
-<label>Задача для ИИ<textarea id="localPlannerTask" maxlength="8192" placeholder="Например: найди дубликаты и слово договор"></textarea></label>
-<div class="row"><button id="localPlannerGenerate">Сформировать план</button><button id="localPlannerCancel" class="secondary" disabled>Отмена ожидания</button></div>
+<div class="row"><label>Локальная модель<select id="localPlannerModel"><option value="">Выберите модель</option></select></label><button id="localPlannerRefresh" class="secondary">Обновить список</button></div><p id="localPlannerModelsStatus" role="status"></p><label>Задача для ИИ<textarea id="localPlannerTask" maxlength="8192" placeholder="Например: найди дубликаты и слово договор"></textarea></label>
+<div class="row"><button id="localPlannerGenerate" disabled>Сформировать план</button><button id="localPlannerCancel" class="secondary" disabled>Отмена ожидания</button></div>
 <p id="localPlannerStatus" role="status"></p>"""
 
 def workspace_html(token):
@@ -46,12 +46,13 @@ class WorkspaceServer(ThreadingHTTPServer):
     daemon_threads = True
     block_on_close = False
 
-    def __init__(self, model, ollama_port=11434, timeout=120, *, generate=planner.generate_plan):
+    def __init__(self, model, ollama_port=11434, timeout=120, *, generate=planner.generate_plan, discover=planner.list_local_models):
         self.token = secrets.token_hex(32)
         self.model = model
         self.ollama_port = ollama_port
         self.model_timeout = timeout
         self.generate = generate
+        self.discover = discover
         self.inference_slot = threading.BoundedSemaphore(1)
         self.html = workspace_html(self.token)
         super().__init__(("127.0.0.1", 0), WorkspaceHandler)
@@ -99,7 +100,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         s = self.server
-        if not self.header_is("Host", s.host) or self.path != s.page_path + "plan":
+        if not self.header_is("Host", s.host) or self.path not in (s.page_path + "plan", s.page_path + "models"):
             self.error(404, "Not found")
             return
         if not self.header_is("Origin", s.origin) or not self.header_is("X-Nexus-Session", s.token):
@@ -121,9 +122,17 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             if len(raw) != length:
                 raise ValueError("Incomplete body")
             obj = planner.strict_json(raw.decode("utf-8"))
-            if type(obj) is not dict or set(obj) != {"task"} or type(obj["task"]) is not str:
+            if self.path == s.page_path + "models":
+                if type(obj) is not dict or obj:
+                    raise ValueError("Invalid discovery request")
+                self.model_list()
+                return
+            if type(obj) is not dict or set(obj) not in ({"task"}, {"task", "model"}) or type(obj["task"]) is not str:
                 raise ValueError("Invalid request")
             task = obj["task"]
+            model = obj.get("model", s.model)
+            if not planner.is_local_model_name(model):
+                raise ValueError("Invalid model")
             if not task.strip() or "\0" in task or len(task.encode("utf-8")) > planner.MAX_TASK:
                 raise ValueError("Invalid task")
         except (ValueError, UnicodeError, OSError):
@@ -133,7 +142,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.error(429, "Модель ещё обрабатывает предыдущий запрос.")
             return
         try:
-            plan = s.generate(task, s.model, port=s.ollama_port, timeout=s.model_timeout)
+            plan = s.generate(task, model, port=s.ollama_port, timeout=s.model_timeout)
             plan = planner.normalize_plan(json.dumps(plan, ensure_ascii=False))
             self.reply(200, json.dumps({"plan":plan}, ensure_ascii=False).encode("utf-8"))
         except planner.UnsupportedTask:
@@ -143,15 +152,32 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         finally:
             s.inference_slot.release()
 
+    def model_list(self):
+        s = self.server
+        if not s.inference_slot.acquire(blocking=False):
+            self.error(429, "Модель занята. Повторите после завершения запроса.")
+            return
+        try:
+            entries = s.discover(port=s.ollama_port, timeout=min(5, s.model_timeout))
+            names = [e["name"] for e in entries]
+            self.reply(200, json.dumps({"models":names, "preferred":s.model if s.model in names else None}, ensure_ascii=False).encode("utf-8"))
+        except (ValueError, OSError):
+            self.error(503, "Ollama недоступна. Запустите локальный сервер и обновите список.")
+        finally:
+            s.inference_slot.release()
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", required=True, help="Exact name of installed local model")
+    parser.add_argument("--model", help="Optional preferred installed model")
     parser.add_argument("--ollama-port", type=int, default=11434)
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--no-open", action="store_true")
     args = parser.parse_args()
     try:
-        planner.check_local_model(args.model, port=args.ollama_port, timeout=args.timeout)
+        if args.model is not None and not planner.is_local_model_name(args.model):
+            raise ValueError("Invalid preferred model")
+        if not 1 <= args.ollama_port <= 65535 or not 1 <= args.timeout <= 600:
+            raise ValueError("Invalid local connection settings")
         with WorkspaceServer(args.model, args.ollama_port, args.timeout) as server:
             print("Local NEXUS workspace (Ctrl+C to stop): " + server.url, flush=True)
             if not args.no_open:
