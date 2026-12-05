@@ -45,7 +45,6 @@
    if(rich){
     if(!data.system||!Array.isArray(data.models)||!data.models.every(x=>x&&typeof x.name==='string'&&x.name.length<=128))throw Error('Некорректные данные диагностики.');
     renderSystem(data.system);
-    if(typeof data.note==='string')systemStatus.textContent+=' · '+data.note;
     for(const item of data.models)inventory.set(item.name,item);
     names=data.models.map(x=>x.name);
    }else{
