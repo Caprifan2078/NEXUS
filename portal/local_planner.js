@@ -4,8 +4,8 @@
  const task=$('localPlannerTask'),editor=$('auditPlanText'),status=$('localPlannerStatus'),generate=$('localPlannerGenerate'),cancel=$('localPlannerCancel');
  const model=$('localPlannerModel'),refresh=$('localPlannerRefresh'),modelsStatus=$('localPlannerModelsStatus');
  const systemStatus=$('localPlannerSystemStatus'),modelFit=$('localPlannerModelFit');
- const benchmark=$('localPlannerBenchmark'),benchmarkStatus=$('localPlannerBenchmarkStatus');
- let active=null,editorRevision=0,discovering=false,inventory=new Map();
+ const benchmark=$('localPlannerBenchmark'),benchmarkStatus=$('localPlannerBenchmarkStatus'),benchmarkHistoryStatus=$('localPlannerBenchmarkHistory');
+ let active=null,editorRevision=0,discovering=false,inventory=new Map(),benchmarkHistory=new Map();
  function controls(){model.disabled=!!active||discovering;refresh.disabled=!!active||discovering;generate.disabled=!!active||discovering||!model.value;benchmark.disabled=!!active||discovering||!model.value}
  function gib(bytes){return (bytes/1073741824).toFixed(1)+' GiB'}
  function renderSystem(system){
@@ -15,6 +15,16 @@
    ?' · RAM свободно '+gib(system.memoryAvailableBytes)+' / '+gib(system.memoryTotalBytes)
    :' · объём доступной RAM не определён';
   systemStatus.textContent=system.os+' / '+system.arch+' · '+cpu+memory;
+ }
+ function renderBenchmarkHistory(){
+  const entries=Array.from(benchmarkHistory.entries()).map(([name,samples])=>{
+   const values=samples.map(x=>x.tokensPerSecond).sort((a,b)=>a-b);
+   const middle=Math.floor(values.length/2);
+   const median=values.length%2?values[middle]:(values[middle-1]+values[middle])/2;
+   return {name,samples:values.length,median};
+  }).sort((a,b)=>b.median-a.median||a.name.localeCompare(b.name));
+  if(!entries.length){benchmarkHistoryStatus.textContent='Измерения моделей появятся здесь после тестирования.';return}
+  benchmarkHistoryStatus.textContent='Сравнение в этом сеансе (медиана последних до 3 запусков): '+entries.map(x=>x.name+' — '+x.median.toFixed(1)+' токенов/с ('+x.samples+' тест.)').join(' · ')+'. Самая высокая измеренная скорость: '+entries[0].name+'. Это сравнение скорости, а не качества ответов.';
  }
  function renderFit(){
   const item=inventory.get(model.value);
@@ -74,11 +84,12 @@
    if(!data||data.model!==selected||!numeric.every(k=>typeof data[k]==='number'&&Number.isFinite(data[k])&&data[k]>=0)||!Number.isInteger(data.outputTokens)||data.outputTokens<8||data.tokensPerSecond<=0)throw Error('Модель вернула неполные или некорректные метрики.');
    const duration=v=>v<1000?Math.round(v)+' мс':(v/1000).toFixed(2)+' с';
    benchmarkStatus.textContent='Скорость генерации: '+data.tokensPerSecond.toFixed(1)+' токенов/с · вывод: '+data.outputTokens+' токенов за '+duration(data.generationDurationMs)+' · обработка запроса: '+data.promptTokens+' токенов за '+duration(data.promptEvalDurationMs)+' · загрузка модели: '+duration(data.loadDurationMs)+' · полный тест: '+duration(data.totalDurationMs)+'. Результат зависит от прогрева и текущей нагрузки.';
+   const samples=benchmarkHistory.get(selected)||[];samples.push({tokensPerSecond:data.tokensPerSecond});if(samples.length>3)samples.shift();benchmarkHistory.set(selected,samples);renderBenchmarkHistory();
   }catch(e){if(active===controller)benchmarkStatus.textContent=controller.signal.aborted?'Измерение отменено. Модель могла завершать текущий запрос.':String(e.message||e)}
   finally{if(active===controller){active=null;controls();cancel.disabled=true}}
  };
- model.onchange=()=>{controls();renderFit();benchmarkStatus.textContent='Выбрана другая модель. Запустите тест для неё.';status.textContent='Модель изменена. Существующий черновик не изменён.'};
- refresh.onclick=discover;
+ model.onchange=()=>{controls();renderFit();benchmarkStatus.textContent='Выбрана другая модель. Запустите тест для неё. История измерений сохранена для сравнения.';status.textContent='Модель изменена. Существующий черновик не изменён.'};
+ refresh.onclick=()=>{benchmarkHistory.clear();renderBenchmarkHistory();discover()};
  controls();discover();
  editor.addEventListener('input',()=>editorRevision++);
  $('auditPlanApply').addEventListener('click',()=>editorRevision++);
