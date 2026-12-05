@@ -1,0 +1,161 @@
+"""Generate an unexecuted NEXUS audit plan using a local Ollama model."""
+import argparse
+import http.client
+import json
+import re
+import sys
+
+SCHEMA = "nexus-audit-plan-v1"
+TOOLS = ("duplicates", "integrity", "search")
+MAX_REPLY = 256 * 1024
+MAX_TASK = 8192
+FORMAT = {
+    "type": "object", "additionalProperties": False,
+    "required": ["schema", "steps"],
+    "properties": {
+        "schema": {"const": SCHEMA},
+        "steps": {"type": "array", "minItems": 0, "maxItems": 3, "items": {
+            "oneOf": [
+                {"type": "object", "additionalProperties": False,
+                 "required": ["tool"], "properties": {"tool": {"enum": ["duplicates", "integrity"]}}},
+                {"type": "object", "additionalProperties": False,
+                 "required": ["tool", "query", "caseSensitive"], "properties": {
+                     "tool": {"const": "search"}, "query": {"type": "string", "minLength": 1, "maxLength": 160},
+                     "caseSensitive": {"type": "boolean"}}}
+            ]
+        }}
+    }
+}
+SYSTEM = (
+    "Translate the user's task into a NEXUS read-only audit plan. "
+    "Use duplicates for exact duplicate detection, integrity for SHA-256 manifest generation, "
+    "search for literal text search. Include only explicitly requested operations. "
+    "For unsupported, destructive, ambiguous or mixed supported/unsupported requests, return empty steps. "
+    "Never invent a search phrase or add paths, commands or tools. Search is case-insensitive unless explicitly requested. "
+    "Return JSON only. Do not execute anything. Schema: " + json.dumps(FORMAT, separators=(",", ":"))
+)
+
+class PlanError(ValueError):
+    pass
+
+def unique_object(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise PlanError("Duplicate JSON key")
+        out[key] = value
+    return out
+
+def strict_json(text):
+    def invalid_constant(_):
+        raise PlanError("Invalid JSON constant")
+    try:
+        return json.loads(text, object_pairs_hook=unique_object, parse_constant=invalid_constant)
+    except (ValueError, RecursionError, UnicodeError) as exc:
+        raise PlanError("Invalid or ambiguous JSON") from exc
+
+def normalize_plan(text):
+    if not isinstance(text, str):
+        raise PlanError("Expected text plan")
+    try:
+        if len(text.encode("utf-8")) > 4096:
+            raise PlanError("Plan exceeds 4 KiB")
+    except UnicodeError as exc:
+        raise PlanError("Invalid Unicode") from exc
+    obj = strict_json(text)
+    if type(obj) is not dict or set(obj) != {"schema", "steps"} or obj["schema"] != SCHEMA:
+        raise PlanError("Invalid plan schema")
+    steps = obj["steps"]
+    if type(steps) is not list or not 1 <= len(steps) <= 3:
+        raise PlanError("No supported plan or invalid number of steps")
+    found = {}
+    for step in steps:
+        if type(step) is not dict or type(step.get("tool")) is not str:
+            raise PlanError("Invalid tool")
+        tool = step["tool"]
+        if tool not in TOOLS or tool in found:
+            raise PlanError("Unknown or repeated tool")
+        if tool == "search":
+            if set(step) != {"tool", "query", "caseSensitive"} or type(step["caseSensitive"]) is not bool:
+                raise PlanError("Invalid search fields")
+            q = step["query"]
+            if type(q) is not str or not q.strip().strip("\ufeff").strip() or any(c in q for c in "\r\n\0"):
+                raise PlanError("Invalid search query")
+            try:
+                if len(q.encode("utf-16-le")) // 2 > 160:
+                    raise PlanError("Search query too long")
+            except UnicodeError as exc:
+                raise PlanError("Invalid query Unicode") from exc
+        elif set(step) != {"tool"}:
+            raise PlanError("Unexpected tool fields")
+        found[tool] = step
+    result = {"schema": SCHEMA, "steps": [found[t] for t in TOOLS if t in found]}
+    if len(json.dumps(result, ensure_ascii=False).encode("utf-8")) > 4096:
+        raise PlanError("Normalized plan exceeds 4 KiB")
+    return result
+
+def local_request(method, path, body=None, *, port=11434, timeout=120):
+    # No DNS, proxy discovery, redirects, user-supplied URLs or remote hosts.
+    if path not in ("/api/tags", "/api/chat") or method not in ("GET", "POST"):
+        raise PlanError("Unsupported endpoint")
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    try:
+        payload = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
+        conn.request(method, path, body=payload, headers={"Content-Type": "application/json", "Accept": "application/json"})
+        response = conn.getresponse()
+        if response.status != 200:
+            raise PlanError("Ollama returned HTTP " + str(response.status))
+        data = response.read(MAX_REPLY + 1)
+        if len(data) > MAX_REPLY:
+            raise PlanError("Ollama response exceeds limit")
+        return strict_json(data.decode("utf-8", errors="strict"))
+    except (OSError, http.client.HTTPException, UnicodeError) as exc:
+        raise PlanError("Local Ollama request failed") from exc
+    finally:
+        conn.close()
+
+def generate_plan(task, model, *, port=11434, timeout=120):
+    if type(task) is not str or not task.strip() or "\0" in task or len(task.encode("utf-8")) > MAX_TASK:
+        raise PlanError("Task must contain 1–8192 UTF-8 bytes")
+    if type(model) is not str or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}", model) or "cloud" in model.lower():
+        raise PlanError("Choose an explicit installed non-cloud model")
+    if type(port) is not int or not 1 <= port <= 65535 or not 1 <= timeout <= 600:
+        raise PlanError("Invalid local connection settings")
+    tags = local_request("GET", "/api/tags", port=port, timeout=timeout)
+    entries = tags.get("models") if isinstance(tags, dict) else None
+    if not isinstance(entries, list):
+        raise PlanError("Invalid installed model list")
+    matches = [m for m in entries if isinstance(m, dict) and m.get("name") == model]
+    if len(matches) != 1 or matches[0].get("remote_host") or matches[0].get("remote_model"):
+        raise PlanError("Model not installed locally or marked remote")
+    reply = local_request("POST", "/api/chat", {
+        "model": model, "stream": False, "format": FORMAT,
+        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": task}],
+        "options": {"temperature": 0, "num_predict": 1024}
+    }, port=port, timeout=timeout)
+    if not isinstance(reply, dict) or reply.get("done") is not True or reply.get("done_reason") not in (None, "stop"):
+        raise PlanError("Incomplete model response")
+    message = reply.get("message")
+    if not isinstance(message, dict) or message.get("role") != "assistant" or message.get("tool_calls"):
+        raise PlanError("Unexpected model response")
+    return normalize_plan(message.get("content"))
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", required=True, help="Exact name from ollama list")
+    parser.add_argument("--port", type=int, default=11434)
+    parser.add_argument("--timeout", type=int, default=120)
+    args = parser.parse_args()
+    try:
+        task = sys.stdin.buffer.read(MAX_TASK + 1)
+        if len(task) > MAX_TASK:
+            raise PlanError("Task exceeds 8192 bytes")
+        plan = generate_plan(task.decode("utf-8", errors="strict"), args.model, port=args.port, timeout=args.timeout)
+        sys.stdout.buffer.write((json.dumps(plan, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    except (PlanError, UnicodeError) as exc:
+        print("NEXUS planner: " + str(exc), file=sys.stderr)
+        return 2
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
