@@ -156,7 +156,7 @@ def parse_nvidia_smi(text):
     """Parse the fixed six-column nvidia-smi CSV query; never infer missing values."""
     rows = []
     try:
-        for row in csv.reader(io.StringIO(text), skipinitialspace=True):
+        for row in csv.reader(io.StringIO(text), skipinitialspace=True, strict=True):
             if not row or (len(row) == 1 and not row[0].strip()):
                 continue
             if len(row) != 6:
