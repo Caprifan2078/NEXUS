@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLocalCLI(t *testing.T) {
@@ -64,5 +65,35 @@ func TestLocalCLIFailures(t *testing.T) {
 	cancel()
 	if err := runLocalCLI(ctx, args, strings.NewReader("x"), io.Discard, models, ask); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestLocalCLIBlockedInputAndTerminal(t *testing.T) {
+	models := func(context.Context) ([]string, error) { return []string{"m"}, nil }
+	ask := func(context.Context, string, string) (string, error) {
+		return "\x1b]52;c;secret\x07\nПривет\tмир", nil
+	}
+	var out bytes.Buffer
+	args := []string{"ask", "m"}
+	if err := runLocalCLI(context.Background(), args, strings.NewReader("x"), &out, models, ask); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "�]52;c;secret�\nПривет\tмир\n" {
+		t.Fatalf("unsafe output: %q", out.String())
+	}
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	defer writer.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- runLocalCLI(ctx, args, reader, io.Discard, models, ask) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("blocked input did not cancel")
 	}
 }

@@ -6,10 +6,21 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
 const localQuestionLimit = 4000
+
+// Never pass model-controlled terminal escape codes to the terminal.
+func safeTerminalText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return '\uFFFD'
+		}
+		return r
+	}, s)
+}
 
 // runLocalCLI is independent of Telegram. Input is a bounded UTF-8 prompt read
 // from stdin; no history, files, shell commands or model downloads are implicit.
@@ -32,7 +43,25 @@ func runLocalCLI(ctx context.Context, args []string, in io.Reader, out io.Writer
 		return errors.New("usage: local models | local ask MODEL (UTF-8 question on stdin)")
 	}
 	const maxBytes = localQuestionLimit * utf8.UTFMax
-	data, err := io.ReadAll(io.LimitReader(in, maxBytes+1))
+	type readResult struct {
+		data []byte
+		err  error
+	}
+	// The CLI can exit on Ctrl+C even if a pipe producer never closes stdin.
+	// The buffered channel lets the reader finish without blocking on delivery.
+	read := make(chan readResult, 1)
+	go func() {
+		data, err := io.ReadAll(io.LimitReader(in, maxBytes+1))
+		read <- readResult{data, err}
+	}()
+	var data []byte
+	var err error
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case result := <-read:
+		data, err = result.data, result.err
+	}
 	if err != nil {
 		return fmt.Errorf("read question: %w", err)
 	}
@@ -61,7 +90,7 @@ func runLocalCLI(ctx context.Context, args []string, in io.Reader, out io.Writer
 		if err != nil {
 			return err
 		}
-		_, err = fmt.Fprintln(out, answer)
+		_, err = fmt.Fprintln(out, safeTerminalText(answer))
 		return err
 	}
 	return errors.New("model not in the local allowlist; run local models")
