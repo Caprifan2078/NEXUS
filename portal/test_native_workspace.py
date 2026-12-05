@@ -23,7 +23,7 @@ class Ollama(BaseHTTPRequestHandler):
         if self.path!="/api/tags":
             self.send_error(404)
             return
-        self.send_json({"models":[{"name":"mock:local"},{"name":"skip-cloud"}]})
+        self.send_json({"models":[{"name":"mock:local","size":1024,"details":{"parameter_size":"tiny","quantization_level":"Q4"}},{"name":"skip-cloud"}]})
     def do_POST(self):
         if self.path!="/api/chat":
             self.send_error(404)
@@ -55,8 +55,10 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             page.goto(url+"#audit")
             expect(page.locator("#audit")).to_be_visible()
             expect(page.locator("#localPlannerModelsStatus")).to_contain_text("Доступно локальных моделей: 1")
+            expect(page.locator("#localPlannerSystemStatus")).to_contain_text("потоков CPU")
             expect(page.locator("#localPlannerGenerate")).to_be_disabled()
             page.locator("#localPlannerModel").select_option("mock:local")
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("Размер файла")
             page.locator("#auditFiles").set_input_files({"name":"private.txt","mimeType":"text/plain","buffer":b"hello"})
             page.locator("#localPlannerTask").fill("find hello")
             page.locator("#localPlannerGenerate").click()
