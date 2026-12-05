@@ -35,3 +35,23 @@ function testKnowledge(rank,prompt){
 }
 
 console.log('PASS knowledge retrieval',testKnowledge(rankKnowledge,buildKnowledgePrompt));
+
+function testDocumentKnowledge(source,prompt){
+ const check=(v,m)=>{if(!v)throw Error(m)};
+ const row={file:'Договор.pdf',fileIndex:2,page:3,line:5,column:9,snippet:'Срок оплаты — 12 дней.'};
+ const a=source(row),b=source({...row,fileIndex:3});
+ check(a.id!==b.id,'duplicate filenames');
+ check(a.page===3&&a.line===5&&a.column===9&&a.text===row.snippet,'location');
+ const msg=prompt('Какой срок?', [a,{id:'n1',title:'Примечание',start:0,text:'Проверить договор'}]);
+ const data=JSON.parse(msg.slice(msg.indexOf('\n')+1));
+ check(data.sources[0].kind==='document'&&data.sources[0].file===row.file&&data.sources[0].page===3,'document provenance');
+ check(data.sources[1].kind==='note','mixed sources');
+ check(source({file:'a.txt',fileIndex:1,line:1,column:1,snippet:'text'}).page===undefined,'plain text');
+ const bad=[{...row,page:0},{...row,page:101},{...row,line:0},{...row,fileIndex:101},{...row,column:NaN},{...row,snippet:'x'.repeat(401)},{...row,file:'x'.repeat(1025)}];
+ let rejected=0;for(const r of bad){try{source(r)}catch(_){rejected++}}
+ check(rejected===bad.length,'bad metadata');
+ for(const values of [[a,a],[a,b,a,b,a]]){let failed=false;try{prompt('вопрос',values)}catch(_){failed=true}check(failed,'duplicate or too many')}
+ return {validChecks:5,rejected:bad.length+2};
+}
+
+console.log('PASS document source context',testDocumentKnowledge(require('./knowledge_core.js').documentKnowledgeSource,buildKnowledgePrompt));

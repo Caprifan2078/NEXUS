@@ -4,9 +4,20 @@
  const token=document.querySelector('meta[name="nexus-local-token"]').content;
  const status=$('aiStatus'),answer=$('aiAnswer'),suggestion=$('aiSuggestion'),model=$('aiModel'),question=$('aiQuestion');
  const labels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки'};
- let active=null,lastAnswer=null,knowledge=[];
+ let active=null,lastAnswer=null,knowledge=[],documentSources=[];
  const knowledgeStatus=$('knowledgeStatus'),knowledgeRoot=$('knowledgeResults');
- const selectedKnowledge=()=>knowledge.filter((_,i)=>knowledgeRoot.querySelectorAll('input')[i]?.checked);
+ const docRoot=$('documentContext');
+ const selectedKnowledge=()=>[...knowledge.filter((_,i)=>knowledgeRoot.querySelectorAll('input')[i]?.checked),...documentSources.filter((_,i)=>docRoot.querySelectorAll('input')[i]?.checked)];
+ function renderDocumentSources(){
+  docRoot.replaceChildren();
+  for(const item of documentSources){
+   const label=document.createElement('label'),check=document.createElement('input'),title=document.createElement('strong'),snippet=document.createElement('p');
+   label.className='knowledge-source';check.type='checkbox';check.checked=false;check.addEventListener('change',controls);
+   title.textContent=item.file+' · выбор №'+item.fileIndex+(item.page?' · стр. '+item.page:'')+' · строка '+item.line+' · позиция '+item.column;
+   snippet.textContent=item.text;snippet.style.whiteSpace='pre-wrap';label.append(check,title,snippet);docRoot.append(label);
+  }
+  $('documentContextClear').hidden=!documentSources.length;
+ }
  function clearKnowledge(){knowledge=[];knowledgeRoot.replaceChildren();knowledgeStatus.textContent='';}
  const controls=()=>{
   const length=Array.from(question.value.trim()).length;
@@ -14,8 +25,10 @@
   $('aiModels').disabled=!!active;model.disabled=!!active||!model.options.length;question.disabled=!!active;
   $('aiAsk').disabled=!ready;$('aiRoute').disabled=!ready||length>300;$('aiCancel').disabled=!active;$('aiToNote').disabled=!!active||!lastAnswer;
   $('knowledgeFind').disabled=!!active||length===0;
-  for(const input of knowledgeRoot.querySelectorAll('input'))input.disabled=!!active;
-  $('knowledgeAsk').disabled=!ready||!selectedKnowledge().length;
+  for(const input of [...knowledgeRoot.querySelectorAll('input'),...docRoot.querySelectorAll('input')])input.disabled=!!active;
+  $('documentContextClear').disabled=!!active;
+  const count=selectedKnowledge().length;
+  $('knowledgeAsk').disabled=!ready||!count||count>4;
  };
  async function call(path,payload,onResult){
   if(active)return;
@@ -38,6 +51,17 @@
   for(const name of r.models){const option=document.createElement('option');option.value=name;option.textContent=name;model.append(option)}
  });
  $('aiAsk').onclick=()=>call('/api/ask',{model:model.value,question:question.value},r=>{if(typeof r.answer!=='string')throw Error('Неверный ответ');answer.textContent=r.answer;lastAnswer={question:question.value,answer:r.answer,model:model.value}});
+ document.addEventListener('nexus-document-context',e=>{
+  const d=e.detail;if(!d||!d.source)return;
+  if(active){d.error='Дождитесь завершения запроса или отмените его.';return}
+  if(documentSources.some(x=>x.id===d.source.id&&x.file===d.source.file&&x.text===d.source.text)){d.error='Фрагмент уже добавлен.';return}
+  if(documentSources.length>=4){d.error='Лимит: четыре фрагмента документов. Очистите список в разделе ИИ.';return}
+  // A new document selection can reuse its local index. Avoid collisions across snapshots.
+  const source={...d.source};
+  source.snapshot=crypto.randomUUID();
+  documentSources.push(source);renderDocumentSources();controls();d.accepted=true;
+ });
+ $('documentContextClear').onclick=()=>{if(active)return;documentSources=[];renderDocumentSources();controls()};
  $('knowledgeFind').onclick=()=>{
   if(active)return;clearKnowledge();const detail={query:question.value,results:[]};
   document.dispatchEvent(new CustomEvent('nexus-knowledge-search',{detail}));
