@@ -37,6 +37,57 @@ func TestSystemDiagnosticsShape(t *testing.T){
  if s.MemoryKnown&&(s.MemoryTotalBytes==0||s.MemoryAvailableBytes>s.MemoryTotalBytes){t.Fatalf("invalid memory information: %+v",s)}
 }
 
+
+func TestRunningModelsReportsActualVRAMAndContext(t *testing.T) {
+	ps := `{"models":[{"name":"qwen:local","size":9000000000,"size_vram":7000000000,"context_length":8192},{"name":"cpu:local","size":1000,"size_vram":0,"context_length":4096},{"name":"remote:local","size_vram":1,"remote_host":"https://example.invalid"},{"name":"duplicate:local","size_vram":1},{"name":"duplicate:local","size_vram":2},{"name":"bad name","size_vram":1}]}`
+	c := localClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/ps" {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		fmt.Fprint(w, ps)
+	}, 2*time.Second)
+	models, err := c.RunningModels(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 2 || models[0].Name != "cpu:local" || models[1].Name != "qwen:local" {
+		t.Fatalf("unexpected runtime models: %+v", models)
+	}
+	if !models[1].VRAMKnown || models[1].VRAMBytes != 7000000000 || !models[1].ContextKnown || models[1].ContextLength != 8192 {
+		t.Fatalf("lost Ollama runtime metrics: %+v", models[1])
+	}
+	if !models[0].VRAMKnown || models[0].VRAMBytes != 0 {
+		t.Fatalf("zero VRAM must be distinguishable from missing telemetry: %+v", models[0])
+	}
+}
+
+func TestDiagnosticsKeepsInventoryWhenRuntimeTelemetryIsUnavailable(t *testing.T) {
+	c := localClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/tags":
+			fmt.Fprint(w, `{"models":[{"name":"qwen:local","size":1024}]}`)
+		case "/api/ps":
+			http.Error(w, "unsupported endpoint", http.StatusNotFound)
+		default:
+			http.Error(w, "not found", http.StatusNotFound)
+		}
+	}, 2*time.Second)
+	result, err := c.Diagnostics(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Models) != 1 || result.Models[0].Name != "qwen:local" {
+		t.Fatalf("model inventory was lost: %+v", result.Models)
+	}
+	if result.RuntimeModelsKnown || result.RuntimeModels == nil || len(result.RuntimeModels) != 0 || result.RuntimeNote == "" {
+		t.Fatalf("unsupported runtime telemetry was misreported: %+v", result)
+	}
+	if result.System.GPUStatus == "" || result.System.GPUs == nil {
+		t.Fatalf("GPU availability must be explicit: %+v", result.System)
+	}
+}
+
 func TestBenchmarkMetricsAndBoundedRequest(t *testing.T){
  tags:=`{"models":[{"name":"qwen:local"}]}`
  c:=localClient(t,func(w http.ResponseWriter,r *http.Request){
