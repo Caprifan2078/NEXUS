@@ -108,7 +108,7 @@ def normalize_plan(text):
 
 def local_request(method, path, body=None, *, port=11434, timeout=120):
     # No DNS, proxy discovery, redirects, user-supplied URLs or remote hosts.
-    if path not in ("/api/tags", "/api/chat", "/api/generate") or method not in ("GET", "POST"):
+    if path not in ("/api/tags", "/api/ps", "/api/chat", "/api/generate") or method not in ("GET", "POST"):
         raise PlanError("Unsupported endpoint")
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
