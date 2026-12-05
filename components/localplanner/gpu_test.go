@@ -53,3 +53,18 @@ func TestParseNvidiaSMIAllowsUnknownOptionalMetrics(t *testing.T) {
 		t.Fatalf("unknown metrics were misreported: %+v", gpus)
 	}
 }
+
+func TestClassifyAdapterVendor(t *testing.T) {
+	cases := map[string]string{
+		"NVIDIA GeForce RTX 4070": "NVIDIA",
+		"AMD Radeon RX 7900 XTX":  "AMD",
+		"Intel(R) Arc Graphics":   "Intel",
+		"Intel UHD Graphics":      "Intel",
+		"Microsoft Basic Display Adapter": "Unknown",
+	}
+	for name, want := range cases {
+		if got := classifyAdapterVendor(name); got != want {
+			t.Errorf("classifyAdapterVendor(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
