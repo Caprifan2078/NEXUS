@@ -27,7 +27,7 @@ type Workspace struct{
 func (w *Workspace) Serve()error{e:=w.server.Serve(w.listener);if errors.Is(e,http.ErrServerClosed){return nil};return e}
 func (w *Workspace) Close()error{return w.server.Close()}
 
-// Start binds only loopback, and serves the embedded page and two authenticated endpoints.
+// Start binds only loopback, and serves the embedded page and three authenticated endpoints.
 func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.Duration)(*Workspace,error){
  if len(html)==0||len(html)>4<<20||backend==nil||timeout<time.Second||timeout>600*time.Second||preferred!=""&&!validName(preferred){return nil,errors.New("invalid workspace settings")}
  var secret [32]byte
