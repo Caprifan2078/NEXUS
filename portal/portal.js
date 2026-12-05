@@ -19,7 +19,7 @@
   $('noteBackupConfirm').hidden=!backupPending;
   $('noteBackupConfirm').disabled=noteBusy||noteDirty;
   $('noteDelete').disabled=noteBusy||noteDirty||!noteId;
-  for(const id of ['noteNew','noteTitle','noteBody','noteList','noteQuery','noteImport'])$(id).disabled=noteBusy;
+  for(const id of ['noteNew','noteTitle','noteBody','noteList','noteQuery','noteImport','noteSkipConflicts'])$(id).disabled=noteBusy;
  }
  function noteList(){
   const list=$('noteList');list.replaceChildren();
@@ -59,13 +59,17 @@
  $('noteImport').onchange=async()=>{
   const f=$('noteImport').files[0];if(!f)return;
   if(noteBusy||noteDirty){$('noteImport').value='';noteMsg('Сохраните или отмените редактирование перед импортом.');return}
+  const skipConflicts=$('noteSkipConflicts').checked;
+  $('noteSkipConflicts').checked=false;
+  $('noteConflicts').hidden=true;$('noteConflicts').replaceChildren();
   noteBusy=true;noteControls();
   try{
    if(f.size>NOTE_LIMITS.bytes)throw Error('Лимит JSON: 2 МиБ.');
    const bytes=await f.arrayBuffer();if(bytes.byteLength!==f.size)throw Error('Размер файла изменился.');
    const incoming=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
-   const r=mergeNotebooks(notebook,incoming);notebook=r.book;if(r.added){bookDirty=true;backupPending=false;}
-   noteList();noteMsg('Добавлено заметок: '+r.added+'. Существующие записи не перезаписаны.');
+   const r=mergeNotebooks(notebook,incoming,{skipConflicts});notebook=r.book;if(r.added){bookDirty=true;backupPending=false;}
+   noteList();noteMsg('Добавлено заметок: '+r.added+'. Без изменений: '+r.unchanged+'. Конфликтов: '+r.conflicts.length+'. Существующие записи не перезаписаны.'+(r.conflicts.length?' Пропущенные версии остаются в исходном JSON.':''));
+   if(r.conflicts.length){table('noteConflicts',['ID','Текущая заметка','Пропущенная версия'],r.conflicts.map(c=>[c.id,c.existingTitle,c.incomingTitle]));$('noteConflicts').hidden=false;}
   }catch(e){noteMsg('Импорт не выполнен: '+e.message)}
   finally{$('noteImport').value='';noteBusy=false;noteControls()}
  };
