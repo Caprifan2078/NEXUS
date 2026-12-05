@@ -248,6 +248,32 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     report=json.loads(Path(d.value.path()).read_bytes())
     assert any("b.txt" in n["body"] for n in report["notes"])
     page.locator("#noteBackupConfirm").click()
+    # Partial notebook import is explicit, never overwrites existing IDs,
+    # reports skipped versions, and resets its opt-in for the next import.
+    prior=report["notes"][0]
+    incoming={"version":1,"notes":[{"id":"partial-new","title":"Новая из архива","body":"Новый текст"},dict(prior,title="<svg onload=alert(1)>")]}
+    data=json.dumps(incoming,ensure_ascii=False).encode("utf-8")
+    page.locator("#noteImport").set_input_files({"name":"partial.json","mimeType":"application/json","buffer":data})
+    expect(page.locator("#noteStatus")).to_contain_text("Конфликт ID")
+    assert page.locator("#noteList option").count()==2
+    page.locator("#noteSkipConflicts").check()
+    page.locator("#noteImport").set_input_files({"name":"partial.json","mimeType":"application/json","buffer":data})
+    expect(page.locator("#noteStatus")).to_contain_text("Конфликтов: 1")
+    assert page.locator("#noteList option").count()==3
+    expect(page.locator("#noteSkipConflicts")).not_to_be_checked()
+    expect(page.locator("#noteConflicts")).to_be_visible()
+    assert page.locator("#noteConflicts tbody tr").count()==1
+    assert page.locator("#noteConflicts svg").count()==0
+    assert page.locator("#noteConflicts tbody tr td:last-child").inner_text()=="<svg onload=alert(1)>"
+    page.locator("#noteSkipConflicts").check()
+    page.locator("#noteImport").set_input_files({"name":"partial.json","mimeType":"application/json","buffer":data})
+    expect(page.locator("#noteStatus")).to_contain_text("Добавлено заметок: 0")
+    assert page.locator("#noteList option").count()==3
+    with page.expect_download() as d:page.locator("#noteExport").click()
+    partial=json.loads(Path(d.value.path()).read_bytes())
+    assert next(n for n in partial["notes"] if n["id"]==prior["id"])==prior
+    assert next(n for n in partial["notes"] if n["id"]=="partial-new")["body"]=="Новый текст"
+    page.locator("#noteBackupConfirm").click()
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
         for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity"):
