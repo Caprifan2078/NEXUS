@@ -1,12 +1,60 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
  }
  window.addEventListener('hashchange',navigate);navigate();
+ let notebook={version:1,notes:[]},noteId=null,noteDirty=false,bookDirty=false,noteBusy=false;
+ const noteMsg=s=>$('noteStatus').textContent=s;
+ function noteControls(){
+  $('noteSave').disabled=noteBusy||!noteDirty;
+  $('noteExport').disabled=noteBusy||noteDirty;
+  $('noteDelete').disabled=noteBusy||noteDirty||!noteId;
+  for(const id of ['noteNew','noteTitle','noteBody','noteList','noteQuery','noteImport'])$(id).disabled=noteBusy;
+ }
+ function noteList(){
+  const list=$('noteList');list.replaceChildren();
+  for(const n of filterNotebook(notebook,$('noteQuery').value)){const o=document.createElement('option');o.value=n.id;o.textContent=n.title;list.append(o)}
+  list.value=noteId||'';noteControls();
+ }
+ function noteOpen(id){
+  const n=notebook.notes.find(x=>x.id===id);noteId=n?n.id:null;
+  $('noteTitle').value=n?n.title:'';$('noteBody').value=n?n.body:'';
+  noteDirty=false;noteList();
+ }
+ function allowNoteSwitch(){return !noteDirty||window.confirm('Отменить несохранённые изменения заметки?')}
+ for(const id of ['noteTitle','noteBody'])$(id).addEventListener('input',()=>{noteDirty=true;noteControls();noteMsg('Есть несохранённые изменения. Сначала сохраните заметку.')});
+ $('noteQuery').oninput=noteList;
+ $('noteList').onchange=()=>{const id=$('noteList').value;if(allowNoteSwitch()){noteOpen(id);noteMsg('Заметка открыта.')}else noteList()};
+ $('noteNew').onclick=()=>{if(allowNoteSwitch()){noteOpen(null);noteMsg('Новая заметка.')}};
+ $('noteSave').onclick=()=>{if(noteBusy||!noteDirty)return;try{
+  const id=noteId||crypto.randomUUID();
+  notebook=writeNotebookNote(notebook,{id,title:$('noteTitle').value,body:$('noteBody').value});
+  bookDirty=true;noteOpen(id);noteMsg('Сохранено в памяти страницы. Скачайте блокнот JSON для постоянного хранения.');
+ }catch(e){noteMsg(e.message)}};
+ $('noteDelete').onclick=()=>{if(noteBusy||noteDirty||!noteId||!window.confirm('Удалить выбранную заметку из блокнота?'))return;
+  notebook={version:1,notes:notebook.notes.filter(n=>n.id!==noteId)};bookDirty=true;noteOpen(null);noteMsg('Удалено из памяти. Ранее скачанные файлы не изменены. Скачайте обновлённый блокнот.')};
+ $('noteExport').onclick=()=>{if(noteBusy||noteDirty)return;
+  download(new Blob([JSON.stringify(notebook)],{type:'application/json'}),'nexus-notes.json');
+  bookDirty=false;noteMsg('Загрузка запущена. Проверьте, что JSON появился в папке загрузок.');};
+ $('noteImport').onchange=async()=>{
+  const f=$('noteImport').files[0];if(!f)return;
+  if(noteBusy||noteDirty){$('noteImport').value='';noteMsg('Сохраните или отмените редактирование перед импортом.');return}
+  noteBusy=true;noteControls();
+  try{
+   if(f.size>NOTE_LIMITS.bytes)throw Error('Лимит JSON: 2 МиБ.');
+   const bytes=await f.arrayBuffer();if(bytes.byteLength!==f.size)throw Error('Размер файла изменился.');
+   const incoming=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+   const r=mergeNotebooks(notebook,incoming);notebook=r.book;if(r.added)bookDirty=true;
+   noteList();noteMsg('Добавлено заметок: '+r.added+'. Существующие записи не перезаписаны.');
+  }catch(e){noteMsg('Импорт не выполнен: '+e.message)}
+  finally{$('noteImport').value='';noteBusy=false;noteControls()}
+ };
+ window.addEventListener('beforeunload',e=>{if(noteDirty||bookDirty){e.preventDefault();e.returnValue=''}});
+ noteList();
  let docResult=null,docBusy=false,docGeneration=0;
  function clearDoc(){docResult=null;$('docSave').disabled=true;$('docRows').replaceChildren();$('docSkipped').replaceChildren()}
  for(const id of ['docFiles','docQuery','docCase'])$(id).addEventListener('input',()=>{docGeneration++;clearDoc();$('docStatus').textContent='Параметры изменились. Выполните поиск.'});

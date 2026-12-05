@@ -1,0 +1,17 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {validateNotebook:v,mergeNotebooks:m,writeNotebookNote:w,filterNotebook:f}=require('./notes_core.js');
+const note=(id,title='Тема',body='Привет')=>({id,title,body});
+const empty={version:1,notes:[]};
+let a=w(empty,note('a'));assert.equal(empty.notes.length,0);
+a=w(a,note('a','Новая тема','МИР'));assert.equal(a.notes.length,1);assert.equal(f(a,'мир').length,1);
+let b=m(a,{version:1,notes:[note('a','Новая тема','МИР'),note('b')]});assert.equal(b.added,1);assert.equal(b.book.notes.length,2);
+assert.throws(()=>m(a,{version:1,notes:[note('a')]}),/Конфликт/);assert.equal(a.notes[0].body,'МИР');
+assert.throws(()=>v({version:1,notes:[note('a'),note('a')]}),/ID/);
+assert.throws(()=>v({version:1,notes:[note('a',' ','')]}),/Некорректная/);
+assert.throws(()=>v({version:1,notes:[note('a','x','я'.repeat(20001))]}),/Некорректная/);
+assert.throws(()=>v({version:1,notes:Array.from({length:201},(_,i)=>note('n'+i))}),/200/);
+assert.throws(()=>v({version:1,notes:Array.from({length:60},(_,i)=>note('n'+i,'x','я'.repeat(20000)))}),/2 МиБ/);
+assert.deepEqual(v(JSON.parse(JSON.stringify(b.book))),b.book);
+assert.equal(v({version:1,notes:[{...note('a'),extra:'ignore'}]}).notes[0].extra,undefined);
+console.log('PASS notebook: atomic merge, duplicate IDs, portable roundtrip and resource limits');
