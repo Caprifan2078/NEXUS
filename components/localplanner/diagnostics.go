@@ -10,6 +10,7 @@ import (
 type Diagnostics struct{
  System SystemInfo `json:"system"`
  Models []ModelInfo `json:"models"`
+ Preferred string `json:"preferred,omitempty"`
  Note string `json:"note"`
 }
 func(c *Client)Inventory(ctx context.Context)([]ModelInfo,error){
