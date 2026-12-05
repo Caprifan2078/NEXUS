@@ -19,9 +19,10 @@ function knowledgeStem(token){
  }
  return token;
 }
-function rankKnowledge(notes,query,{morphology=true}={}){
+function rankKnowledge(notes,query,{morphology=true,phraseBoost=true}={}){
  if(typeof query!=='string'||query.length>KNOWLEDGE_LIMITS.query||!Array.isArray(notes)||notes.length>200)throw Error('Некорректный запрос или блокнот.');
- const tokens=[...new Set(knowledgeTerms(query).filter(t=>t.length>=2||/^\p{N}$/u.test(t)))];
+ const queryTokens=knowledgeTerms(query);
+ const tokens=[...new Set(queryTokens.filter(t=>t.length>=2||/^\p{N}$/u.test(t)))];
  const significant=tokens.filter(t=>!KNOWLEDGE_STOP.has(t));
  const terms=(significant.length?significant:tokens).slice(0,KNOWLEDGE_LIMITS.terms);
  if(!terms.length)return [];
@@ -51,11 +52,14 @@ function rankKnowledge(notes,query,{morphology=true}={}){
   return map;
  }
  const keys=[...groups.keys()];
+ // Exact contiguous phrases preserve word order and negation; not semantic inference.
+ const phrase=phraseBoost&&queryTokens.length>=2&&queryTokens.length<=8?' '+queryTokens.join(' ')+' ':null;
+ const hasPhrase=text=>!!phrase&&(' '+knowledgeTerms(text).join(' ')+' ').includes(phrase);
  let total=0;
  for(const n of notes){
   if(!n||typeof n.id!=='string'||typeof n.title!=='string'||typeof n.body!=='string'||n.title.length>120||n.body.length>20000)throw Error('Некорректная заметка.');
   total+=n.title.length+n.body.length;if(total>2*1024*1024)throw Error('Блокнот слишком большой.');
-  const title=matches(n.title);
+  const title=matches(n.title),titlePhrase=hasPhrase(n.title);
   const seen=new Set(title.keys()),chunks=[];
   for(let offset=0;offset<n.body.length||offset===0;offset+=KNOWLEDGE_LIMITS.step){
    let start=offset,end=Math.min(n.body.length,offset+KNOWLEDGE_LIMITS.chunk);
@@ -63,15 +67,15 @@ function rankKnowledge(notes,query,{morphology=true}={}){
    if(end<n.body.length&&/[\uDC00-\uDFFF]/.test(n.body[end]))end++;
    const snippet=n.body.slice(start,end),freq=matches(snippet);
    for(const t of freq.keys())seen.add(t);
-   if(freq.size||title.size)chunks.push({start,end,snippet,freq});
+   if(freq.size||title.size)chunks.push({start,end,snippet,freq,phrase:hasPhrase(snippet)});
    if(end>=n.body.length)break;
   }
   for(const t of seen)df.set(t,df.get(t)+1);
-  if(chunks.length)candidates.push({n,title,chunks});
+  if(chunks.length)candidates.push({n,title,titlePhrase,chunks});
  }
  const weight=t=>Math.log(1+(notes.length+1)/(df.get(t)+1));
  const ranked=[];
- for(const {n,title,chunks} of candidates){
+ for(const {n,title,titlePhrase,chunks} of candidates){
   let best=null;
   for(const c of chunks){
    let score=0,matched=0;
@@ -85,6 +89,7 @@ function rankKnowledge(notes,query,{morphology=true}={}){
     }
    }
    score*=matched/keys.length;
+   if(titlePhrase||c.phrase)score*=1+(titlePhrase?0.6:0)+(c.phrase?1:0);
    if(!best||score>best.score)best={id:n.id,title:n.title,start:c.start,end:c.end,text:c.snippet,score};
   }
   if(best)ranked.push(best);

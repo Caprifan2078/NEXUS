@@ -87,3 +87,34 @@ function benchmarkKnowledge(rank,baseline){
  return {before,after,queries:queries.length};
 }
 console.log('PASS Russian morphology benchmark',benchmarkKnowledge(rankKnowledge,(notes,q)=>rankKnowledge(notes,q,{morphology:false})));
+
+function challengeKnowledge(rank,baseline){
+ const notes=[
+ {id:"contract",title:"Контракты",body:"Договор поставки оборудования подписан. Срок оплаты 12 дней. Договор подписан."},
+ {id:"lease",title:"Аренда",body:"Договор аренды помещения. Срок аренды один год."},
+ {id:"invoice",title:"Счета",body:"Оплата оборудования проводится по счету. Срок оплаты 30 дней."},
+ {id:"bank",title:"Банк",body:"Платежи по кредиту и проценты."},
+ {id:"shipping",title:"Логистика",body:"Поставка товара на склад. Отгрузка в течение 5 дней."},
+ {id:"program",title:"Разработка",body:"Программа проверяет исходный код."},
+ {id:"medical",title:"Медицина",body:"Лечение пациента проводится в клинике."},
+ {id:"legal",title:"Право",body:"Суд рассмотрел дело и вынес решение."},
+ {id:"world",title:"География",body:"Страны мира и история народов."},
+ {id:"sport",title:"Спорт",body:"Тренировки спортсменов повышают выносливость."},
+ {id:"food",title:"Кухня",body:"Приготовление овощей и рыбных блюд."},
+ {id:"backup",title:"Резервирование",body:"Резервные копии защищены паролем."},
+ {id:"eng",title:"Storage",body:"Local backups are encrypted. Restore the backup from disk."},
+ {id:"neg",title:"Отмена",body:"Договор не подписан. Поставки не было."}];
+ const queries=[["срок оплаты оборудования",["contract","invoice"]],["договор аренды",["lease"]],["договор поставки оборудования",["contract"]],["поставкой товара",["shipping"]],["оплата по счету",["invoice"]],["кредиту",["bank"]],["пациентом",["medical"]],["судом",["legal"]],["народами",["world"]],["спортсменами",["sport"]],["овощами",["food"]],["паролями",["backup"]],["restore backup",["eng"]],["договор не подписан",["neg"]],["договор подписан",["contract"]],["поставки не было",["neg"]],["шифрование",["eng"]],["программа",["program"]],["программист",[]],["мировоззрение",[]],["судья",[]],["космос",[]],["правила футбола",[]],["банка",[]],["кодекс",[]]];
+ const measure=fn=>{
+  let top1=0,top4=0,noMatch=0;
+  for(const [q,ids] of queries){const r=fn(notes,q);if(!ids.length){if(!r.length)noMatch++;continue}if(ids.includes(r[0]?.id))top1++;if(r.some(x=>ids.includes(x.id)))top4++}
+  return {top1,top4,noMatch,positive:18,negative:7};
+ };
+ const before=measure(baseline),after=measure(rank);
+ if(after.top1<=before.top1||after.noMatch<before.noMatch)throw Error(JSON.stringify({before,after}));
+ for(const [q,id] of [["договор не подписан","neg"],["договор подписан","contract"]]){
+  if(rank(notes,q)[0]?.id!==id)throw Error("phrase ranking: "+q);
+ }
+ return {before,after,queries:queries.length};
+}
+console.log('PASS mixed challenge',challengeKnowledge(rankKnowledge,(notes,q)=>rankKnowledge(notes,q,{phraseBoost:false})));
