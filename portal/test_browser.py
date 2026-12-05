@@ -388,6 +388,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert audit["steps"][0]["result"]["duplicateCopies"]==1
     assert len(audit["steps"][1]["result"]["manifest"]["files"])==3
     assert audit["steps"][2]["result"]["matchedLines"]==2
+    assert audit["capture"]=={"mode":"lazy-per-file","readFiles":3,"readFailures":0,"bytes":15}
     page.locator("#auditFiles").set_input_files([{"name":"same.txt","mimeType":"text/plain","buffer":b"hello"},{"name":"same.txt","mimeType":"text/plain","buffer":b"hello"}])
     expect(page.locator("#auditSave")).to_be_disabled()
     page.locator("#auditRun").click()
