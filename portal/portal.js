@@ -79,7 +79,7 @@
  window.addEventListener('beforeunload',e=>{if(noteDirty||bookDirty){e.preventDefault();e.returnValue=''}});
  noteList();
  let docResult=null,docBusy=false,docGeneration=0;
- function clearDoc(){docResult=null;$('docSave').disabled=true;$('docRows').replaceChildren();$('docSkipped').replaceChildren()}
+ function clearDoc(){docResult=null;$('docSave').disabled=true;$('docNote').disabled=true;$('docStats').replaceChildren();$('docRows').replaceChildren();$('docSkipped').replaceChildren()}
  for(const id of ['docFiles','docQuery','docCase'])$(id).addEventListener('input',()=>{docGeneration++;clearDoc();$('docStatus').textContent='Параметры изменились. Выполните поиск.'});
  $('docCancel').onclick=()=>{docGeneration++;clearDoc();$('docStatus').textContent='Отмена…'};
  $('docRun').onclick=async()=>{
@@ -92,14 +92,16 @@
    const r=await searchNexusDocuments(Array.from($('docFiles').files),$('docQuery').value,$('docCase').checked,(n,total)=>{if(current())$('docStatus').textContent='Обработано '+n+' из '+total},()=>!current());
    if(!current()||!r)return;docResult=r;
    $('docStatus').textContent='Проверено: '+r.checked+' · Совпадающих строк: '+r.matchedLines+' · Показано: '+r.shown+' · Пропущено файлов: '+r.skipped.length+(r.truncated?' · Отчёт ограничен 500 строками.':'');
-   table('docSkipped',['Пропущенный файл','Причина'],r.skipped.map(x=>[x.file,x.reason]));
+   table('docSkipped',['Пропущенный файл','Выбор №','Причина'],r.skipped.map(x=>[x.file,x.fileIndex,x.reason]));
+   table('docStats',['Файл','Выбор №','Совпадений','Фрагментов в JSON'],r.fileStats.map(x=>[x.file,x.fileIndex,x.matchedLines,x.shown]));
    table('docRows',['Файл','Строка','Позиция','Фрагмент','Действие'],r.rows.map(x=>[x.file,x.line,x.column,x.snippet,'']));
    $('docRows').querySelectorAll('tbody tr').forEach((tr,i)=>{const b=document.createElement('button');b.type='button';b.className='secondary clip-note';b.textContent='В заметку';b.setAttribute('aria-label','В заметку: '+r.rows[i].file+', строка '+r.rows[i].line);b.onclick=()=>{if(docResult===r)draftFromMatch(r.rows[i],r.query)};tr.lastElementChild.append(b)});
-   $('docSave').disabled=false;
+   $('docSave').disabled=false;$('docNote').disabled=false;
   }catch(e){if(current())$('docStatus').textContent=e.message}
   finally{docBusy=false;for(const id of ['docFiles','docQuery','docCase','docRun'])$(id).disabled=false;$('docCancel').disabled=true;if(!current())$('docStatus').textContent='Поиск отменён.'}
  };
  $('docSave').onclick=()=>{if(docResult)download(new Blob([JSON.stringify(docResult,null,2)],{type:'application/json'}),'nexus-document-search.json')};
+ $('docNote').onclick=()=>{if(docResult)openNotebookDraft(reportNotebookDraft('search',docResult),'docStatus')};
  let diffResult=null;
  function clearDiff(){diffResult=null;$('diffSave').disabled=true;$('diffNote').disabled=true;$('diffRows').replaceChildren();$('diffStatus').textContent='Текст изменился. Выполните сравнение.'}
  for(const id of ['diffBefore','diffAfter'])$(id).addEventListener('input',clearDiff);
@@ -124,7 +126,7 @@
   t.append(tbody);root.append(t);
  }
  function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
- function invalidate(){result=null;$('saveTable').disabled=true;$('result').value='';$('quality').replaceChildren()}
+ function invalidate(){result=null;$('saveTable').disabled=true;$('qualityReport').disabled=true;$('qualityNote').disabled=true;$('result').value='';$('quality').replaceChildren()}
  function tableReading(pending){tableReadPending=pending;$('convertBtn').disabled=pending;}
  $('source').addEventListener('input',()=>{
   readGeneration++;tableReading(false);$('tableFile').value='';invalidate();$('convertStatus').textContent='Данные изменились. Выполните конвертацию.';
@@ -149,9 +151,11 @@
   const to=$('to').value;result={...convert($('source').value,$('from').value,to,$('allow').checked),to};
   $('result').value=result.text;$('convertStatus').textContent=result.rows+' строк · '+result.cols+' столбцов · '+result.bytes+' байт';
   table('quality',['Столбец','Пустые','Непустые','Похожи на формулы','Различные'],result.columnStats.map(c=>[c.name,c.blank,c.nonBlank,c.formulaLike,c.distinctAtLeast+(c.distinctCapped?'+':'')]));
-  $('saveTable').disabled=false;
+  $('saveTable').disabled=false;$('qualityReport').disabled=false;$('qualityNote').disabled=false;
  }catch(e){$('convertStatus').textContent=e.message}};
  $('saveTable').onclick=()=>{if(result)download(new Blob([result.text],{type:'text/plain;charset=utf-8'}),'nexus-table.'+(result.to==='scsv'?'csv':result.to))};
+ $('qualityReport').onclick=()=>{if(result){const {rows,cols,to,bytes,typed,danger,columnStats}=result;download(new Blob([JSON.stringify({schema:'nexus-table-quality-v1',rows,cols,to,bytes,typed,danger,columnStats},null,2)],{type:'application/json'}),'nexus-table-quality.json')}};
+ $('qualityNote').onclick=()=>{if(result)openNotebookDraft(reportNotebookDraft('quality',result),'convertStatus')};
  const opts=['prefix','suffix','find','replace','number','lower'];
  function resetRename(){entries=null;$('zipBtn').disabled=true;$('renameRows').replaceChildren();$('renameStatus').textContent='Проверьте список.'}
  for(const id of ['files',...opts])$(id).addEventListener('input',resetRename);
