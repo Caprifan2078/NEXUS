@@ -58,6 +58,32 @@ class PlannerTests(unittest.TestCase):
     def run_plan(self, task="Найди дубликаты и слово договор", model=MODEL):
         return p.generate_plan(task, model, port=self.server.server_port, timeout=2)
 
+    def test_windows_display_enumeration_is_bounded_and_name_only(self):
+        adapters = p.detect_windows_display_adapters()
+        self.assertIsInstance(adapters, list)
+        self.assertLessEqual(len(adapters), 32)
+        for adapter in adapters:
+            self.assertTrue(adapter["name"])
+            self.assertLessEqual(len(adapter["name"]), 256)
+            self.assertFalse(adapter["memoryKnown"])
+
+    def test_windows_adapter_names_are_classified_without_guessing_memory(self):
+        cases = [
+            ("NVIDIA GeForce RTX 4070", "NVIDIA"),
+            ("AMD Radeon RX 7900 XTX", "AMD"),
+            ("Intel(R) Arc Graphics", "Intel"),
+            ("Microsoft Basic Display Adapter", "Unknown"),
+        ]
+        for name, vendor in cases:
+            with self.subTest(name=name):
+                item = p.windows_display_adapter_info(name)
+                self.assertEqual(item["vendor"], vendor)
+                self.assertFalse(item["memoryKnown"])
+                self.assertFalse(item["utilizationKnown"])
+        self.assertIsNone(p.windows_display_adapter_info("Microsoft Remote Display Adapter"))
+        self.assertIsNone(p.windows_display_adapter_info("Mirroring Adapter", 0x8))
+        self.assertIsNone(p.windows_display_adapter_info("Microsoft Basic Render Driver"))
+
     def test_nvidia_smi_parser_handles_memory_and_n_a(self):
         rows = p.parse_nvidia_smi(
             '"NVIDIA GPU, Laptop", 8192, 4096, 4096, 25, 560.94\n'
