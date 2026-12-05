@@ -101,7 +101,7 @@ def normalize_plan(text):
 
 def local_request(method, path, body=None, *, port=11434, timeout=120):
     # No DNS, proxy discovery, redirects, user-supplied URLs or remote hosts.
-    if path not in ("/api/tags", "/api/chat") or method not in ("GET", "POST"):
+    if path not in ("/api/tags", "/api/chat", "/api/generate") or method not in ("GET", "POST"):
         raise PlanError("Unsupported endpoint")
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
@@ -167,6 +167,50 @@ def generate_plan(task, model, *, port=11434, timeout=120):
     if not isinstance(message, dict) or message.get("role") != "assistant" or message.get("tool_calls"):
         raise PlanError("Unexpected model response")
     return normalize_plan(message.get("content"))
+
+
+def benchmark_model(model, *, port=11434, timeout=120):
+    """Run a bounded, user-triggered local inference sample and return Ollama timings."""
+    check_local_model(model, port=port, timeout=timeout)
+    reply = local_request("POST", "/api/generate", {
+        "model": model,
+        "prompt": (
+            "Write a concise, coherent paragraph explaining why reliable software "
+            "testing matters. Continue until you have produced a useful paragraph. "
+            "Do not include a heading."
+        ),
+        "stream": False,
+        "keep_alive": "5m",
+        "options": {"temperature": 0, "seed": 42, "num_ctx": 512, "num_predict": 96},
+    }, port=port, timeout=timeout)
+    if type(reply) is not dict or reply.get("done") is not True:
+        raise PlanError("Incomplete benchmark response")
+
+    def metric(name):
+        value = reply.get(name)
+        if type(value) is not int or value < 0:
+            raise PlanError("Missing or invalid benchmark metric: " + name)
+        return value
+
+    total_ns = metric("total_duration")
+    load_ns = metric("load_duration")
+    prompt_tokens = metric("prompt_eval_count")
+    prompt_ns = metric("prompt_eval_duration")
+    output_tokens = metric("eval_count")
+    output_ns = metric("eval_duration")
+    if total_ns <= 0 or output_ns <= 0 or output_tokens < 8:
+        raise PlanError("Benchmark produced too few tokens for a useful speed estimate")
+    return {
+        "model": model,
+        "totalDurationMs": round(total_ns / 1_000_000, 2),
+        "loadDurationMs": round(load_ns / 1_000_000, 2),
+        "promptTokens": prompt_tokens,
+        "promptEvalDurationMs": round(prompt_ns / 1_000_000, 2),
+        "outputTokens": output_tokens,
+        "generationDurationMs": round(output_ns / 1_000_000, 2),
+        "tokensPerSecond": round(output_tokens * 1_000_000_000 / output_ns, 2),
+        "note": "Один локальный запуск до 96 токенов; скорость зависит от прогрева, нагрузки и настроек модели.",
+    }
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
