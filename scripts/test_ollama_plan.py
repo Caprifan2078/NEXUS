@@ -98,6 +98,31 @@ class PlannerTests(unittest.TestCase):
         self.assertFalse(intel["memoryKnown"])
         self.assertFalse(intel["utilizationKnown"])
 
+    def test_linux_drm_sysfs_does_not_accept_uint64_overflow(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            fixtures = [
+                ("vendor", "0x1002"), ("device", "0x73bf"),
+                ("mem_info_vram_total", "18446744073709551616"),
+                ("mem_info_vram_used", "1"),
+            ]
+            for filename, value in fixtures:
+                target = root / "card0" / "device" / filename
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(value, encoding="ascii")
+            adapters = p.read_linux_drm_adapters(str(root))
+        self.assertEqual(len(adapters), 1)
+        self.assertFalse(adapters[0]["memoryKnown"])
+
+    def test_detect_gpus_uses_linux_adapter_fallback_without_nvidia_smi(self):
+        adapters = [{"vendor":"AMD","name":"AMD Radeon","memoryKnown":False,"utilizationKnown":False}]
+        with patch.object(p, "detect_platform_display_adapters", return_value=adapters), \
+             patch.object(p.shutil, "which", return_value=None):
+            gpus, status, note = p.detect_gpus()
+        self.assertEqual(gpus, adapters)
+        self.assertEqual(status, "detected")
+        self.assertIn("системный интерфейс", note)
+
     def test_linux_drm_sysfs_rejects_bad_memory_metrics(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
