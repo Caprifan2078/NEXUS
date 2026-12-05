@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
-    assert page.locator("#home .home-grid a").count()==11
+    assert page.locator("#home .home-grid a").count()==12
     page.locator("#taskRequest").fill("найди одинаковые файлы")
     page.locator("#taskSuggest").click()
     assert page.locator("#taskSuggestions a").count()==1
@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#toolSearch").fill("несуществующий инструмент")
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==11
+    assert page.locator(".home-grid a:visible").count()==12
     page.locator("#home a[href='#convert']").click()
     expect(page.locator("#convert")).to_be_visible(timeout=5000)
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -312,9 +312,29 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     with page.expect_download() as d:page.locator("#invSave").click()
     report=json.loads(Path(d.value.path()).read_bytes())
     assert report["mode"]=="files" and report["count"]==1 and report["root"] is None
+    page.locator("nav a[href='#snapshotdiff']").click()
+    expect(page.locator("#snapshotdiff")).to_be_visible()
+    before=report
+    after=json.loads(json.dumps(before))
+    after["files"][0]["bytes"]=6
+    after["bytes"]=6
+    for target,data in [("sdBefore",before),("sdAfter",after)]:
+        page.locator("#"+target).set_input_files({"name":"snapshot.json","mimeType":"application/json","buffer":json.dumps(data).encode()})
+    page.locator("#sdRun").click()
+    expect(page.locator("#sdSave")).to_be_enabled()
+    with page.expect_download() as d:page.locator("#sdSave").click()
+    diff=json.loads(Path(d.value.path()).read_bytes())
+    assert diff["counts"]["size"]==1 and diff["deltaBytes"]==3
+    page.locator("#sdFilter").select_option("added")
+    expect(page.locator("#sdRows tbody tr")).to_have_count(0)
+    page.locator("#sdAfter").set_input_files({"name":"bad.json","mimeType":"application/json","buffer":b"{}"})
+    expect(page.locator("#sdSave")).to_be_disabled()
+    page.locator("#sdRun").click()
+    expect(page.locator("#sdStatus")).to_contain_text("Некорректный снимок")
+    expect(page.locator("#sdSave")).to_be_disabled()
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory","snapshotdiff"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

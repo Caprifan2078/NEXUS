@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -11,7 +11,7 @@
  function filterTools(){const q=$('toolSearch').value.toLowerCase().trim().split(/\s+/).filter(Boolean);let count=0;for(const a of tools){const hay=(a.textContent+' '+a.dataset.keywords).toLowerCase();a.hidden=!q.every(t=>hay.includes(t));if(!a.hidden)count++} $('toolCount').textContent=count?'Найдено: '+count+' из '+tools.length:'Ничего не найдено. Измените запрос.'}
  $('toolSearch').addEventListener('input',filterTools);
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';filterTools()}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
- const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок'};
+ const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков'};
  function suggestTask(){
   const root=$('taskSuggestions'),result=routeNexusTask($('taskRequest').value,{pdf:typeof readNexusPdf==='function'});
   root.replaceChildren();
@@ -28,6 +28,37 @@
  $('taskSuggest').onclick=suggestTask;
  $('taskRequest').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();suggestTask()}});
  $('taskRequest').addEventListener('input',()=>$('taskSuggestions').replaceChildren());
+ let sdReport=null,sdGeneration=0,sdBusy=false;
+ const sdLabels={added:'Появился',removed:'Отсутствует',size:'Размер',time:'Время'};
+ function resetSnapshotDiff(){
+  sdGeneration++;sdReport=null;$('sdSave').disabled=true;$('sdSummary').hidden=true;$('sdSummary').replaceChildren();$('sdRows').replaceChildren();$('sdStatus').textContent='Выбор изменился.';
+ }
+ for(const id of ['sdBefore','sdAfter'])$(id).onchange=resetSnapshotDiff;
+ function renderSnapshotDiff(){
+  if(!sdReport)return;
+  const filter=$('sdFilter').value,rows=sdReport.rows.filter(r=>filter==='all'||r.status===filter);
+  table('sdRows',['Путь','Изменение','Было, Б','Стало, Б'],rows.slice(0,200).map(r=>[r.path,sdLabels[r.status],r.beforeBytes??'—',r.afterBytes??'—']));
+  $('sdStatus').textContent='Изменений: '+sdReport.rows.length+'. В категории: '+rows.length+'. Показано: '+Math.min(rows.length,200)+'.';
+ }
+ $('sdFilter').onchange=renderSnapshotDiff;
+ $('sdRun').onclick=async()=>{
+  if(sdBusy)return;resetSnapshotDiff();const generation=sdGeneration;
+  sdBusy=true;$('sdRun').disabled=true;
+  try{
+   async function load(id){
+    const f=$(id).files[0];if(!f||f.size>SNAPSHOT_MAX_BYTES)throw Error('Выберите два снимка до 16 МиБ.');
+    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer()));
+   }
+   const a=await load('sdBefore'),b=await load('sdAfter');if(generation!==sdGeneration)return;
+   sdReport=compareInventorySnapshots(a,b);
+   for(const [name,value] of [['Появились',sdReport.counts.added],['Отсутствуют',sdReport.counts.removed],['Размер / время',sdReport.counts.size+sdReport.counts.time],['Разница, Б',sdReport.deltaBytes]]){
+    const div=document.createElement('div'),num=document.createElement('strong'),label=document.createElement('span');num.textContent=String(value);label.textContent=name;div.append(num,label);$('sdSummary').append(div)
+   }
+   $('sdSummary').hidden=false;renderSnapshotDiff();$('sdSave').disabled=false;
+  }catch(e){if(generation===sdGeneration)$('sdStatus').textContent=e.message}
+  finally{sdBusy=false;$('sdRun').disabled=false}
+ };
+ $('sdSave').onclick=()=>{if(sdReport)download(new Blob([JSON.stringify(sdReport,null,2)],{type:'application/json'}),'nexus-snapshot-diff.json')};
  let invReport=null,invMode='folder';
  function resetInventory(){
   invReport=null;$('invSave').disabled=true;$('invSummary').hidden=true;
