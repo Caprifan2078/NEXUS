@@ -53,6 +53,12 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             page.locator("#localPlannerBenchmark").click()
             expect(page.locator("#localPlannerBenchmarkStatus")).to_contain_text("Скорость генерации: 120.0 токенов/с")
             assert benchmark_calls==["mock:local"]
+            page.locator("#localPlannerModel").select_option("second:local")
+            page.locator("#localPlannerBenchmark").click()
+            expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("mock:local")
+            expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("second:local")
+            assert benchmark_calls==["mock:local","second:local"]
+            page.locator("#localPlannerModel").select_option("mock:local")
             page.locator("#auditFiles").set_input_files({"name":"private.txt","mimeType":"text/plain","buffer":b"hello"})
             page.locator("#localPlannerTask").fill("find hello")
             page.locator("#localPlannerGenerate").click()
