@@ -38,6 +38,9 @@ SYSTEM = (
 class PlanError(ValueError):
     pass
 
+class UnsupportedTask(PlanError):
+    """The model returned an explicit, structurally valid empty plan."""
+
 def unique_object(pairs):
     out = {}
     for key, value in pairs:
@@ -66,8 +69,10 @@ def normalize_plan(text):
     if type(obj) is not dict or set(obj) != {"schema", "steps"} or obj["schema"] != SCHEMA:
         raise PlanError("Invalid plan schema")
     steps = obj["steps"]
-    if type(steps) is not list or not 1 <= len(steps) <= 3:
-        raise PlanError("No supported plan or invalid number of steps")
+    if type(steps) is not list or len(steps) > 3:
+        raise PlanError("Invalid number of steps")
+    if not steps:
+        raise UnsupportedTask("Model returned an explicit empty plan")
     found = {}
     for step in steps:
         if type(step) is not dict or type(step.get("tool")) is not str:
@@ -114,9 +119,7 @@ def local_request(method, path, body=None, *, port=11434, timeout=120):
     finally:
         conn.close()
 
-def generate_plan(task, model, *, port=11434, timeout=120):
-    if type(task) is not str or not task.strip() or "\0" in task or len(task.encode("utf-8")) > MAX_TASK:
-        raise PlanError("Task must contain 1–8192 UTF-8 bytes")
+def check_local_model(model, *, port=11434, timeout=120):
     if type(model) is not str or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}", model) or "cloud" in model.lower():
         raise PlanError("Choose an explicit installed non-cloud model")
     if type(port) is not int or not 1 <= port <= 65535 or not 1 <= timeout <= 600:
@@ -128,6 +131,12 @@ def generate_plan(task, model, *, port=11434, timeout=120):
     matches = [m for m in entries if isinstance(m, dict) and m.get("name") == model]
     if len(matches) != 1 or matches[0].get("remote_host") or matches[0].get("remote_model"):
         raise PlanError("Model not installed locally or marked remote")
+    return matches[0]
+
+def generate_plan(task, model, *, port=11434, timeout=120):
+    if type(task) is not str or not task.strip() or "\0" in task or len(task.encode("utf-8")) > MAX_TASK:
+        raise PlanError("Task must contain 1–8192 UTF-8 bytes")
+    check_local_model(model, port=port, timeout=timeout)
     reply = local_request("POST", "/api/chat", {
         "model": model, "stream": False, "format": FORMAT,
         "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": task}],

@@ -60,3 +60,12 @@ Example in Windows cmd, with task.txt saved as UTF-8 and MODEL replaced by an in
 python scripts\ollama_plan.py --model MODEL < task.txt > plan.json
 ```
 Exit code 0 means validated JSON on stdout; exit code 2 means no usable plan. Paste the output into the audit panel, check the selected tools and search phrase, apply, select local files, then explicitly run. Only task text and the schema go to Ollama; no file contents or names are collected by the adapter. Model plans can be semantically wrong even if valid. This is not a general agent and never executes plans. Tests use a loopback mock server, not real inference. Python 3.10+; no pip dependencies. The timeout is a socket timeout, not a strict whole-request deadline.
+
+### Model selection benchmark (synthetic corpus v1)
+`scripts/planner_benchmark_cases.json` contains 48 synthetic tasks (24 RU, 24 EN; 12 supported and 12 unsupported per language). It covers single/multiple tools, literal text, case sensitivity, negation, ambiguity, unsupported/mixed/destructive actions and instruction injection. Expected plans are manually specified for the current three-tool contract. The corpus is a development benchmark, not an independent or comprehensive measurement of AI capability.
+
+Run against explicitly installed local models (replace MODEL_A and MODEL_B with exact names):
+```cmd
+python scripts\planner_benchmark.py --model MODEL_A --model MODEL_B > planner-benchmark.json
+```
+One to four models, 48 requests per model, sequential execution; no automatic model download or plan execution. Progress goes to stderr, final JSON to stdout. Report includes corpus and planner source SHA-256, model digest before/after when available, per-language/category metrics, and elapsed request times including installed-model checks. A digest mismatch invalidates a fair comparison. Timing includes loading and transport, not just inference; repeat runs and use comparable hardware/settings. Correctness requires exact tool set, literal query and case-sensitivity flag. Only explicit structurally valid empty plans count as refusals. Transport/malformed-response failures are errors, never correct refusals. The false-accept rate counts valid executable plans on unsupported cases. Tests validate evaluation arithmetic with synthetic oracle and deliberately incorrect outputs; those tests do not measure real model accuracy. Use cloud-disabled local Ollama; socket timeout is not a hard total runtime deadline.
