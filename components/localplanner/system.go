@@ -26,6 +26,6 @@ func assessModel(size,available uint64,known bool)string{
  if !known||available==0||size==0{return "unknown"}
  // Deliberately conservative file-size heuristic, not a promise about VRAM or runtime use.
  if size<=available/2{return "headroom"}
- if size<=available*3/4{return "tight"}
+ if size<=available-available/4{return "tight"}
  return "pressure"
 }
