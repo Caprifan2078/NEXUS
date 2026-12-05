@@ -21,6 +21,9 @@ class Ollama(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
     def do_GET(self):
+        if self.path=="/api/ps":
+            self.send_json({"models":[{"name":"mock:local","size":2048,"size_vram":1024**3,"context_length":4096}]})
+            return
         if self.path!="/api/tags":
             self.send_error(404)
             return
@@ -51,6 +54,11 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
     diagnostics=json.loads(cli.stdout)
     assert diagnostics["system"]["cpuThreads"]>=1
     assert any(item["name"]=="mock:local" for item in diagnostics["models"])
+    assert diagnostics["runtimeModelsKnown"] is True
+    assert diagnostics["runtimeModels"][0]["vramKnown"] is True
+    assert diagnostics["runtimeModels"][0]["vramBytes"]==1024**3
+    assert diagnostics["runtimeModels"][0]["contextLength"]==4096
+    assert "gpuStatus" in diagnostics["system"] and isinstance(diagnostics["system"]["gpus"],list)
     cli=subprocess.run([str(planner_exe),"-benchmark","-model","mock:local","-port",str(server.server_port),"-timeout","10"],
                        capture_output=True,text=True,encoding="utf-8",timeout=15)
     assert cli.returncode==0,cli.stderr
@@ -75,6 +83,8 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             expect(page.locator("#audit")).to_be_visible()
             expect(page.locator("#localPlannerModelsStatus")).to_contain_text("Доступно локальных моделей: 1")
             expect(page.locator("#localPlannerSystemStatus")).to_contain_text("потоков CPU")
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("mock:local")
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("VRAM")
             expect(page.locator("#localPlannerGenerate")).to_be_disabled()
             page.locator("#localPlannerModel").select_option("mock:local")
             expect(page.locator("#localPlannerModelFit")).to_contain_text("Размер файла")
