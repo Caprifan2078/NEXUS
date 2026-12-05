@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -11,7 +11,7 @@
  function filterTools(){const q=$('toolSearch').value.toLowerCase().trim().split(/\s+/).filter(Boolean);let count=0;for(const a of tools){const hay=(a.textContent+' '+a.dataset.keywords).toLowerCase();a.hidden=!q.every(t=>hay.includes(t));if(!a.hidden)count++} $('toolCount').textContent=count?'Найдено: '+count+' из '+tools.length:'Ничего не найдено. Измените запрос.'}
  $('toolSearch').addEventListener('input',filterTools);
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';filterTools()}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
- const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста'};
+ const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON'};
  function suggestTask(){
   const root=$('taskSuggestions'),result=routeNexusTask($('taskRequest').value,{pdf:typeof readNexusPdf==='function'});
   root.replaceChildren();
@@ -28,6 +28,27 @@
  $('taskSuggest').onclick=suggestTask;
  $('taskRequest').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();suggestTask()}});
  $('taskRequest').addEventListener('input',()=>$('taskSuggestions').replaceChildren());
+ let jwResult=null,jwGeneration=0,jwLoading=false;
+ function resetJSONWork(){jwGeneration++;jwResult=null;$('jwOutput').value='';$('jwStats').replaceChildren();$('jwSave').disabled=true;$('jwStatus').textContent='Входные данные изменились.'}
+ $('jwInput').addEventListener('input',resetJSONWork);$('jwMode').addEventListener('change',resetJSONWork);
+ $('jwFile').onchange=async()=>{
+  resetJSONWork();const generation=jwGeneration,file=$('jwFile').files[0];if(!file)return;
+  $('jwInput').value='';jwLoading=true;$('jwRun').disabled=true;$('jwFile').disabled=true;
+  try{
+   if(file.size>JSON_WORK_LIMIT)throw Error('Файл больше 256 КиБ.');
+   const input=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(generation!==jwGeneration)return;
+   $('jwInput').value=input;$('jwStatus').textContent='Файл прочитан. Проверьте JSON.';
+  }catch(e){if(generation===jwGeneration)$('jwStatus').textContent=e.message}
+  finally{jwLoading=false;$('jwRun').disabled=false;$('jwFile').disabled=false}
+ };
+ $('jwRun').onclick=()=>{
+  if(jwLoading)return;resetJSONWork();
+  try{const r=formatNexusJSON($('jwInput').value,$('jwMode').value);jwResult=r;$('jwOutput').value=r.text;
+   table('jwStats',['Показатель','Значение'],[['Значения',r.stats.values],['Объекты',r.stats.objects],['Массивы',r.stats.arrays],['Ключи',r.stats.keys],['Глубина',r.stats.maxDepth],['Входные байты',r.inputBytes],['Выходные байты',r.outputBytes]]);
+   $('jwStatus').textContent='JSON корректен. Оригинал не изменён.';$('jwSave').disabled=false;
+  }catch(e){$('jwStatus').textContent=e.message}
+ };
+ $('jwSave').onclick=()=>{if(jwResult)download(new Blob([jwResult.text],{type:'application/json'}),'nexus-formatted.json')};
  let twResult=null,twGeneration=0;
  function invalidateTextWork(){twGeneration++;twResult=null;$('twOutput').value='';$('twStats').replaceChildren();$('twSave').disabled=true;$('twStatus').textContent='Входные данные изменились.'}
  $('twInput').addEventListener('input',invalidateTextWork);
