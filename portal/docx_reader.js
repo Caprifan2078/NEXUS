@@ -31,9 +31,15 @@ async function readNexusDocx(bytes){
  const {flags,method,crc,compressed,plain,local}=entry;
  if(flags&~0x080e||![0,8].includes(method)||plain>NEXUS_DOCX_XML_LIMIT||!plain||!compressed||local+30>start||u32(local)!==0x04034b50)fail();
  if(u16(local+6)!==flags||u16(local+8)!==method)fail();
- if(!(flags&8)&&(u32(local+14)!==crc||u32(local+18)!==compressed||u32(local+22)!==plain))fail();
+ const localFields=[u32(local+14),u32(local+18),u32(local+22)],expectedFields=[crc,compressed,plain];
+ if(localFields.some((value,i)=>value!==expectedFields[i]&&(!(flags&8)||value!==0)))fail();
  const nameSize=u16(local+26),offset=local+30+nameSize+u16(local+28);
  if(nameSize!==target.length||offset+compressed>start||!data.subarray(local+30,local+30+nameSize).every((c,j)=>c===target.charCodeAt(j)))fail();
+ if(flags&8){
+  const descriptor=offset+compressed;
+  const matches=i=>i+12<=start&&u32(i)===crc&&u32(i+4)===compressed&&u32(i+8)===plain;
+  if(!matches(descriptor)&&!(descriptor+4<=start&&u32(descriptor)===0x08074b50&&matches(descriptor+4)))fail();
+ }
  let xmlBytes;
  const packed=data.subarray(offset,offset+compressed);
  if(method===0){if(compressed!==plain)fail();xmlBytes=packed}
