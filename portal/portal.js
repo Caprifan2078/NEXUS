@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding','tableprofile'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding','tableprofile','decimalcalc'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -36,7 +36,7 @@
  $('toolSearch').addEventListener('input',filterTools);
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';setCategory('all')}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
  filterTools();
- const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование',tableprofile:'Качество данных'};
+ const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование',tableprofile:'Качество данных',decimalcalc:'Точный калькулятор'};
  const shortcutIds=sections.filter(id=>id!=='home');
  let shortcutStorage=null;try{shortcutStorage=window.localStorage}catch(_){}
  let shortcuts=readShortcutState(shortcutStorage,shortcutIds);
@@ -94,6 +94,38 @@
  $('taskSuggest').onclick=suggestTask;
  $('taskRequest').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();suggestTask()}});
  $('taskRequest').addEventListener('input',()=>$('taskSuggestions').replaceChildren());
+ let dcResult=null;
+ function resetDecimal(){
+  dcResult=null;$('dcOutput').value='';$('dcSave').disabled=true;$('dcReuse').disabled=true;$('dcDivision').hidden=$('dcOp').value!=='divide';$('dcStatus').textContent='Входные данные изменились.';
+ }
+ for(const id of ['dcA','dcB','dcOp','dcPlaces','dcRounding'])$(id).addEventListener('input',resetDecimal);
+ $('dcRun').onclick=()=>{
+  resetDecimal();
+  try{
+   const division=$('dcOp').value==='divide',places=division?Number($('dcPlaces').value):2;
+   if(division&&$('dcPlaces').value==='')throw Error('Укажите число знаков после запятой.');
+   dcResult=calculateNexusDecimal($('dcA').value,$('dcB').value,$('dcOp').value,places,$('dcRounding').value);
+   $('dcOutput').value=dcResult.value;$('dcStatus').textContent=dcResult.exact?'Точный результат.':'Результат округлён по выбранному правилу.';$('dcSave').disabled=false;
+   try{parseNexusDecimal(dcResult.value);$('dcReuse').disabled=false}catch(_){}
+  }catch(e){$('dcStatus').textContent=e.message}
+ };
+ $('dcReuse').onclick=()=>{if(dcResult){$('dcA').value=dcResult.value;resetDecimal();$('dcStatus').textContent='Результат перенесён в A.'}};
+ $('dcSave').onclick=()=>{if(dcResult)download(new Blob([dcResult.value],{type:'text/plain;charset=utf-8'}),'nexus-decimal.txt')};
+ let deResult=null;
+ function resetExpression(){
+  deResult=null;$('deOutput').value='';$('deFraction').value='';$('deSave').disabled=true;$('deStatus').textContent='Выражение или параметры изменились.';
+ }
+ for(const id of ['deInput','dePlaces','deRounding'])$(id).addEventListener('input',resetExpression);
+ $('deRun').onclick=()=>{
+  resetExpression();
+  try{
+   if($('dePlaces').value==='')throw Error('Укажите число знаков после запятой.');
+   deResult=calculateNexusExpression($('deInput').value,Number($('dePlaces').value),$('deRounding').value);
+   $('deOutput').value=deResult.value;$('deFraction').value=deResult.fraction;$('deSave').disabled=false;
+   $('deStatus').textContent=deResult.exact?'Точный десятичный результат.':'Десятичный результат округлён. Точная дробь сохранена.';
+  }catch(e){$('deStatus').textContent=e.message}
+ };
+ $('deSave').onclick=()=>{if(deResult)download(new Blob([JSON.stringify(deResult,null,2)],{type:'application/json'}),'nexus-expression.json')};
  let tpParsed=null,tpReport=null,tpGeneration=0,tpLoading=false;
  function resetProfileReport(){
   tpReport=null;$('tpSave').disabled=true;$('tpSummary').hidden=true;$('tpSummary').replaceChildren();$('tpRows').replaceChildren();$('tpDistribution').hidden=true;$('tpHistogramColumn').replaceChildren();$('tpHistogram').replaceChildren();

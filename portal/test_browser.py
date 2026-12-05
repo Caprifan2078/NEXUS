@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
-    assert page.locator("#home .home-grid a").count()==14
+    assert page.locator("#home .home-grid a").count()==15
     page.locator("nav a[href='#notes']").click()
     expect(page.locator("#notes")).to_be_visible()
     page.locator("#notes .tool-pin-row button").click()
@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator(".home-grid a:visible").count()==0
     expect(page.locator("#toolCount")).to_contain_text("Ничего не найдено")
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==14
+    assert page.locator(".home-grid a:visible").count()==15
     assert page.locator('[data-category="all"]').get_attribute("aria-pressed")=="true"
     page.locator('[data-category="knowledge"]').click()
     assert page.locator(".home-grid a:visible").count()==4
@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#toolSearch").fill("несуществующий инструмент")
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==14
+    assert page.locator(".home-grid a:visible").count()==15
     page.locator("#toolCatalog a[href='#convert']").click()
     expect(page.locator("#convert")).to_be_visible(timeout=5000)
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -427,9 +427,50 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#tpPrepare").click()
     expect(page.locator("#tpStatus")).to_contain_text("Число полей")
     expect(page.locator("#tpSave")).to_be_disabled()
+    page.locator("nav a[href='#decimalcalc']").click()
+    expect(page.locator("#decimalcalc")).to_be_visible()
+    page.locator("#dcA").fill("0,1")
+    page.locator("#dcB").fill("0.2")
+    page.locator("#dcRun").click()
+    expect(page.locator("#dcOutput")).to_have_value("0.3")
+    with page.expect_download() as d:page.locator("#dcSave").click()
+    assert Path(d.value.path()).read_bytes()==b"0.3"
+    page.locator("#dcReuse").click()
+    expect(page.locator("#dcA")).to_have_value("0.3")
+    expect(page.locator("#dcSave")).to_be_disabled()
+    page.locator("#dcOp").select_option("divide")
+    expect(page.locator("#dcDivision")).to_be_visible()
+    page.locator("#dcA").fill("1")
+    page.locator("#dcB").fill("8")
+    page.locator("#dcRun").click()
+    expect(page.locator("#dcOutput")).to_have_value("0.12")
+    expect(page.locator("#dcStatus")).to_contain_text("округлён")
+    page.locator("#dcRounding").select_option("away")
+    page.locator("#dcRun").click()
+    expect(page.locator("#dcOutput")).to_have_value("0.13")
+    page.locator("#dcB").fill("0")
+    page.locator("#dcRun").click()
+    expect(page.locator("#dcStatus")).to_contain_text("Деление на ноль")
+    expect(page.locator("#dcSave")).to_be_disabled()
+    page.locator("#dcExpressionPanel > summary").click()
+    page.locator("#deInput").fill("1/3*3")
+    page.locator("#deRun").click()
+    expect(page.locator("#deOutput")).to_have_value("1.00")
+    expect(page.locator("#deFraction")).to_have_value("1/1")
+    page.locator("#deInput").fill("1/8")
+    expect(page.locator("#deSave")).to_be_disabled()
+    page.locator("#deRun").click()
+    expect(page.locator("#deOutput")).to_have_value("0.12")
+    expect(page.locator("#deFraction")).to_have_value("1/8")
+    with page.expect_download() as d:page.locator("#deSave").click()
+    assert json.loads(Path(d.value.path()).read_bytes())["fraction"]=="1/8"
+    page.locator("#deInput").fill("1/(2-2)")
+    page.locator("#deRun").click()
+    expect(page.locator("#deStatus")).to_contain_text("Деление на ноль")
+    expect(page.locator("#deSave")).to_be_disabled()
     for width in (320,390,768,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory","snapshotdiff","encoding","tableprofile"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory","snapshotdiff","encoding","tableprofile","decimalcalc"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
