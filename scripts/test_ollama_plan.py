@@ -58,6 +58,15 @@ class PlannerTests(unittest.TestCase):
     def run_plan(self, task="Найди дубликаты и слово договор", model=MODEL):
         return p.generate_plan(task, model, port=self.server.server_port, timeout=2)
 
+    def test_windows_display_enumeration_is_bounded_and_name_only(self):
+        adapters = p.detect_windows_display_adapters()
+        self.assertIsInstance(adapters, list)
+        self.assertLessEqual(len(adapters), 32)
+        for adapter in adapters:
+            self.assertTrue(adapter["name"])
+            self.assertLessEqual(len(adapter["name"]), 256)
+            self.assertFalse(adapter["memoryKnown"])
+
     def test_windows_adapter_names_are_classified_without_guessing_memory(self):
         cases = [
             ("NVIDIA GeForce RTX 4070", "NVIDIA"),
