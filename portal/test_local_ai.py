@@ -84,6 +84,22 @@ try:
         expect(page.locator("#noteList option")).to_have_count(1)
         page.locator("nav a[href='#home']").click()
         expect(page.locator("#home")).to_be_visible()
+        page.locator("nav a[href='#notes']").click()
+        page.locator("#noteNew").click()
+        page.locator("#noteTitle").fill("Договор поставки")
+        page.locator("#noteBody").fill("Оплата через 10 дней.")
+        page.locator("#noteSave").click()
+        page.locator("nav a[href='#home']").click()
+        page.locator("#aiQuestion").fill("Когда оплата?")
+        page.locator("#aiKnowledge summary").click()
+        page.locator("#knowledgeFind").click()
+        expect(page.locator("#knowledgeResults input")).to_have_count(1)
+        expect(page.locator("#knowledgeAsk")).to_be_disabled()
+        page.locator("#knowledgeResults input").check()
+        page.locator("#knowledgeAsk").click()
+        expect(page.locator("#aiAnswer")).to_have_text("<svg onload=alert(1)> Привет")
+        assert "Оплата через 10 дней." in calls[-1] and "Когда оплата?" in calls[-1]
+        assert "Несохранённая заметка" not in calls[-1]
         page.locator("#aiQuestion").fill("bad route")
         expect(page.locator("#aiToNote")).to_be_disabled()
         page.locator("#aiRoute").click()
@@ -95,7 +111,7 @@ try:
         expect(page.locator("#home")).to_be_visible()
         page.locator("#aiSuggestion a").click()
         expect(page.locator("#notes")).to_be_visible()
-        assert calls==["Привет","bad route","Создай заметку"],calls
+        assert len(calls)==4 and calls[0]=="Привет" and calls[2:]==["bad route","Создай заметку"],calls
         assert not errors,errors
         assert not blocked,blocked
         assert page.evaluate("()=>document.documentElement.scrollWidth<=innerWidth")

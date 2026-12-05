@@ -30,6 +30,8 @@
  $('taskRequest').addEventListener('input',()=>$('taskSuggestions').replaceChildren());
  let notebook={version:1,notes:[]},noteId=null,noteDirty=false,bookDirty=false,noteBusy=false,backupPending=false;
  const noteMsg=s=>$('noteStatus').textContent=s;
+ document.addEventListener('nexus-knowledge-search',e=>{const d=e.detail;if(!d||typeof d.query!=='string')return;try{d.results=rankKnowledge(notebook.notes,d.query)}catch(err){d.error=err.message}});
+ function knowledgeChanged(){document.dispatchEvent(new Event('nexus-knowledge-changed'))}
  function noteControls(){
   $('noteSave').disabled=noteBusy||!noteDirty;
   $('noteExport').disabled=noteBusy||noteDirty;
@@ -79,10 +81,10 @@
  $('noteSave').onclick=()=>{if(noteBusy||!noteDirty)return;try{
   const id=noteId||crypto.randomUUID();
   notebook=writeNotebookNote(notebook,{id,title:$('noteTitle').value,body:$('noteBody').value});
-  bookDirty=true;backupPending=false;noteOpen(id);noteMsg('Сохранено в памяти страницы. Скачайте блокнот JSON для постоянного хранения.');
+  bookDirty=true;backupPending=false;knowledgeChanged();noteOpen(id);noteMsg('Сохранено в памяти страницы. Скачайте блокнот JSON для постоянного хранения.');
  }catch(e){noteMsg(e.message)}};
  $('noteDelete').onclick=()=>{if(noteBusy||noteDirty||!noteId||!window.confirm('Удалить выбранную заметку из блокнота?'))return;
-  notebook={version:1,notes:notebook.notes.filter(n=>n.id!==noteId)};bookDirty=true;backupPending=false;noteOpen(null);noteMsg('Удалено из памяти. Ранее скачанные файлы не изменены. Скачайте обновлённый блокнот.')};
+  notebook={version:1,notes:notebook.notes.filter(n=>n.id!==noteId)};bookDirty=true;backupPending=false;knowledgeChanged();noteOpen(null);noteMsg('Удалено из памяти. Ранее скачанные файлы не изменены. Скачайте обновлённый блокнот.')};
  $('noteWriteFile').onclick=async()=>{
   if(noteBusy||noteDirty||typeof window.showSaveFilePicker!=='function')return;
   noteBusy=true;noteControls();
@@ -104,7 +106,7 @@
    if(f.size>NOTE_LIMITS.bytes)throw Error('Лимит JSON: 2 МиБ.');
    const bytes=await f.arrayBuffer();if(bytes.byteLength!==f.size)throw Error('Размер файла изменился.');
    const incoming=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
-   const r=mergeNotebooks(notebook,incoming);notebook=r.book;if(r.added){bookDirty=true;backupPending=false;}
+   const r=mergeNotebooks(notebook,incoming);notebook=r.book;if(r.added){bookDirty=true;backupPending=false;knowledgeChanged();}
    noteList();noteMsg('Добавлено заметок: '+r.added+'. Существующие записи не перезаписаны.');
   }catch(e){noteMsg('Импорт не выполнен: '+e.message)}
   finally{$('noteImport').value='';noteBusy=false;noteControls()}
