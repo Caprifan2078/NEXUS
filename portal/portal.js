@@ -63,7 +63,7 @@
  }
  document.addEventListener('nexus-ai-note',e=>{
   const d=e.detail;if(!d||typeof d.question!=='string'||typeof d.answer!=='string'||typeof d.model!=='string')return;
-  try{const draft=buildAINoteDraft(d.model,d.question,d.answer);d.accepted=openNoteDraft(draft.title,draft.body,'Черновик из локального ИИ.')}catch(e){d.accepted=false;noteMsg(e.message)}
+  try{const draft=buildAINoteDraft(d.model,d.question,d.answer,d.context);d.accepted=openNoteDraft(draft.title,draft.body,'Черновик из локального ИИ.')}catch(e){d.accepted=false;noteMsg(e.message)}
  });
  function draftFromMatch(row,query){
   if(noteBusy){$('docStatus').textContent='Импорт блокнота ещё выполняется.';return}
