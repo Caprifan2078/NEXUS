@@ -5,12 +5,37 @@
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
+  const nav=document.querySelector('nav'),current=nav.querySelector('[aria-current=page]');
+  if(current&&nav.scrollWidth>nav.clientWidth){const a=current.getBoundingClientRect(),b=nav.getBoundingClientRect();if(a.left<b.left||a.right>b.right)nav.scrollLeft+=a.left-b.left}
  }
  window.addEventListener('hashchange',navigate);navigate();
  const tools=Array.from(document.querySelectorAll('.home-grid a'));
- function filterTools(){const q=$('toolSearch').value.toLowerCase().trim().split(/\s+/).filter(Boolean);let count=0;for(const a of tools){const hay=(a.textContent+' '+a.dataset.keywords).toLowerCase();a.hidden=!q.every(t=>hay.includes(t));if(!a.hidden)count++} $('toolCount').textContent=count?'Найдено: '+count+' из '+tools.length:'Ничего не найдено. Измените запрос.'}
+ const toolGroups=Array.from(document.querySelectorAll('.tool-group'));
+ const categoryButtons=Array.from(document.querySelectorAll('.category-filter button'));
+ let activeCategory='all';
+ function normalizedToolText(s){return s.normalize('NFKC').toLowerCase().replace(/ё/g,'е')}
+ function filterTools(){
+  const q=normalizedToolText($('toolSearch').value).trim().split(/\s+/).filter(Boolean);let count=0;
+  for(const group of toolGroups){
+   let visible=0;
+   for(const a of group.querySelectorAll('a')){
+    const hay=normalizedToolText(a.textContent+' '+a.dataset.keywords);
+    a.hidden=(activeCategory!=='all'&&group.dataset.group!==activeCategory)||!q.every(t=>hay.includes(t));
+    if(!a.hidden){count++;visible++}
+   }
+   group.hidden=visible===0;
+  }
+  $('toolCount').textContent=count?(q.length||activeCategory!=='all'?'Найдено: '+count+' из '+tools.length:'Доступно: '+tools.length+' инструментов'):'Ничего не найдено. Измените запрос или категорию.';
+ }
+ function setCategory(category){
+  activeCategory=category;
+  for(const button of categoryButtons)button.setAttribute('aria-pressed',String(button.dataset.category===category));
+  filterTools();
+ }
+ for(const button of categoryButtons)button.onclick=()=>setCategory(button.dataset.category);
  $('toolSearch').addEventListener('input',filterTools);
- $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';filterTools()}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
+ $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';setCategory('all')}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
+ filterTools();
  const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков'};
  function suggestTask(){
   const root=$('taskSuggestions'),result=routeNexusTask($('taskRequest').value,{pdf:typeof readNexusPdf==='function'});

@@ -23,6 +23,27 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
     assert page.locator("#home .home-grid a").count()==12
+    assert page.locator("#toolCatalog .tool-group:visible").count()==3
+    page.locator('[data-category="files"]').click()
+    assert page.locator(".home-grid a:visible").count()==5
+    assert page.locator('[data-category="files"]').get_attribute("aria-pressed")=="true"
+    page.locator("#toolSearch").fill("снимки")
+    assert page.locator(".home-grid a:visible").count()==1
+    page.locator("#toolSearch").press("Enter")
+    expect(page.locator("#snapshotdiff")).to_be_visible()
+    page.locator("nav a[href='#home']").click()
+    page.locator('[data-category="data"]').click()
+    assert page.locator(".home-grid a:visible").count()==0
+    expect(page.locator("#toolCount")).to_contain_text("Ничего не найдено")
+    page.locator("#toolSearch").press("Escape")
+    assert page.locator(".home-grid a:visible").count()==12
+    assert page.locator('[data-category="all"]').get_attribute("aria-pressed")=="true"
+    page.locator('[data-category="knowledge"]').click()
+    assert page.locator(".home-grid a:visible").count()==4
+    page.locator('[data-category="all"]').click()
+    page.locator("#toolSearch").fill("ＪＳＯＮ")
+    assert page.locator(".home-grid a:visible").count()==2
+    page.locator("#toolSearch").press("Escape")
     page.locator("#taskRequest").fill("найди одинаковые файлы")
     page.locator("#taskSuggest").click()
     assert page.locator("#taskSuggestions a").count()==1
@@ -332,13 +353,16 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#sdRun").click()
     expect(page.locator("#sdStatus")).to_contain_text("Некорректный снимок")
     expect(page.locator("#sdSave")).to_be_disabled()
-    for width in (390,1280):
+    for width in (320,390,768,1280):
         page.set_viewport_size({"width":width,"height":844})
         for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory","snapshotdiff"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert page.locator("nav a[aria-current=page]").count()==1
+            assert page.locator("nav a[aria-current=page]").get_attribute("href")=="#"+name
+            if width<=390:
+                assert page.locator("nav").evaluate("(e)=>e.scrollWidth>e.clientWidth")
             page.screenshot(path=f"portal-{'standalone' if len(sys.argv)>1 else 'source'}-{width}-{name}.png",full_page=True)
         if width==390:
             assert page.locator("#hashRows tbody tr").first.evaluate("(e)=>getComputedStyle(e).display")=="grid"
