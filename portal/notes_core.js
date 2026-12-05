@@ -28,4 +28,18 @@ function writeNotebookNote(book,n){
 function filterNotebook(book,query){
  const q=query.toLowerCase();return book.notes.filter(n=>n.title.toLowerCase().includes(q)||n.body.toLowerCase().includes(q));
 }
-if(typeof module!=='undefined')module.exports={NOTE_LIMITS,validateNotebook,mergeNotebooks,writeNotebookNote,filterNotebook};
+// Fit UTF-16 limits without breaking a surrogate pair; mark all truncation.
+function clipNoteText(text,limit,suffix='…'){
+ if(text.length<=limit)return text;
+ if(suffix.length>limit)return '';
+ let end=limit-suffix.length;
+ if(end>0&&/[\uD800-\uDBFF]/.test(text[end-1]))end--;
+ return text.slice(0,end)+suffix;
+}
+function buildAINoteDraft(model,question,answer){
+ if(typeof model!=='string'||!model.trim()||model.length>128||typeof question!=='string'||!question.trim()||question.length>8000||typeof answer!=='string'||!answer.trim())throw Error('Некорректный ответ ИИ.');
+ const prefix='Модель: '+model+'\nВопрос: '+question+'\n\nОтвет (не проверен):\n';
+ const body=prefix+clipNoteText(answer,NOTE_LIMITS.body-prefix.length,'\n[Ответ сокращён для заметки.]');
+ return {title:clipNoteText('Ответ ИИ: '+question,NOTE_LIMITS.title),body};
+}
+if(typeof module!=='undefined')module.exports={NOTE_LIMITS,validateNotebook,mergeNotebooks,writeNotebookNote,filterNotebook,buildAINoteDraft};

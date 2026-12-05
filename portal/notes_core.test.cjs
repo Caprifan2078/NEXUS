@@ -15,3 +15,20 @@ assert.throws(()=>v({version:1,notes:Array.from({length:60},(_,i)=>note('n'+i,'x
 assert.deepEqual(v(JSON.parse(JSON.stringify(b.book))),b.book);
 assert.equal(v({version:1,notes:[{...note('a'),extra:'ignore'}]}).notes[0].extra,undefined);
 console.log('PASS notebook: atomic merge, duplicate IDs, portable roundtrip and resource limits');
+
+function testAINoteDraft(build){
+ const check=(ok,message)=>{if(!ok)throw Error(message)};
+ const x=build('model','Привет','<svg onload=alert(1)>');
+ check(x.title==='Ответ ИИ: Привет','title');
+ check(x.body==='Модель: model\nВопрос: Привет\n\nОтвет (не проверен):\n<svg onload=alert(1)>','provenance');
+ const q='я'.repeat(8000),long=build('model',q,'🌍'.repeat(12000));
+ check(long.title.length<=120&&long.title.endsWith('…'),'title bounds');
+ check(long.body.length<=20000&&long.body.includes(q)&&long.body.endsWith('[Ответ сокращён для заметки.]'),'body bounds');
+ check(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(long.body),'surrogate');
+ let rejected=0;
+ for(const args of [['','x','y'],['a'.repeat(129),'x','y'],['m','','y'],['m','x'.repeat(8001),'y'],['m','x',''],['m','x',null]]){try{build(...args)}catch(_){rejected++}}
+ check(rejected===6,'invalid inputs');
+ return {validCases:2,rejected};
+}
+
+console.log('PASS AI notebook draft',testAINoteDraft(require('./notes_core.js').buildAINoteDraft));
