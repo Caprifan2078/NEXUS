@@ -73,6 +73,7 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   if discovery||diagnostics{
    if diagnostics{
     result,e:=backend.Diagnostics(ctx)
+    if e==nil{for _,item:=range result.Models{if item.Name==preferred{result.Preferred=preferred;break}}}
     if e!=nil{fail(503,"Не удалось проверить оборудование и локальные модели.");return}
     send(200,result);return
    }
