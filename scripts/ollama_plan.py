@@ -38,6 +38,9 @@ SYSTEM = (
 class PlanError(ValueError):
     pass
 
+class UnsupportedTask(PlanError):
+    """The model returned an explicit, structurally valid empty plan."""
+
 def unique_object(pairs):
     out = {}
     for key, value in pairs:
@@ -66,8 +69,10 @@ def normalize_plan(text):
     if type(obj) is not dict or set(obj) != {"schema", "steps"} or obj["schema"] != SCHEMA:
         raise PlanError("Invalid plan schema")
     steps = obj["steps"]
-    if type(steps) is not list or not 1 <= len(steps) <= 3:
-        raise PlanError("No supported plan or invalid number of steps")
+    if type(steps) is not list or len(steps) > 3:
+        raise PlanError("Invalid number of steps")
+    if not steps:
+        raise UnsupportedTask("Model returned an explicit empty plan")
     found = {}
     for step in steps:
         if type(step) is not dict or type(step.get("tool")) is not str:
