@@ -293,7 +293,8 @@ def get_diagnostics(*, port=11434, timeout=5):
     """Return local hardware, installed-model and read-only Ollama runtime telemetry."""
     if type(port) is not int or not 1 <= port <= 65535 or type(timeout) is not int or not 1 <= timeout <= 600:
         raise PlanError("Invalid local connection settings")
-    installed = list_local_models(port=port, timeout=timeout)
+    request_timeout = min(timeout, 3)
+    installed = list_local_models(port=port, timeout=request_timeout)
     total, available, memory_known = _physical_memory()
     gpus, gpu_status, gpu_note = detect_gpus()
     system = {
@@ -317,7 +318,7 @@ def get_diagnostics(*, port=11434, timeout=5):
     runtime_known = True
     runtime_note = ""
     try:
-        running = _runtime_models(port=port, timeout=min(timeout, 5))
+        running = _runtime_models(port=port, timeout=request_timeout)
     except PlanError:
         running, runtime_known = [], False
         runtime_note = "Не удалось получить состояние загруженных моделей Ollama; фактическое использование VRAM пока неизвестно."
