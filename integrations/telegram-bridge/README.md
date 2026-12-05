@@ -16,3 +16,6 @@ Ollama использует локальные GET /api/tags и POST /api/chat (
 Нужны Go 1.23+, Telegram bot token от BotFather, Ollama на том же ПК и заранее установленные модели. Переменные: NEXUS_TELEGRAM_BOT_TOKEN (обяз.), NEXUS_TELEGRAM_ALLOWED_CHAT_IDS (обяз., до 8 приватных ID), NEXUS_TELEGRAM_DEFAULT_MODEL (необяз.), NEXUS_OLLAMA_URL (необяз., по умолчанию http://127.0.0.1:11434).
 
 Сначала отправьте боту /start, затем выполните go run . discover и добавьте выведенный ID в allowlist. После этого запустите go run . На Windows можно использовать run-windows.ps1: он запрашивает токен скрытым вводом. Тесты работают только с локальными mock HTTP-серверами.
+
+## Локальный режим без Telegram
+Из каталога интеграции: `go run . local models` выводит доступные модели, `go run . local ask MODEL` читает вопрос из UTF-8 stdin до EOF. Например, в PowerShell 7: `"Объясни SHA-256" | go run . local ask qwen:4b` (имя должно точно совпадать с выводом models). Telegram token и allowlist не нужны. Неизвестные модели отклоняются, автоматической загрузки моделей, файлового доступа или истории нет. Клиент подключается только к локальному Ollama; для гарантии отсутствия внешней передачи отключите cloud в Ollama и ограничьте его сеть. Новый CLI покрыт модульными тестами с подставным клиентом; качество реальной модели не измерено.
