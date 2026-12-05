@@ -2,7 +2,7 @@
 from pathlib import Path
 import io
 import json
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright,expect
 from reportlab.pdfgen import canvas
 from reportlab.lib.pdfencrypt import StandardEncryption
 
@@ -46,7 +46,7 @@ with sync_playwright() as p:
     ])
     page.locator("#docQuery").fill("Contract")
     page.locator("#docRun").click()
-    page.wait_for_function("!document.getElementById('docSave').disabled",timeout=100000)
+    expect(page.locator("#docSave")).to_be_enabled(timeout=100000)
     with page.expect_download() as d:page.locator("#docSave").click()
     report=json.loads(Path(d.value.path()).read_bytes())
     assert report["checked"]==1 and report["matchedLines"]==2,report

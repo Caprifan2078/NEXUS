@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("nav a[href='#duplicates']").click()
     page.locator("#dupFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":b"alpha"},{"name":"copy.txt","mimeType":"text/plain","buffer":b"alpha"},{"name":"other.txt","mimeType":"text/plain","buffer":b"bravo"},{"name":"empty.txt","mimeType":"text/plain","buffer":b""},{"name":"empty-copy.txt","mimeType":"text/plain","buffer":b""}])
     page.locator("#dupScan").click()
-    page.wait_for_function("!document.getElementById('dupSave').disabled")
+    expect(page.locator("#dupSave")).to_be_enabled(timeout=30000)
     assert page.locator("#dupRows tbody tr").count()==4
     with page.expect_download() as d:page.locator("#dupSave").click()
     report=json.loads(Path(d.value.path()).read_text(encoding='utf-8'))
@@ -68,7 +68,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("nav a[href='#integrity']").click()
     page.locator("#hashFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":b"alpha"},{"name":"b.txt","mimeType":"text/plain","buffer":b"beta"}])
     page.locator("#hashRun").click()
-    page.wait_for_function("!document.getElementById('hashSave').disabled")
+    expect(page.locator("#hashSave")).to_be_enabled(timeout=30000)
     with page.expect_download() as d:page.locator("#hashSave").click()
     manifest=Path(d.value.path()).read_bytes()
     import hashlib
@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#hashManifest").set_input_files({"name":"manifest.json","mimeType":"application/json","buffer":manifest})
     page.locator("#hashFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":b"changed"},{"name":"c.txt","mimeType":"text/plain","buffer":b"gamma"}])
     page.locator("#hashRun").click()
-    page.wait_for_function("!document.getElementById('hashSave').disabled")
+    expect(page.locator("#hashSave")).to_be_enabled(timeout=30000)
     assert [r.inner_text() for r in page.locator("#hashRows tbody tr td:nth-child(2)").all()]==["Изменён","Новый","Отсутствует"]
     page.locator("nav a[href='#convert']").click()
     assert page.locator("#source").input_value()=="x,y\n=1,2"
@@ -86,11 +86,11 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator("#hashRows tbody tr").count()==3
     page.locator("#hashManifest").set_input_files({"name":"bad.json","mimeType":"application/json","buffer":b"null"})
     page.locator("#hashRun").click()
-    page.wait_for_function("document.getElementById('hashStatus').textContent.includes('Неверный формат')")
+    expect(page.locator("#hashStatus")).to_contain_text("Неверный формат",timeout=30000)
     assert page.locator("#hashSave").is_disabled()
     page.locator("#hashManifest").set_input_files({"name":"manifest.json","mimeType":"application/json","buffer":manifest})
     page.locator("#hashRun").click()
-    page.wait_for_function("!document.getElementById('hashSave').disabled")
+    expect(page.locator("#hashSave")).to_be_enabled(timeout=30000)
     page.locator("nav a[href='#textdiff']").click()
     page.locator("#diffBefore").fill("Привет\nстарый")
     page.locator("#diffAfter").fill("Привет\n<svg onload=alert(1)>")
@@ -107,7 +107,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#docFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":"Привет\nМИР".encode()},{"name":"b.txt","mimeType":"text/plain","buffer":"мир".encode()}])
     page.locator("#docQuery").fill("мир")
     page.locator("#docRun").click()
-    page.wait_for_function("!document.getElementById('docSave').disabled")
+    expect(page.locator("#docSave")).to_be_enabled(timeout=30000)
     assert page.locator("#docRows tbody tr").count()==2
     with page.expect_download() as d:page.locator("#docSave").click()
     report=json.loads(Path(d.value.path()).read_text(encoding='utf-8'))
@@ -122,13 +122,13 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator("#noteList option").count()==1
     page.evaluate("window.nexusTestSaveMode='cancel'")
     page.locator("#noteWriteFile").click()
-    page.wait_for_function("document.getElementById('noteStatus').textContent.includes('отменено')")
+    expect(page.locator("#noteStatus")).to_contain_text("отменено",timeout=30000)
     page.evaluate("window.nexusTestSaveMode='corrupt'")
     page.locator("#noteWriteFile").click()
-    page.wait_for_function("document.getElementById('noteStatus').textContent.includes('не подтверждена')")
+    expect(page.locator("#noteStatus")).to_contain_text("не подтверждена",timeout=30000)
     page.evaluate("window.nexusTestSaveMode='ok'")
     page.locator("#noteWriteFile").click()
-    page.wait_for_function("document.getElementById('noteStatus').textContent.includes('записан и проверен')")
+    expect(page.locator("#noteStatus")).to_contain_text("записан и проверен",timeout=30000)
     saved=page.evaluate("async()=>JSON.parse(await window.nexusTestSaved.text())")
     assert saved["notes"][0]["body"]=="Привет <svg onload=alert(1)>"
     with page.expect_download() as d:page.locator("#noteExport").click()
@@ -144,16 +144,16 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator("#noteList option").count()==1
     page.locator("#noteQuery").fill("")
     page.locator("#noteImport").set_input_files({"name":"notes.json","mimeType":"application/json","buffer":backup})
-    page.wait_for_function("document.getElementById('noteStatus').textContent.includes('Добавлено заметок: 0')")
+    expect(page.locator("#noteStatus")).to_contain_text("Добавлено заметок: 0",timeout=30000)
     book["notes"][0]["title"]="Конфликт"
     page.locator("#noteImport").set_input_files({"name":"conflict.json","mimeType":"application/json","buffer":json.dumps(book).encode()})
-    page.wait_for_function("document.getElementById('noteStatus').textContent.includes('Конфликт ID')")
+    expect(page.locator("#noteStatus")).to_contain_text("Конфликт ID",timeout=30000)
     assert page.locator("#noteList option").first.inner_text()=="Договор"
     page.once("dialog",lambda d:d.accept())
     page.locator("#noteDelete").click()
     assert page.locator("#noteList option").count()==0
     page.locator("#noteImport").set_input_files({"name":"notes.json","mimeType":"application/json","buffer":backup})
-    page.wait_for_function("document.getElementById('noteStatus').textContent.includes('Добавлено заметок: 1')")
+    expect(page.locator("#noteStatus")).to_contain_text("Добавлено заметок: 1",timeout=30000)
     assert page.locator("#noteList option").count()==1
     with page.expect_download() as d:page.locator("#noteExport").click()
     page.locator("#noteBackupConfirm").click()
@@ -176,7 +176,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#docQuery").fill("Договор")
     page.locator("#docCase").uncheck()
     page.locator("#docRun").click()
-    page.wait_for_function("!document.getElementById('docSave').disabled")
+    expect(page.locator("#docSave")).to_be_enabled(timeout=30000)
     with page.expect_download() as d:page.locator("#docSave").click()
     word=json.loads(Path(d.value.path()).read_bytes())
     assert word["checked"]==2 and word["matchedLines"]==4 and len(word["skipped"])==5
@@ -188,7 +188,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("nav a[href='#docsearch']").click()
     page.locator("#docCase").uncheck()
     page.locator("#docRun").click()
-    page.wait_for_function("!document.getElementById('docSave').disabled")
+    expect(page.locator("#docSave")).to_be_enabled(timeout=30000)
     page.locator("#docRows .clip-note").first.click()
     expect(page.locator("#notes")).to_be_visible(timeout=5000)
     assert "a.txt" in page.locator("#noteBody").input_value()
