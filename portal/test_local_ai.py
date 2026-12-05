@@ -91,7 +91,7 @@ try:
         page.locator("#noteSave").click()
         page.locator("nav a[href='#home']").click()
         page.locator("#aiQuestion").fill("Когда оплата?")
-        page.locator("#aiKnowledge summary").click()
+        page.locator("#aiKnowledge > summary").click()
         page.locator("#knowledgeFind").click()
         expect(page.locator("#knowledgeResults input")).to_have_count(1)
         expect(page.locator("#knowledgeAsk")).to_be_disabled()
