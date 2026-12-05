@@ -114,6 +114,15 @@ try:
         assert len(embed_calls)==1 and len(embed_calls[0])==3 and embed_calls[0][0]=="денежное обязательство"
         page.locator("#knowledgeResults input").nth(0).uncheck()
         expect(page.locator("#semanticResults li")).to_have_count(0)
+        page.once("dialog",lambda d:d.dismiss())
+        page.locator("#semanticFull").click()
+        assert len(embed_calls)==1
+        page.once("dialog",lambda d:d.accept())
+        page.locator("#semanticFull").click()
+        expect(page.locator("#knowledgeStatus")).to_contain_text("Лучшие фрагменты полного текста")
+        assert len(embed_calls)==2
+        expect(page.locator("#knowledgeResults input:checked")).to_have_count(0)
+        expect(page.locator("#knowledgeAsk")).to_be_disabled()
         page.locator("#aiQuestion").fill("договорами")
         page.locator("#knowledgeMorphology").uncheck()
         page.locator("#knowledgeFind").click()

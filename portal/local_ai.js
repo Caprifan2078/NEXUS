@@ -4,7 +4,7 @@
  const token=document.querySelector('meta[name="nexus-local-token"]').content;
  const status=$('aiStatus'),answer=$('aiAnswer'),suggestion=$('aiSuggestion'),model=$('aiModel'),question=$('aiQuestion');
  const labels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки'};
- let active=null,lastAnswer=null,knowledge=[],documentSources=[],preparedContext=null,browsePage=null,browsePages=0,semanticBatch=null,semanticResultKey='';
+ let active=null,lastAnswer=null,knowledge=[],documentSources=[],preparedContext=null,browsePage=null,browsePages=0,semanticBatch=null,semanticResultKey='',fullScanActive=false;
  const semanticModel=$('semanticModel');
  function invalidateSemantic(){semanticResultKey='';$('semanticResults').replaceChildren();}
  const knowledgeStatus=$('knowledgeStatus'),knowledgeRoot=$('knowledgeResults');
@@ -45,6 +45,7 @@
   if(count&&semanticModel.value&&question.value.trim())try{semanticBatch=prepareSemanticBatch(semanticModel.value,question.value,sources)}catch(e){$('semanticBudget').textContent+=' · '+e.message}
   if(semanticResultKey&&semanticResultKey!==JSON.stringify(semanticBatch))invalidateSemantic();
   $('semanticRun').disabled=!!active||!semanticBatch;
+  $('semanticFull').disabled=!!active||!semanticModel.value||length===0||length>1000||!sources.some(s=>s.kind!=='document');
   preparedContext=null;
   $('knowledgePayload').textContent='';
   $('knowledgeBudget').textContent='Выбрано источников: '+count+' / 4';
@@ -136,6 +137,37 @@
    }
   });
  };
+ $('semanticFull').onclick=async()=>{
+  if(active)return;
+  const ids=selectedKnowledge().filter(s=>s.kind!=='document').map(s=>s.id);
+  const detail={ids};document.dispatchEvent(new CustomEvent('nexus-knowledge-full-scan',{detail}));
+  let batches;try{
+   if(detail.error)throw Error(detail.error);
+   batches=prepareFullNoteBatches(semanticModel.value,question.value,detail.chunks);
+  }catch(e){status.textContent=e.message;return}
+  if(!confirm('Передать локальной модели эмбеддингов полный текст '+ids.length+' выбранных заметок ('+detail.chunks.length+' фрагментов, '+batches.length+' запросов)? Документы не отправляются.'))return;
+  invalidateSemantic();lastAnswer=null;answer.textContent='';suggestion.replaceChildren();
+  const controller=new AbortController();active=controller;fullScanActive=true;controls();
+  const timer=setTimeout(()=>controller.abort(),300000);
+  status.textContent='Семантический поиск: 0 / '+batches.length;
+  try{
+   const result=await scanFullNotes(batches,async payload=>{
+    const response=await fetch('/api/semantic',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Token':token},body:JSON.stringify(payload),signal:controller.signal,credentials:'omit',redirect:'error'});
+    if(!response.ok)throw Error('HTTP '+response.status);
+    return response.json();
+   },()=>controller.signal.aborted,(done,total)=>{status.textContent='Семантический поиск: '+done+' / '+total});
+   if(!result||controller.signal.aborted)return;
+   clearKnowledge();for(const input of docRoot.querySelectorAll('input'))input.checked=false;
+   renderKnowledge(result);
+   knowledgeStatus.textContent='Лучшие фрагменты полного текста: '+result.length+'. Отметьте источники для ответа.';
+   for(const [i,item] of result.entries()){
+    const label=knowledgeRoot.querySelectorAll('label')[i];
+    const info=document.createElement('p');info.textContent='Близость '+item.score.toFixed(3)+' · позиция '+item.start;label.append(info)
+   }
+   status.textContent='Полный поиск завершён. Источники не выбраны автоматически.';
+  }catch(e){status.textContent=controller.signal.aborted?'Полный поиск отменён.':'Полный поиск не завершён: '+e.message}
+  finally{clearTimeout(timer);if(controller.signal.aborted)status.textContent='Полный поиск отменён.';fullScanActive=false;active=null;controls()}
+ };
  $('knowledgeAsk').onclick=()=>{
   if(active||!preparedContext)return;
   const snapshot={...preparedContext};
@@ -145,7 +177,7 @@
   });
  };
  $('knowledgeMorphology').addEventListener('change',()=>{clearKnowledge();controls()});
- document.addEventListener('nexus-knowledge-changed',()=>{clearKnowledge();controls()});
+ document.addEventListener('nexus-knowledge-changed',()=>{if(fullScanActive&&active)active.abort();clearKnowledge();controls()});
  $('aiRoute').onclick=()=>call('/api/route',{model:model.value,question:question.value},r=>{
   if(!Object.prototype.hasOwnProperty.call(labels,r.answer)){answer.textContent='Выберите инструмент вручную.';return}
   const link=document.createElement('a');link.href='#'+r.answer;link.textContent='Открыть раздел: '+labels[r.answer];suggestion.append(link);

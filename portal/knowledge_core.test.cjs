@@ -136,3 +136,29 @@ function testSemanticUI(browse,prepare,validate,utf8){
  return {valid:6,rejected};
 }
 const semUI=require('./knowledge_core.js');console.log('PASS semantic UI',testSemanticUI(semUI.browseKnowledge,semUI.prepareSemanticBatch,semUI.validateSemanticHits,semUI.knowledgeUTF8Length));
+
+async function testFullNoteScan(plan,batches,scan){
+ const check=(v,m)=>{if(!v)throw Error(m)};
+ const notes=[{id:'a',title:'Договор',body:'x'.repeat(15000)+' 🌍 Срок оплаты 12 дней.'},{id:'b',title:'Погода',body:'Дождь.'}];
+ const chunks=plan(notes,['a','b']);
+ check(chunks.length>16&&chunks.length<=64,'multiple batches');
+ check(chunks.filter(x=>x.id==='a').at(-1).end===notes[0].body.length,'full tail covered');
+ check(chunks.every(x=>notes.find(n=>n.id===x.id).body.slice(x.start,x.end)===x.text),'exact offsets');
+ const prepared=batches('embed:latest','Когда оплатить?',chunks);
+ let calls=0;
+ const request=async p=>{calls++;return {hits:p.candidates.map((text,index)=>({index,score:text.includes('12 дней')?1:0})).sort((a,b)=>b.score-a.score)}};
+ const result=await scan(prepared,request);
+ check(calls===prepared.length&&calls>1,'all batches requested');
+ check(result.length===2&&result[0].id==='a'&&result[0].text.includes('12 дней'),'late answer ranks first');
+ let progress=0;
+ const cancelled=await scan(prepared,request,()=>progress===1,()=>progress++);
+ check(cancelled===null&&progress===1,'cancel between batches');
+ let failed=false;
+ try{await scan(prepared,async()=>({hits:[]}))}catch(_){failed=true}
+ check(failed,'malformed model response');
+ let rejected=0;
+ for(const f of [()=>plan(notes,[]),()=>plan(notes,['a','a']),()=>plan(notes,['missing']),()=>plan([{id:'a',title:'A',body:'x'.repeat(20000)},{id:'b',title:'B',body:'x'.repeat(20000)}],['a','b']),()=>batches('m','q',[])]){try{f()}catch(_){rejected++}}
+ check(rejected===5,'limits');
+ return {checks:7,rejected,chunks:chunks.length,batches:prepared.length};
+}
+const fullScan=require('./knowledge_core.js');testFullNoteScan(fullScan.planFullNoteScan,fullScan.prepareFullNoteBatches,fullScan.scanFullNotes).then(r=>console.log('PASS full note scan',r)).catch(e=>{console.error(e);process.exitCode=1});
