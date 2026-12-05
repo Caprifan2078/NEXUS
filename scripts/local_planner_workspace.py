@@ -182,6 +182,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
         try:
             result = s.diagnose(port=s.ollama_port, timeout=min(5, s.model_timeout))
+            if type(result) is not dict:
+                raise ValueError("Invalid diagnostics result")
+            names = [item.get("name") for item in result.get("models", []) if isinstance(item, dict)]
+            if s.model in names:
+                result["preferred"] = s.model
             self.reply(200, json.dumps(result, ensure_ascii=False).encode("utf-8"))
         except (ValueError, OSError):
             self.error(503, "Не удалось получить локальную диагностику. Проверьте Ollama.")
