@@ -25,6 +25,7 @@ type localWeb struct {
  models func(context.Context)([]string,error)
  ask func(context.Context,string,string,bool)(string,error)
  slot chan struct{}
+ pdfMain,pdfWorker,pdfLicense string
 }
 
 func newLocalWeb(host, page string, models func(context.Context)([]string,error), ask func(context.Context,string,string,bool)(string,error)) (*localWeb,error) {
@@ -45,6 +46,22 @@ func (w *localWeb) ServeHTTP(rw http.ResponseWriter,r *http.Request){
   rw.Header().Set("Content-Type","text/html; charset=utf-8")
   io.WriteString(rw,w.page)
   return
+ }
+ if r.Method=="GET" {
+  var asset string
+  switch r.URL.Path {
+  case "/pdf.mjs":asset=w.pdfMain
+  case "/pdf.worker.mjs":asset=w.pdfWorker
+  case "/LICENSE.txt":asset=w.pdfLicense
+  }
+  if asset!="" {
+   mime:="text/javascript; charset=utf-8"
+   if r.URL.Path=="/LICENSE.txt"{mime="text/plain; charset=utf-8"}
+   rw.Header().Set("Content-Type",mime)
+   rw.Header().Set("Content-Security-Policy","default-src 'none'; script-src 'self'; connect-src 'none'; worker-src 'none'; object-src 'none'")
+   io.WriteString(rw,asset)
+   return
+  }
  }
  if r.URL.Path!="/api/models"&&r.URL.Path!="/api/ask"&&r.URL.Path!="/api/route" {http.NotFound(rw,r);return}
  if r.Method!="POST" {http.Error(rw,"POST required",http.StatusMethodNotAllowed);return}
@@ -102,6 +119,7 @@ func serveLocalWorkspacePage(ctx context.Context,page string,o *Ollama,open bool
   if route{return classifyLocalTask(c,question,func(c context.Context,system,task string)(string,error){return o.Chat(c,model,[]Msg{{Role:"system",Content:system},{Role:"user",Content:task}})})}
   return o.Chat(c,model,[]Msg{{Role:"system",Content:systemPrompt},{Role:"user",Content:question}})
  });if err!=nil{return err}
+ w.pdfMain,w.pdfWorker,w.pdfLicense=embeddedPdfMain,embeddedPdfWorker,embeddedPdfLicense
  server:=&http.Server{Handler:w,ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:110*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:16<<10,BaseContext:func(net.Listener)context.Context{return ctx}}
  done:=make(chan struct{})
  go func(){select{case <-ctx.Done():shutdown,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel();if server.Shutdown(shutdown)!=nil{server.Close()};case <-done:}}()

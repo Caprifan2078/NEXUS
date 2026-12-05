@@ -4,8 +4,9 @@ import hashlib
 from pathlib import Path
 from bundle import ROOT, bundle
 
-def build():
-    source=bundle()
+def build(source=None):
+    if source is None:
+        source=bundle()
     marker="<meta name=\"nexus-local-token\" content=\"@@NEXUS_LOCAL_TOKEN@@\">"
     panel="""<div class="task-router" id="localAi"><h2>Локальный ИИ · Ollama</h2><p>Запрос передаётся только локальному серверу Ollama. Используйте установленные модели; не вводите секреты.</p><div class="row"><button id="aiModels">Обновить модели</button><label>Модель<select id="aiModel" disabled></select></label></div><label>Вопрос или задача<textarea id="aiQuestion" maxlength="4000"></textarea></label><div class="row"><button id="aiAsk" disabled>Спросить</button><button id="aiRoute" disabled>Подобрать раздел</button><button id="aiCancel" disabled>Отмена</button></div><p id="aiStatus" role="status"></p><pre id="aiAnswer" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><button id="aiToNote" type="button" class="secondary" disabled>Ответ в заметку</button><div id="aiSuggestion"></div></div>"""
     script=(ROOT/"portal/local_ai.js").read_text(encoding="utf-8")
@@ -23,6 +24,16 @@ def build():
         .replace("</body>","<script>"+script+"</script></body>"))
 
 if __name__=="__main__":
+    import argparse
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pdf-archive",type=Path)
+    args=parser.parse_args()
+    source=None
+    if args.pdf_archive:
+        from pdf_experiment import build as build_pdf
+        folder=ROOT/"dist/pdf-workspace"
+        build_pdf(args.pdf_archive,folder)
+        source=(folder/"index.html").read_text(encoding="utf-8")
     target=ROOT/"dist/NEXUS-local-ai.html"
     target.parent.mkdir(parents=True,exist_ok=True)
-    target.write_bytes(build().encode("utf-8"))
+    target.write_bytes(build(source).encode("utf-8"))

@@ -13,7 +13,7 @@
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';filterTools()}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
  const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки'};
  function suggestTask(){
-  const root=$('taskSuggestions'),result=routeNexusTask($('taskRequest').value);
+  const root=$('taskSuggestions'),result=routeNexusTask($('taskRequest').value,{pdf:typeof readNexusPdf==='function'});
   root.replaceChildren();
   const msg=document.createElement('p');
   msg.textContent=({match:'Подходящий раздел:',ambiguous:'Есть несколько вариантов. Выберите нужный:',unknown:'Не удалось определить задачу. Выберите инструмент вручную.',manual:'Запрос требует ручного выбора или содержит неподдерживаемое действие.',empty:'Опишите задачу.',invalid:'Запрос слишком длинный.'})[result.status];
@@ -68,7 +68,7 @@
   if(!allowNoteSwitch())return;
   noteOpen(null);
   $('noteTitle').value=('Найдено: '+query).slice(0,NOTE_LIMITS.title);
-  $('noteBody').value='Запрос: '+query+'\nФайл: '+row.file+' (выбор №'+row.fileIndex+')\nСтрока: '+row.line+', позиция: '+row.column+'\n\n'+row.snippet;
+  $('noteBody').value='Запрос: '+query+'\nФайл: '+row.file+' (выбор №'+row.fileIndex+')\n'+(row.page?'Страница: '+row.page+'\n':'')+'Строка: '+row.line+', позиция: '+row.column+'\n\n'+row.snippet;
   noteDirty=true;noteControls();noteMsg('Черновик из поиска. Проверьте текст и сохраните заметку.');
   location.hash='notes';navigate();$('noteTitle').focus();
  }
@@ -126,7 +126,7 @@
    if(!current()||!r)return;docResult=r;
    $('docStatus').textContent='Проверено: '+r.checked+' · Совпадающих строк: '+r.matchedLines+' · Показано: '+r.shown+' · Пропущено файлов: '+r.skipped.length+(r.truncated?' · Отчёт ограничен 500 строками.':'');
    table('docSkipped',['Пропущенный файл','Причина'],r.skipped.map(x=>[x.file,x.reason]));
-   table('docRows',['Файл','Строка','Позиция','Фрагмент','Действие'],r.rows.map(x=>[x.file,x.line,x.column,x.snippet,'']));
+   table('docRows',['Файл','Место','Позиция','Фрагмент','Действие'],r.rows.map(x=>[x.file,(x.page?'стр. '+x.page+' / ':'')+x.line,x.column,x.snippet,'']));
    $('docRows').querySelectorAll('tbody tr').forEach((tr,i)=>{const b=document.createElement('button');b.type='button';b.className='secondary clip-note';b.textContent='В заметку';b.setAttribute('aria-label','В заметку: '+r.rows[i].file+', строка '+r.rows[i].line);b.onclick=()=>{if(docResult===r)draftFromMatch(r.rows[i],r.query)};tr.lastElementChild.append(b)});
    $('docSave').disabled=false;
   }catch(e){if(current())$('docStatus').textContent=e.message}

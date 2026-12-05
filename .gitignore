@@ -19,3 +19,7 @@
 
 # Generated embedded local AI workspace
 /integrations/telegram-bridge/ai_workspace.html
+
+/integrations/telegram-bridge/pdf.mjs
+/integrations/telegram-bridge/pdf.worker.mjs
+/integrations/telegram-bridge/pdf-LICENSE.txt

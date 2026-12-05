@@ -32,7 +32,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python portal/build_local_ai.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch pinned PDF.js distribution
+        run: npm pack pdfjs-dist@6.5.438 --ignore-scripts
+      - run: python portal/build_local_ai.py --pdf-archive pdfjs-dist-6.5.438.tgz
       - name: Test and compile local server
         working-directory: integrations/telegram-bridge
         shell: bash
@@ -45,10 +50,13 @@ jobs:
           fi
           go vet ./...
           cp ../../dist/NEXUS-local-ai.html ai_workspace.html
-          go test -tags nexus_ai_desktop -count=1 ./...
-          go vet -tags nexus_ai_desktop ./...
-          CGO_ENABLED=0 go build -tags nexus_ai_desktop -trimpath -o ../../dist/${{ matrix.binary }} .
-      - run: python -m pip install playwright==1.51.0
+          cp ../../dist/pdf-workspace/pdf.mjs pdf.mjs
+          cp ../../dist/pdf-workspace/pdf.worker.mjs pdf.worker.mjs
+          cp ../../dist/pdf-workspace/LICENSE.txt pdf-LICENSE.txt
+          go test -tags 'nexus_ai_desktop nexus_pdf' -count=1 ./...
+          go vet -tags 'nexus_ai_desktop nexus_pdf' ./...
+          CGO_ENABLED=0 go build -tags 'nexus_ai_desktop nexus_pdf' -trimpath -o ../../dist/${{ matrix.binary }} .
+      - run: python -m pip install playwright==1.65.3 reportlab==4.4.10
       - if: runner.os == 'Linux'
         run: python -m playwright install --with-deps chromium
       - if: runner.os == 'Windows'
@@ -59,10 +67,11 @@ jobs:
         run: |
           mv dist/NEXUS-local-ai.html dist/NEXUS-local-ai.html.test-backup
           python portal/test_local_ai.py dist/${{ matrix.binary }} --embedded
+          python portal/test_pdf_experiment.py dist/${{ matrix.binary }}
           mv dist/NEXUS-local-ai.html.test-backup dist/NEXUS-local-ai.html
       - uses: actions/upload-artifact@v6
         with:
-          name: nexus-local-ai-${{ runner.os }}-experiment
+          name: nexus-unified-pdf-ai-${{ runner.os }}-experiment
           path: |
             dist/${{ matrix.binary }}
           if-no-files-found: error

@@ -1,5 +1,5 @@
 'use strict';
-function routeNexusTask(input) {
+function routeNexusTask(input,capabilities={}) {
  if(typeof input!=='string'||input.length>300)return {status:'invalid',tools:[]};
  const q=input.normalize('NFKC').toLowerCase().replace(/ё/g,'е');
  const words=q.match(/[\p{L}\p{N}]+/gu)||[];
@@ -14,7 +14,7 @@ function routeNexusTask(input) {
  const compare=starts('сравн','сопостав','compare','diff');
  const search=starts('найт','найд','найди','поиск','искать','ищ','search','find','locat');
  const text=starts('текст','строк','верси','редакц','text','line','version','revision');
- const document=starts('документ','файл','document','file')||has('docx','txt','md');
+ const document=starts('документ','файл','document','file')||has('docx','txt','md')||(capabilities.pdf===true&&has('pdf'));
  const format=has('csv','tsv','json','excel');
  if(starts('конверт','преобраз','convert','transform')&&(format||starts('таблиц','table','spreadsheet')))add('convert','Преобразование таблиц CSV, TSV и JSON');
  else if(starts('таблиц','spreadsheet')&&starts('анализ','профил','analy','profile'))add('convert','Анализ структуры таблицы');
@@ -25,7 +25,7 @@ function routeNexusTask(input) {
  if(search&&(text||starts('фраз','слов','phrase','word')||(document&&(has('внутри','inside','within')||/\bsearch\s+(?:in|through)\b/.test(q)||/(?:^|\s)поиск\s+по\s+документ/.test(q))))&&!starts('дубликат','duplicate','одинаков','identical'))add('docsearch','Поиск фразы в локальных документах');
  if(starts('замет','блокнот','notebook','note')||has('notes'))add('notes','Создание и поиск заметок');
  // Do not suggest a format we cannot read, even if other search words match.
- if(has('pdf','xlsx','xls','pptx','ppt','ocr')&&found.some(x=>x.id==='docsearch'||x.id==='convert'))return {status:'manual',tools:[]};
+ if((has('xlsx','xls','pptx','ppt','ocr')&&found.some(x=>x.id==='docsearch'||x.id==='convert'))||(has('pdf')&&found.some(x=>x.id==='convert'||(x.id==='docsearch'&&capabilities.pdf!==true))))return {status:'manual',tools:[]};
  return {status:found.length===1?'match':found.length?'ambiguous':'unknown',tools:found};
 }
 if(typeof module!=='undefined')module.exports={routeNexusTask};
