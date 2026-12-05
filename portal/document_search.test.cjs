@@ -21,6 +21,14 @@ const file=(name,text)=>{const bytes=new TextEncoder().encode(text);return {name
  r=await search(Array(8).fill(dense),'x');
  assert.equal(r.matchedLines,4194304);assert.equal(r.shown,500);assert.equal(r.rows[499].line,500);
  assert.equal(r.query,'x');assert.equal(r.caseSensitive,false);
+ assert.equal(r.fileStats.length,8);
+ assert.equal(r.fileStats.reduce((n,f)=>n+f.matchedLines,0),4194304);
+ assert.deepEqual(r.fileStats.map(f=>f.shown),[500,0,0,0,0,0,0,0]);
+ assert.deepEqual(r.fileStats.map(f=>f.fileIndex),[1,2,3,4,5,6,7,8]);
+ r=await search([file('same.txt','x\nx'),file('same.txt','nothing'),file('bad','x\0'),file('same.txt','x')],'x');
+ assert.deepEqual(r.fileStats.map(f=>[f.fileIndex,f.matchedLines,f.shown]),[[1,2,2],[2,0,0],[4,1,1]]);
+ assert.equal(r.skipped[0].fileIndex,3);
+ assert.equal(r.fileStats.reduce((n,f)=>n+f.shown,0),r.shown);
  let checks=0;assert.equal(await search([dense],'x',false,()=>{},()=>++checks>4),null);
  console.log('PASS document search: literal matching, limits, Cyrillic, cancellation and truncation');
 })().catch(e=>{console.error(e);process.exitCode=1});
