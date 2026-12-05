@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
-    assert page.locator("#home .home-grid a").count()==10
+    assert page.locator("#home .home-grid a").count()==11
     page.locator("#taskRequest").fill("найди одинаковые файлы")
     page.locator("#taskSuggest").click()
     assert page.locator("#taskSuggestions a").count()==1
@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#toolSearch").fill("несуществующий инструмент")
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==10
+    assert page.locator(".home-grid a:visible").count()==11
     page.locator("#home a[href='#convert']").click()
     expect(page.locator("#convert")).to_be_visible(timeout=5000)
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -292,9 +292,29 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     expect(page.locator("#rxSave")).to_be_enabled()
     with page.expect_download() as d:page.locator("#rxSave").click()
     assert [r["offset"] for r in json.loads(Path(d.value.path()).read_bytes())["rows"]]==[0,2,3]
+    page.locator("nav a[href='#inventory']").click()
+    expect(page.locator("#inventory")).to_be_visible()
+    inventory_dir=Path(folder)/"inventory-fixture"
+    (inventory_dir/"nested").mkdir(parents=True)
+    (inventory_dir/"nested"/"a.JPG").write_bytes(b"abc")
+    (inventory_dir/"b.txt").write_bytes(b"abcd")
+    page.locator("#invFolder").set_input_files(str(inventory_dir))
+    page.locator("#invRun").click()
+    expect(page.locator("#invSave")).to_be_enabled()
+    with page.expect_download() as d:page.locator("#invSave").click()
+    report=json.loads(Path(d.value.path()).read_bytes())
+    assert report["count"]==2 and report["bytes"]==7 and report["root"]=="inventory-fixture"
+    assert report["files"][0]["path"]=="inventory-fixture/b.txt"
+    assert report["folders"][1]["name"]=="nested"
+    page.locator("#invFiles").set_input_files({"name":"other.txt","mimeType":"text/plain","buffer":b"new"})
+    expect(page.locator("#invSave")).to_be_disabled()
+    page.locator("#invRun").click()
+    with page.expect_download() as d:page.locator("#invSave").click()
+    report=json.loads(Path(d.value.path()).read_bytes())
+    assert report["mode"]=="files" and report["count"]==1 and report["root"] is None
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
