@@ -5,7 +5,6 @@ package localplanner
 import (
 	"context"
 	"runtime"
-	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -54,10 +53,7 @@ func windowsDisplayAdapters(ctx context.Context) []GPUInfo {
 		if name == "" || len(name) > 256 {
 			continue
 		}
-		lower := strings.ToLower(name)
-		if strings.Contains(lower, "remote display") ||
-			strings.Contains(lower, "indirect display") ||
-			strings.Contains(lower, "mirroring") {
+		if isVirtualDisplayAdapter(name) {
 			continue
 		}
 		key := strings.ToLower(name)
