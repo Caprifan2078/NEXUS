@@ -1,0 +1,39 @@
+'use strict';
+// A bounded, literal, local search. No document text is sent or persisted.
+const NEXUS_SEARCH_LIMITS=Object.freeze({files:100,fileBytes:1024*1024,totalBytes:8*1024*1024,query:160,results:500});
+async function searchNexusDocuments(files,query,caseSensitive=false,progress=()=>{},cancelled=()=>false){
+ const l=NEXUS_SEARCH_LIMITS;
+ if(typeof query!=='string'||!query.trim()||query.length>l.query||/[\r\n]/.test(query))throw Error('Введите запрос длиной от 1 до 160 символов без переноса строки.');
+ if(!Array.isArray(files)||!files.length||files.length>l.files)throw Error('Выберите от 1 до 100 файлов.');
+ let total=0;
+ for(const f of files){if(!f||typeof f.name!=='string'||!Number.isSafeInteger(f.size)||f.size<0||f.size>l.fileBytes)throw Error('Лимит одного файла: 1 МиБ.');total+=f.size;if(total>l.totalBytes)throw Error('Лимит всех файлов: 8 МиБ.')}
+ const re=new RegExp(query.replace(/[.*+?^\x24{}()|[\]\\]/g,'\\$&'),caseSensitive?'u':'iu');
+ const rows=[],skipped=[];let matchedLines=0,checked=0;
+ for(let i=0;i<files.length;i++){
+  if(cancelled())return null;
+  const f=files[i];let content;
+  try{
+   const bytes=await f.arrayBuffer();
+   if(bytes.byteLength!==f.size)throw Error('Размер файла изменился.');
+   content=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+   if(content.includes('\0'))throw Error('Двоичные данные не поддерживаются.');
+  }catch(e){if(cancelled())return null;skipped.push({file:f.name,reason:String(e.message||e)});progress(i+1,files.length);continue}
+  if(cancelled())return null;
+  checked++;
+  const lines=content.replace(/\r\n?/g,'\n').split('\n');
+  for(let n=0;n<lines.length;n++){
+   if(n%2048===0){await new Promise(r=>setTimeout(r,0));if(cancelled())return null}
+   const line=lines[n],match=re.exec(line);if(!match)continue;
+   matchedLines++;
+   if(rows.length<l.results){
+    let start=Math.max(0,match.index-45),end=Math.min(line.length,Math.max(start+240,match.index+match[0].length));
+    if(start>0&&/[\uDC00-\uDFFF]/.test(line[start]))start--;
+    if(end<line.length&&/[\uDC00-\uDFFF]/.test(line[end]))end++;
+    rows.push({file:f.name,fileIndex:i+1,line:n+1,column:match.index+1,snippet:(start?'…':'')+line.slice(start,end)+(end<line.length?'…':'')});
+   }
+  }
+  progress(i+1,files.length);
+ }
+ return {checked,matchedLines,shown:rows.length,truncated:matchedLines>rows.length,skipped,rows};
+}
+if(typeof module!=='undefined')module.exports={searchNexusDocuments,NEXUS_SEARCH_LIMITS};

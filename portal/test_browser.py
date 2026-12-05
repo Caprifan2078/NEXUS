@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     assert page.locator("#home").is_visible()
     assert page.locator("#convert").is_hidden()
-    assert page.locator("#home .home-grid a").count()==5
+    assert page.locator("#home .home-grid a").count()==6
     page.locator("#home a[href='#convert']").click()
     assert page.locator("#convert").is_visible()
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -91,9 +91,20 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert (report["added"],report["removed"],report["unchanged"])==(1,1,1)
     page.locator("#diffAfter").fill("Другой текст")
     assert page.locator("#diffSave").is_disabled()
+    page.locator("nav a[href='#docsearch']").click()
+    page.locator("#docFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":"Привет\nМИР".encode()},{"name":"b.txt","mimeType":"text/plain","buffer":"мир".encode()}])
+    page.locator("#docQuery").fill("мир")
+    page.locator("#docRun").click()
+    page.wait_for_function("!document.getElementById('docSave').disabled")
+    assert page.locator("#docRows tbody tr").count()==2
+    with page.expect_download() as d:page.locator("#docSave").click()
+    report=json.loads(Path(d.value.path()).read_text())
+    assert report["matchedLines"]==2
+    page.locator("#docCase").check()
+    assert page.locator("#docSave").is_disabled()
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","integrity"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","integrity"):
             page.locator(f"nav a[href='#{name}']").click()
             assert page.locator("#"+name).is_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
