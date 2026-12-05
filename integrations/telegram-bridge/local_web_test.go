@@ -63,3 +63,29 @@ func TestPDFAssetAllowlist(t *testing.T){
  }
  if get("GET","/secret",w.host).Code!=404{t.Fatal("unexpected file access")}
 }
+
+func TestSemanticWeb(t *testing.T){
+ w,err:=newLocalWeb("127.0.0.1:12345","<meta content='"+tokenMarker+"'>",func(context.Context)([]string,error){return []string{"embed:latest"},nil},nil)
+ if err!=nil{t.Fatal(err)}
+ calls:=0
+ w.semantic=func(_ context.Context,model,question string,candidates []string)([]semanticHit,error){
+  calls++;if model!="embed:latest"||question!="q"||len(candidates)!=2{t.Fatal("unexpected inputs")}
+  return []semanticHit{{1,0.9},{0,0.1}},nil
+ }
+ req:=func(origin,token,body string)*httptest.ResponseRecorder{
+  r:=httptest.NewRequest("POST","http://"+w.host+"/api/semantic",strings.NewReader(body))
+  r.Header.Set("Origin",origin);r.Header.Set("X-Nexus-Token",token);r.Header.Set("Content-Type","application/json")
+  rr:=httptest.NewRecorder();w.ServeHTTP(rr,r);return rr
+ }
+ origin:="http://"+w.host
+ good:="{\"model\":\"embed:latest\",\"question\":\"q\",\"candidates\":[\"a\",\"b\"]}"
+ if req("http://evil.test",w.token,good).Code!=403||req(origin,"wrong",good).Code!=403{t.Fatal("unauthorized embedding")}
+ for _,bad:=range []string{"{}",good+" {}",strings.Replace(good,"embed:latest","remote:cloud",1),strings.Replace(good,"embed:latest","missing",1),strings.Replace(good,"\"a\",\"b\"","\"\"",1),strings.Repeat("x",70000)}{
+  if req(origin,w.token,bad).Code!=400{t.Fatal("bad request accepted")}
+ }
+ w.slot<-struct{}{};if req(origin,w.token,good).Code!=429{t.Fatal("busy")};<-w.slot
+ if calls!=0{t.Fatal("rejected request called model")}
+ rr:=req(origin,w.token,good)
+ var result struct{Hits []semanticHit}
+ if rr.Code!=200||json.Unmarshal(rr.Body.Bytes(),&result)!=nil||len(result.Hits)!=2||result.Hits[0].Index!=1||calls!=1{t.Fatal(rr.Code,rr.Body,calls)}
+}

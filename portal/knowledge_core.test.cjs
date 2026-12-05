@@ -118,3 +118,47 @@ function challengeKnowledge(rank,baseline){
  return {before,after,queries:queries.length};
 }
 console.log('PASS mixed challenge',challengeKnowledge(rankKnowledge,(notes,q)=>rankKnowledge(notes,q,{phraseBoost:false})));
+
+function testSemanticUI(browse,prepare,validate,utf8){
+ const check=(v,m)=>{if(!v)throw Error(m)};
+ const notes=Array.from({length:200},(_,i)=>({id:'n'+i,title:'Заметка '+i,body:'x'+'🌍'.repeat(500)}));
+ const first=browse(notes,0),last=browse(notes,12);
+ check(first.items.length===16&&last.items.length===8&&last.pages===13,'pagination');
+ check(first.items[0].text===notes[0].body.slice(0,721),'surrogate boundary');
+ check(browse([],0).items.length===0,'empty notebook');
+ const p=prepare('embed:latest','Вопрос',[first.items[0],{kind:'document',file:'a.pdf',text:'Фрагмент'}]);
+ check(p.candidates.length===2&&p.candidates[1]==='a.pdf\nФрагмент','exact texts');
+ check(validate([{index:1,score:1},{index:0,score:-1}],2)[0].index===1,'ordered scores');
+ check(utf8('aя🌍€')===10&&utf8('\uD800')===3,'UTF8 boundaries');
+ let rejected=0;
+ for(const f of [()=>browse(notes,13),()=>prepare('m','q',[]),()=>prepare('m','q',Array(17).fill(first.items[0])),()=>prepare('m','q'.repeat(1001),[first.items[0]]),()=>prepare('m','q',[{title:'x',text:'\0'}]),()=>validate([{index:0,score:1},{index:0,score:0}],2),()=>validate([{index:0,score:0},{index:1,score:1}],2),()=>validate([{index:0,score:NaN}],1),()=>validate([{index:1,score:0}],1),()=>validate([{index:0,score:2}],1)]){try{f()}catch(_){rejected++}}
+ check(rejected===10,'invalid cases');
+ return {valid:6,rejected};
+}
+const semUI=require('./knowledge_core.js');console.log('PASS semantic UI',testSemanticUI(semUI.browseKnowledge,semUI.prepareSemanticBatch,semUI.validateSemanticHits,semUI.knowledgeUTF8Length));
+
+async function testFullNoteScan(plan,batches,scan){
+ const check=(v,m)=>{if(!v)throw Error(m)};
+ const notes=[{id:'a',title:'Договор',body:'x'.repeat(15000)+' 🌍 Срок оплаты 12 дней.'},{id:'b',title:'Погода',body:'Дождь.'}];
+ const chunks=plan(notes,['a','b']);
+ check(chunks.length>16&&chunks.length<=64,'multiple batches');
+ check(chunks.filter(x=>x.id==='a').at(-1).end===notes[0].body.length,'full tail covered');
+ check(chunks.every(x=>notes.find(n=>n.id===x.id).body.slice(x.start,x.end)===x.text),'exact offsets');
+ const prepared=batches('embed:latest','Когда оплатить?',chunks);
+ let calls=0;
+ const request=async p=>{calls++;return {hits:p.candidates.map((text,index)=>({index,score:text.includes('12 дней')?1:0})).sort((a,b)=>b.score-a.score)}};
+ const result=await scan(prepared,request);
+ check(calls===prepared.length&&calls>1,'all batches requested');
+ check(result.length===2&&result[0].id==='a'&&result[0].text.includes('12 дней'),'late answer ranks first');
+ let progress=0;
+ const cancelled=await scan(prepared,request,()=>progress===1,()=>progress++);
+ check(cancelled===null&&progress===1,'cancel between batches');
+ let failed=false;
+ try{await scan(prepared,async()=>({hits:[]}))}catch(_){failed=true}
+ check(failed,'malformed model response');
+ let rejected=0;
+ for(const f of [()=>plan(notes,[]),()=>plan(notes,['a','a']),()=>plan(notes,['missing']),()=>plan([{id:'a',title:'A',body:'x'.repeat(20000)},{id:'b',title:'B',body:'x'.repeat(20000)}],['a','b']),()=>batches('m','q',[])]){try{f()}catch(_){rejected++}}
+ check(rejected===5,'limits');
+ return {checks:7,rejected,chunks:chunks.length,batches:prepared.length};
+}
+const fullScan=require('./knowledge_core.js');testFullNoteScan(fullScan.planFullNoteScan,fullScan.prepareFullNoteBatches,fullScan.scanFullNotes).then(r=>console.log('PASS full note scan',r)).catch(e=>{console.error(e);process.exitCode=1});

@@ -125,4 +125,89 @@ function buildKnowledgePrompt(question,sources){
  if(prompt.includes('\0')||Array.from(prompt).length>KNOWLEDGE_LIMITS.prompt||prompt.length>8000)throw Error('Вопрос и источники превышают лимит 4000 символов. Сократите вопрос или снимите часть отметок.');
  return prompt;
 }
-if(typeof module!=='undefined')module.exports={rankKnowledge,buildKnowledgePrompt,documentKnowledgeSource,knowledgeStem,KNOWLEDGE_LIMITS};
+// Manual browse previews saved notes without contacting the model.
+function browseKnowledge(notes,page){
+ if(!Array.isArray(notes)||notes.length>200||!Number.isSafeInteger(page)||page<0||page>12)throw Error('Некорректная страница заметок.');
+ const pages=Math.max(1,Math.ceil(notes.length/16));
+ if(page>=pages)throw Error('Страница заметок отсутствует.');
+ const items=notes.slice(page*16,page*16+16).map(n=>{
+  if(!n||typeof n.id!=='string'||typeof n.title!=='string'||typeof n.body!=='string'||n.title.length>120||n.body.length>20000)throw Error('Некорректная заметка.');
+  let end=Math.min(n.body.length,720);
+  if(end<n.body.length&&/[\uDC00-\uDFFF]/.test(n.body[end]))end++;
+  return {id:n.id,title:n.title,start:0,end,text:n.body.slice(0,end)};
+ });
+ return {page,pages,items};
+}
+function knowledgeUTF8Length(text){
+ let bytes=0;
+ for(const c of text){const n=c.codePointAt(0);bytes+=n<=127?1:n<=2047?2:n<=65535?3:4}
+ return bytes;
+}
+function prepareSemanticBatch(model,question,sources){
+ if(typeof model!=='string'||!model.trim()||typeof question!=='string'||!question.trim()||question.includes('\0')||Array.from(question).length>1000||!Array.isArray(sources)||sources.length<1||sources.length>16)throw Error('Выберите модель, вопрос до 1000 символов и 1–16 фрагментов.');
+ const candidates=sources.map(s=>{
+  if(!s||typeof s.text!=='string')throw Error('Некорректный фрагмент.');
+  const heading=s.kind==='document'?s.file:s.title;
+  if(typeof heading!=='string')throw Error('Некорректный источник.');
+  const text=heading+'\n'+s.text;
+  if(!text.trim()||text.includes('\0')||Array.from(text).length>1000)throw Error('Один источник превышает 1000 символов или содержит недопустимые данные.');
+  return text;
+ });
+ const payload={model,question,candidates};
+ if(knowledgeUTF8Length(question)+candidates.reduce((n,t)=>n+knowledgeUTF8Length(t),0)>48*1024||knowledgeUTF8Length(JSON.stringify(payload))>64*1024)throw Error('Превышен лимит семантического запроса.');
+ return payload;
+}
+function validateSemanticHits(hits,count){
+ if(!Number.isSafeInteger(count)||count<1||count>16||!Array.isArray(hits)||hits.length!==count)throw Error('Неверное число результатов.');
+ const seen=new Set();let previous=Infinity;
+ return hits.map(h=>{
+  if(!h||!Number.isSafeInteger(h.index)||h.index<0||h.index>=count||seen.has(h.index)||typeof h.score!=='number'||!Number.isFinite(h.score)||h.score< -1||h.score>1||h.score>previous)throw Error('Некорректный результат ранжирования.');
+  seen.add(h.index);previous=h.score;return {index:h.index,score:h.score};
+ });
+}
+// Explicit, bounded full-text scan of selected saved notes. Refuse rather than
+// silently discard a tail. Reuse the same query/model for every batch.
+function planFullNoteScan(notes,ids){
+ if(!Array.isArray(notes)||notes.length>200||!Array.isArray(ids)||ids.length<1||ids.length>16||new Set(ids).size!==ids.length)throw Error('Выберите от 1 до 16 разных заметок.');
+ const chunks=[];
+ for(const id of ids){
+  const n=notes.find(x=>x.id===id);
+  if(!n||typeof n.title!=='string'||n.title.length>120||typeof n.body!=='string'||n.body.length>20000)throw Error('Заметка отсутствует или некорректна.');
+  for(let offset=0;;offset+=560){
+   let start=offset,end=Math.min(n.body.length,offset+720);
+   if(start>0&&/[\uDC00-\uDFFF]/.test(n.body[start]))start--;
+   if(end<n.body.length&&/[\uDC00-\uDFFF]/.test(n.body[end]))end++;
+   chunks.push({id:n.id,title:n.title,start,end,text:n.body.slice(start,end)});
+   if(chunks.length>64)throw Error('Более 64 фрагментов. Выберите меньше заметок; текст не был отправлен.');
+   if(end>=n.body.length)break;
+  }
+ }
+ return chunks;
+}
+function prepareFullNoteBatches(model,question,chunks){
+ if(!Array.isArray(chunks)||chunks.length<1||chunks.length>64)throw Error('Лимит полного поиска: 64 фрагмента.');
+ const batches=[];
+ for(let i=0;i<chunks.length;i+=8){
+  const items=chunks.slice(i,i+8);
+  batches.push({items,payload:prepareSemanticBatch(model,question,items)});
+ }
+ return batches;
+}
+async function scanFullNotes(batches,request,cancelled=()=>false,progress=()=>{}){
+ if(!Array.isArray(batches)||!batches.length||batches.length>8)throw Error('Некорректный план поиска.');
+ const best=new Map();let ordinal=0;
+ for(let b=0;b<batches.length;b++){
+  if(cancelled())return null;
+  const {items,payload}=batches[b],response=await request(payload);
+  if(cancelled())return null;
+  const hits=validateSemanticHits(response.hits,items.length);
+  for(const hit of hits){
+   const item=items[hit.index],previous=best.get(item.id);
+   if(!previous||hit.score>previous.score)best.set(item.id,{...item,score:hit.score,ordinal:ordinal+hit.index});
+  }
+  ordinal+=items.length;progress(b+1,batches.length);
+ }
+ if(cancelled())return null;
+ return [...best.values()].sort((a,b)=>b.score-a.score||a.ordinal-b.ordinal).slice(0,4).map(({ordinal,...item})=>item);
+}
+if(typeof module!=='undefined')module.exports={rankKnowledge,buildKnowledgePrompt,documentKnowledgeSource,knowledgeStem,browseKnowledge,prepareSemanticBatch,validateSemanticHits,knowledgeUTF8Length,planFullNoteScan,prepareFullNoteBatches,scanFullNotes,KNOWLEDGE_LIMITS};

@@ -12,6 +12,7 @@ from playwright.sync_api import sync_playwright, expect
 
 ROOT=Path(__file__).resolve().parents[1]
 calls=[]
+embed_calls=[]
 class MockOllama(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
     def reply(self,value):
@@ -23,10 +24,15 @@ class MockOllama(BaseHTTPRequestHandler):
         self.wfile.write(body)
     def do_GET(self):
         assert self.path=="/api/tags"
-        self.reply({"models":[{"name":"test:latest"},{"name":"remote:cloud"}]})
+        self.reply({"models":[{"name":"test:latest"},{"name":"embed:latest"},{"name":"remote:cloud"}]})
     def do_POST(self):
-        assert self.path=="/api/chat"
         payload=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path=="/api/embed":
+            assert payload["model"]=="embed:latest" and payload["truncate"] is False
+            embed_calls.append(payload["input"])
+            self.reply({"embeddings":[[1,0]]+[[1,0] if "Договор поставки" in x else [0,1] for x in payload["input"][1:]]})
+            return
+        assert self.path=="/api/chat"
         assert payload["model"]=="test:latest"
         assert not payload.get("tools") and payload["stream"] is False
         assert [m["role"] for m in payload["messages"]]==["system","user"]
@@ -60,8 +66,9 @@ try:
         page.goto(url)
         expect(page.locator("#aiAsk")).to_be_disabled()
         page.locator("#aiModels").click()
-        expect(page.locator("#aiModel option")).to_have_count(1)
-        expect(page.locator("#aiModel")).to_have_value("test:latest")
+        expect(page.locator("#aiModel option")).to_have_count(2)
+        page.locator("#aiModel").select_option("test:latest")
+        expect(page.locator("#semanticModel")).to_have_value("")
         page.locator("#aiQuestion").fill("Привет")
         page.locator("#aiAsk").click()
         expect(page.locator("#aiAnswer")).to_have_text("<svg onload=alert(1)> Привет")
@@ -92,6 +99,30 @@ try:
         page.locator("nav a[href='#home']").click()
         page.locator("#aiQuestion").fill("Когда оплата?")
         page.locator("#aiKnowledge > summary").click()
+        page.locator("#aiQuestion").fill("денежное обязательство")
+        page.locator("#knowledgeBrowse").click()
+        expect(page.locator("#knowledgeResults input")).to_have_count(2)
+        page.locator("#semanticPanel > summary").click()
+        page.locator("#semanticModel").select_option("embed:latest")
+        expect(page.locator("#semanticRun")).to_be_disabled()
+        page.locator("#knowledgeResults input").nth(0).check()
+        page.locator("#knowledgeResults input").nth(1).check()
+        assert not embed_calls
+        page.locator("#semanticRun").click()
+        expect(page.locator("#semanticResults li")).to_have_count(2)
+        expect(page.locator("#semanticResults li").first).to_contain_text("Договор поставки")
+        assert len(embed_calls)==1 and len(embed_calls[0])==3 and embed_calls[0][0]=="денежное обязательство"
+        page.locator("#knowledgeResults input").nth(0).uncheck()
+        expect(page.locator("#semanticResults li")).to_have_count(0)
+        page.once("dialog",lambda d:d.dismiss())
+        page.locator("#semanticFull").click()
+        assert len(embed_calls)==1
+        page.once("dialog",lambda d:d.accept())
+        page.locator("#semanticFull").click()
+        expect(page.locator("#knowledgeStatus")).to_contain_text("Лучшие фрагменты полного текста")
+        assert len(embed_calls)==2
+        expect(page.locator("#knowledgeResults input:checked")).to_have_count(0)
+        expect(page.locator("#knowledgeAsk")).to_be_disabled()
         page.locator("#aiQuestion").fill("договорами")
         page.locator("#knowledgeMorphology").uncheck()
         page.locator("#knowledgeFind").click()
