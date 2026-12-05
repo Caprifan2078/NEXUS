@@ -72,10 +72,14 @@ func windowsDisplayAdapters(ctx context.Context) []GPUInfo {
 
 func detectGPUs(ctx context.Context) ([]GPUInfo, string, string) {
 	gpus, status, note := detectNvidiaGPUs(ctx)
-	if status == "detected" {
+	adapters := windowsDisplayAdapters(ctx)
+	combined := mergeGPUAdapters(gpus, adapters)
+	if len(combined) > len(gpus) {
+		return combined, "detected", "NVIDIA VRAM измеряется через nvidia-smi; дополнительные адаптеры обнаружены через Windows Display Devices без догадок о VRAM."
+	}
+	if len(gpus) > 0 {
 		return gpus, status, note
 	}
-	adapters := windowsDisplayAdapters(ctx)
 	if len(adapters) > 0 {
 		return adapters, "detected", "Имена графических адаптеров получены через Windows Display Devices; этот источник не измеряет VRAM."
 	}
