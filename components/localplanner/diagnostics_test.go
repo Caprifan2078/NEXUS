@@ -51,7 +51,7 @@ func TestBenchmarkMetricsAndBoundedRequest(t *testing.T){
   }
   if e:=json.NewDecoder(r.Body).Decode(&body);e!=nil{t.Error(e)}
   if body.Model!="qwen:local"||body.Stream||body.KeepAlive!="5m"||body.Prompt==""{t.Fatalf("unexpected benchmark request: %+v",body)}
-  if body.Options["num_predict"]!=float64(96)||body.Options["num_ctx"]!=float64(512)||body.Options["temperature"]!=float64(0){t.Fatalf("unbounded benchmark options: %+v",body.Options)}
+  if body.Options["num_predict"]!=float64(96)||body.Options["num_ctx"]!=nil||body.Options["temperature"]!=float64(0){t.Fatalf("unbounded benchmark options: %+v",body.Options)}
   json.NewEncoder(w).Encode(map[string]any{
    "done":true,"total_duration":1500000000,"load_duration":500000000,
    "prompt_eval_count":15,"prompt_eval_duration":200000000,
