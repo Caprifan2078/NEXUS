@@ -7,6 +7,17 @@ import (
  "sort"
  "strconv"
 )
+type BenchmarkResult struct{
+ Model string `+"`json:"model"`"+String.raw`
+ TotalDurationMs float64 `+"`json:"totalDurationMs"`"+String.raw`
+ LoadDurationMs float64 `+"`json:"loadDurationMs"`"+String.raw`
+ PromptTokens int64 `+"`json:"promptTokens"`"+String.raw`
+ PromptEvalDurationMs float64 `+"`json:"promptEvalDurationMs"`"+String.raw`
+ OutputTokens int64 `+"`json:"outputTokens"`"+String.raw`
+ GenerationDurationMs float64 `+"`json:"generationDurationMs"`"+String.raw`
+ TokensPerSecond float64 `+"`json:"tokensPerSecond"`"+String.raw`
+ Note string `+"`json:"note"`"+String.raw`
+}
 type Diagnostics struct{
  System SystemInfo `json:"system"`
  Models []ModelInfo `json:"models"`
@@ -37,4 +48,39 @@ func(c *Client)Inventory(ctx context.Context)([]ModelInfo,error){
 func(c *Client)Diagnostics(ctx context.Context)(Diagnostics,error){
  models,e:=c.Inventory(ctx);if e!=nil{return Diagnostics{},e}
  return Diagnostics{System:System(),Models:models,Note:"Оценка по размеру файла модели и доступной системной RAM. Не измеряет VRAM, контекст, фактическое потребление или скорость; проверяйте запуском."},nil
+}
+
+func benchmarkMetric(r map[string]any,name string)(int64,error){
+ number,ok:=r[name].(json.Number);if !ok{return 0,errors.New("missing benchmark metric: "+name)}
+ value,e:=strconv.ParseInt(number.String(),10,64);if e!=nil||value<0{return 0,errors.New("invalid benchmark metric: "+name)}
+ return value,nil
+}
+func(c *Client)Benchmark(ctx context.Context,model string)(BenchmarkResult,error){
+ if !validName(model){return BenchmarkResult{},errors.New("invalid local model name")}
+ names,e:=c.Models(ctx);if e!=nil{return BenchmarkResult{},e}
+ found:=false;for _,name:=range names{if name==model{found=true;break}}
+ if !found{return BenchmarkResult{},errors.New("model not installed locally or marked remote")}
+ body:=map[string]any{
+  "model":model,
+  "prompt":"Write a concise, coherent paragraph explaining why reliable software testing matters. Continue until you have produced a useful paragraph. Do not include a heading.",
+  "stream":false,
+  "keep_alive":"5m",
+  "options":map[string]any{"temperature":0,"seed":42,"num_ctx":512,"num_predict":96},
+ }
+ r,e:=c.request(ctx,"POST","/api/generate",body);if e!=nil{return BenchmarkResult{},e}
+ if r["done"]!=true{return BenchmarkResult{},errors.New("incomplete benchmark response")}
+ total,e:=benchmarkMetric(r,"total_duration");if e!=nil{return BenchmarkResult{},e}
+ load,e:=benchmarkMetric(r,"load_duration");if e!=nil{return BenchmarkResult{},e}
+ promptTokens,e:=benchmarkMetric(r,"prompt_eval_count");if e!=nil{return BenchmarkResult{},e}
+ promptTime,e:=benchmarkMetric(r,"prompt_eval_duration");if e!=nil{return BenchmarkResult{},e}
+ outputTokens,e:=benchmarkMetric(r,"eval_count");if e!=nil{return BenchmarkResult{},e}
+ outputTime,e:=benchmarkMetric(r,"eval_duration");if e!=nil{return BenchmarkResult{},e}
+ if total==0||outputTime==0||outputTokens<8{return BenchmarkResult{},errors.New("benchmark produced too few tokens for a useful speed estimate")}
+ return BenchmarkResult{
+  Model:model,TotalDurationMs:float64(total)/1e6,LoadDurationMs:float64(load)/1e6,
+  PromptTokens:promptTokens,PromptEvalDurationMs:float64(promptTime)/1e6,
+  OutputTokens:outputTokens,GenerationDurationMs:float64(outputTime)/1e6,
+  TokensPerSecond:float64(outputTokens)*1e9/float64(outputTime),
+  Note:"Один локальный запуск до 96 токенов; скорость зависит от прогрева, нагрузки и настроек модели.",
+ },nil
 }
