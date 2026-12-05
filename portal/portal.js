@@ -1,12 +1,24 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
  }
  window.addEventListener('hashchange',navigate);navigate();
+ let diffResult=null;
+ function clearDiff(){diffResult=null;$('diffSave').disabled=true;$('diffRows').replaceChildren();$('diffStatus').textContent='Текст изменился. Выполните сравнение.'}
+ for(const id of ['diffBefore','diffAfter'])$(id).addEventListener('input',clearDiff);
+ $('diffRun').onclick=()=>{clearDiff();try{
+  diffResult=compareNexusText($('diffBefore').value,$('diffAfter').value);
+  const r=diffResult,limit=400;
+  $('diffStatus').textContent='Добавлено: '+r.added+' · Удалено: '+r.removed+' · Без изменений: '+r.unchanged+(r.rows.length>limit?' · Показано '+limit+' из '+r.rows.length+' строк. Полный результат в отчёте.':'');
+  table('diffRows',['Действие','Было','Стало','Текст'],r.rows.slice(0,limit).map(x=>[{same:'=',added:'+',removed:'−'}[x.kind],x.before??'',x.after??'',x.text]));
+  $('diffRows').querySelectorAll('tbody tr').forEach((el,i)=>el.classList.add('diff-'+r.rows[i].kind));
+  $('diffSave').disabled=false;
+ }catch(e){$('diffStatus').textContent=e.message}};
+ $('diffSave').onclick=()=>{if(diffResult)download(new Blob([JSON.stringify(diffResult,null,2)],{type:'application/json'}),'nexus-text-diff.json')};
  let result=null,entries=null,selected=[],busy=false,readGeneration=0;
  function table(target,head,rows){
   const root=$(target);root.replaceChildren();if(!rows.length)return;

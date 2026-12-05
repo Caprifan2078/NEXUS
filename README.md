@@ -22,4 +22,6 @@ Use separate branches and pull requests. Preserve existing behavior and record a
 `components/rename` contains the exact standalone planning and STORE-only ZIP implementation used in Flow 0.33, with tests. It never writes original files and does not implement in-place rename. CI independently verifies the generated ZIP with Python.
 
 ## Single-file local portal
-Run `python portal/bundle.py` to generate `dist/NEXUS.html`, then double-click the HTML file. The portal has four working tool panels and a task-oriented home screen; it is not the complete Flow application. CI tests both the source portal and the isolated single-file build with network requests blocked. No external JS or installation is required.
+Run `python portal/bundle.py` to generate `dist/NEXUS.html`, then double-click the HTML file. The portal has five tool panels and a task-oriented home screen; it is not the complete Flow application. CI tests both the source portal and the isolated single-file build with network requests blocked. No external JS or installation is required.
+
+Text comparison uses exact line-level LCS, normalizes CRLF/CR, preserves whitespace, limits input to 256 KiB and 2,000 lines per side, and exports complete JSON results. The screen previews up to 400 rows.

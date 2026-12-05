@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     assert page.locator("#home").is_visible()
     assert page.locator("#convert").is_hidden()
-    assert page.locator("#home .home-grid a").count()==4
+    assert page.locator("#home .home-grid a").count()==5
     page.locator("#home a[href='#convert']").click()
     assert page.locator("#convert").is_visible()
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -79,9 +79,21 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#hashManifest").set_input_files({"name":"manifest.json","mimeType":"application/json","buffer":manifest})
     page.locator("#hashRun").click()
     page.wait_for_function("!document.getElementById('hashSave').disabled")
+    page.locator("nav a[href='#textdiff']").click()
+    page.locator("#diffBefore").fill("Привет\nстарый")
+    page.locator("#diffAfter").fill("Привет\n<svg onload=alert(1)>")
+    page.locator("#diffRun").click()
+    assert page.locator("#diffRows tbody tr").count()==3
+    assert page.locator("#diffRows svg").count()==0
+    assert page.locator("#diffRows .diff-added td:last-child").inner_text()=="<svg onload=alert(1)>"
+    with page.expect_download() as d:page.locator("#diffSave").click()
+    report=json.loads(Path(d.value.path()).read_text())
+    assert (report["added"],report["removed"],report["unchanged"])==(1,1,1)
+    page.locator("#diffAfter").fill("Другой текст")
+    assert page.locator("#diffSave").is_disabled()
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","integrity"):
+        for name in ("home","convert","rename","duplicates","textdiff","integrity"):
             page.locator(f"nav a[href='#{name}']").click()
             assert page.locator("#"+name).is_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
