@@ -22,7 +22,7 @@ from portal.bundle import bundle
 MAX_BODY = 16 * 1024
 PANEL = """<div class="panel-title"><h3>Локальный ИИ-планировщик</h3></div>
 <p class="help">Только текст задачи отправляется локальной модели. Файлы не передаются. План не запускается автоматически.</p>
-<div class="row"><label>Локальная модель<select id="localPlannerModel"><option value="">Выберите модель</option></select></label><button id="localPlannerRefresh" class="secondary">Обновить список</button></div><p id="localPlannerModelsStatus" role="status"></p><label>Задача для ИИ<textarea id="localPlannerTask" maxlength="8192" placeholder="Например: найди дубликаты и слово договор"></textarea></label>
+<div class="row"><label>Локальная модель<select id="localPlannerModel"><option value="">Выберите модель</option></select></label><button id="localPlannerRefresh" class="secondary">Обновить список</button></div><p id="localPlannerModelsStatus" role="status"></p><details id="localPlannerDiagnostics"><summary>Совместимость и оборудование</summary><p id="localPlannerSystemStatus" role="status">Проверка оборудования…</p><p id="localPlannerModelFit" role="status">Выберите модель для оценки.</p><p class="help">Оценка ориентировочная: размер файла и доступная RAM. VRAM, контекст и скорость не измеряются.</p></details><label>Задача для ИИ<textarea id="localPlannerTask" maxlength="8192" placeholder="Например: найди дубликаты и слово договор"></textarea></label>
 <div class="row"><button id="localPlannerGenerate" disabled>Сформировать план</button><button id="localPlannerCancel" class="secondary" disabled>Отмена ожидания</button></div>
 <p id="localPlannerStatus" role="status"></p>"""
 
