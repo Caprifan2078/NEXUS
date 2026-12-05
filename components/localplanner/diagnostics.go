@@ -8,15 +8,15 @@ import (
  "strconv"
 )
 type BenchmarkResult struct{
- Model string `+"`json:"model"`"+String.raw`
- TotalDurationMs float64 `+"`json:"totalDurationMs"`"+String.raw`
- LoadDurationMs float64 `+"`json:"loadDurationMs"`"+String.raw`
- PromptTokens int64 `+"`json:"promptTokens"`"+String.raw`
- PromptEvalDurationMs float64 `+"`json:"promptEvalDurationMs"`"+String.raw`
- OutputTokens int64 `+"`json:"outputTokens"`"+String.raw`
- GenerationDurationMs float64 `+"`json:"generationDurationMs"`"+String.raw`
- TokensPerSecond float64 `+"`json:"tokensPerSecond"`"+String.raw`
- Note string `+"`json:"note"`"+String.raw`
+ Model string `json:"model"`
+ TotalDurationMs float64 `json:"totalDurationMs"`
+ LoadDurationMs float64 `json:"loadDurationMs"`
+ PromptTokens int64 `json:"promptTokens"`
+ PromptEvalDurationMs float64 `json:"promptEvalDurationMs"`
+ OutputTokens int64 `json:"outputTokens"`
+ GenerationDurationMs float64 `json:"generationDurationMs"`
+ TokensPerSecond float64 `json:"tokensPerSecond"`
+ Note string `json:"note"`
 }
 type Diagnostics struct{
  System SystemInfo `json:"system"`
