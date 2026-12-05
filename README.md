@@ -22,7 +22,7 @@ Use separate branches and pull requests. Preserve existing behavior and record a
 `components/rename` contains the exact standalone planning and STORE-only ZIP implementation used in Flow 0.33, with tests. It never writes original files and does not implement in-place rename. CI independently verifies the generated ZIP with Python.
 
 ## Single-file local portal
-Run `python portal/bundle.py` to generate `dist/NEXUS.html`, then double-click the HTML file. The portal has seven tool panels and a task-oriented home screen; it is not the complete Flow application. CI tests both the source portal and the isolated single-file build with network requests blocked. No external JS or installation is required.
+Run `python portal/bundle.py` to generate `dist/NEXUS.html`, then double-click the HTML file. The portal has eight tool panels and a task-oriented home screen; it is not the complete Flow application. CI tests both the source portal and the isolated single-file build with network requests blocked. No external JS or installation is required.
 
 Text comparison uses exact line-level LCS, normalizes CRLF/CR, preserves whitespace, limits input to 256 KiB and 2,000 lines per side, and exports complete JSON results. The screen previews up to 400 rows.
 
@@ -34,7 +34,7 @@ Notebook: explicit plaintext JSON backup and conflict-safe import; no browser st
 The standalone portal is tested on Windows and Linux with Chromium, including a separate directory containing spaces and Cyrillic, and each panel receives desktop/mobile screenshots. The native Windows Flow package job remains conditional on imported full source; the launcher fixture tests do not substitute for application testing.
 
 ## NEXUS Desktop launcher (Windows x64)
-`NEXUS-Desktop-x64.exe` embeds the seven-tool portal and opens it in the default browser using Windows ShellExecuteW. No local server, installer, external runtime or administrator rights are needed. The versioned HTML cache resides under the user cache directory (`NEXUS/desktop`); it contains application code, not user notes. NTFS or another filesystem supporting hard links is required for safe publication; damaged cache files are rejected instead of overwritten. The executable is unsigned and not the full Flow application. CI verifies the executable extraction and embedded browser behavior; interactive shell launch is not exercised by headless CI. Notes still require JSON backup.
+`NEXUS-Desktop-x64.exe` embeds the eight-tool portal and opens it in the default browser using Windows ShellExecuteW. No local server, installer, external runtime or administrator rights are needed. The versioned HTML cache resides under the user cache directory (`NEXUS/desktop`); it contains application code, not user notes. NTFS or another filesystem supporting hard links is required for safe publication; damaged cache files are rejected instead of overwritten. The executable is unsigned and not the full Flow application. CI verifies the executable extraction and embedded browser behavior; interactive shell launch is not exercised by headless CI. Notes still require JSON backup.
 
 The home screen supports task search by Russian/English keywords. Backup downloads remain unconfirmed until the user explicitly confirms saving the file; a new edit invalidates the previous confirmation. Tests read JSON explicitly as UTF-8 on Windows and Linux, and source/standalone screenshots use distinct filenames.
 
@@ -45,3 +45,6 @@ DOCX search reads only standard `word/document.xml` in a bounded ZIP, using the 
 Additional adversarial DOCX regressions cover incorrect CRC32 and invalid nested Word text markup. Plain UTF-8 search accounts for original byte length without re-encoding every document. All DOCX extraction is in memory; no archive members are written to disk.
 
 DOCX validation also checks streaming ZIP data descriptors against the central directory and rejects contradictory local-header values. Regression fixtures cover a valid non-seekable ZIP writer and corrupt descriptor/header CRC fields. This is validation of the selected member, not validation of all archive metadata.
+
+## Local audit workflow
+Select files once and explicitly enable exact duplicate scanning, SHA-256 manifest generation and optional literal text search. The workflow reuses the established read-only engines and emits a versioned combined JSON report with independent stage statuses, selection indices and existing result limits. Failed stages do not erase successful results; cancellation discards the entire in-progress report. The SHA-256 stage requires unique filenames; text search applies its stricter limits to the whole selection. Stages read the selected files independently; the report is not an atomic filesystem snapshot or a digital signature. No AI, arbitrary commands, network or automatic deletion are involved. Full Flow remains separate and source import is pending.
