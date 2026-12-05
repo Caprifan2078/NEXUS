@@ -8,7 +8,7 @@ function routeNexusTask(input) {
  const starts=(...prefixes)=>words.some(w=>prefixes.some(p=>w.startsWith(p)));
  if(has('не','нет','not','never','no','dont','without')||/\bdon['’]t\b/.test(q))return {status:'manual',tools:[]};
  // Only suggest safe navigation; destructive operations are not supported.
- if(starts('удал','стереть','сотри','destroy','delete','wipe','erase','remove'))return {status:'manual',tools:[]};
+ if(starts('удал','стереть','сотри','уничтож','очист','destroy','delete','wipe','erase','remove','purge'))return {status:'manual',tools:[]};
  const found=[];
  const add=(id,reason)=>found.push({id,reason});
  const compare=starts('сравн','сопостав','compare','diff');
@@ -22,7 +22,7 @@ function routeNexusTask(input) {
  if(starts('дубликат','duplicate')||(search&&starts('одинаков','повторяющ','identical','duplicate')))add('duplicates','Поиск одинаковых файлов без удаления');
  if(starts('целостност','контрольн','checksum','integrity','хеш','hash')||has('sha256','sha'))add('integrity','Проверка контрольных сумм файлов');
  if(compare&&text)add('textdiff','Построчное сравнение двух текстов');
- if(search&&(document||text||starts('фраз','слов','phrase','word'))&&!starts('дубликат','duplicate','одинаков','identical'))add('docsearch','Поиск фразы в локальных документах');
+ if(search&&(text||starts('фраз','слов','phrase','word')||(document&&(has('внутри','inside','within')||/\bsearch\s+(?:in|through)\b/.test(q)||/(?:^|\s)поиск\s+по\s+документ/.test(q))))&&!starts('дубликат','duplicate','одинаков','identical'))add('docsearch','Поиск фразы в локальных документах');
  if(starts('замет','блокнот','notebook','note')||has('notes'))add('notes','Создание и поиск заметок');
  // Do not suggest a format we cannot read, even if other search words match.
  if(has('pdf','xlsx','xls','pptx','ppt','ocr')&&found.some(x=>x.id==='docsearch'||x.id==='convert'))return {status:'manual',tools:[]};
