@@ -105,7 +105,7 @@
   $('diffSave').disabled=false;
  }catch(e){$('diffStatus').textContent=e.message}};
  $('diffSave').onclick=()=>{if(diffResult)download(new Blob([JSON.stringify(diffResult,null,2)],{type:'application/json'}),'nexus-text-diff.json')};
- let result=null,entries=null,selected=[],busy=false,readGeneration=0;
+ let result=null,entries=null,selected=[],busy=false,readGeneration=0,tableReadPending=false;
  function table(target,head,rows){
   const root=$(target);root.replaceChildren();if(!rows.length)return;
   const t=document.createElement('table'),h=document.createElement('tr');
@@ -117,13 +117,27 @@
  }
  function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
  function invalidate(){result=null;$('saveTable').disabled=true;$('result').value='';$('quality').replaceChildren()}
- for(const id of ['source','from','to','allow'])$(id).addEventListener('input',()=>{readGeneration++;invalidate();$('convertStatus').textContent='Данные изменились. Выполните конвертацию.'});
- $('tableFile').addEventListener('change',async()=>{
-  const f=$('tableFile').files[0],gen=++readGeneration;invalidate();$('source').value='';if(!f)return;
-  try{if(f.size>2*1024*1024)throw Error('Лимит 2 МиБ');const text=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());if(gen!==readGeneration)return;$('source').value=text;$('convertStatus').textContent='Файл открыт.'}
-  catch(e){if(gen===readGeneration)$('convertStatus').textContent=e.message}
+ function tableReading(pending){tableReadPending=pending;$('convertBtn').disabled=pending;}
+ $('source').addEventListener('input',()=>{
+  readGeneration++;tableReading(false);$('tableFile').value='';invalidate();$('convertStatus').textContent='Данные изменились. Выполните конвертацию.';
  });
- $('convertBtn').onclick=()=>{invalidate();try{
+ for(const id of ['from','to','allow'])$(id).addEventListener('input',()=>{
+  invalidate();if(!tableReadPending)$('convertStatus').textContent='Параметры изменились. Выполните конвертацию.';
+ });
+ $('tableFile').addEventListener('change',async()=>{
+  const f=$('tableFile').files[0],gen=++readGeneration;invalidate();
+  if(!f){tableReading(false);$('convertStatus').textContent='Файл не выбран. Исходный текст сохранён.';return}
+  tableReading(true);$('convertStatus').textContent='Чтение файла…';
+  try{
+   if(f.size>2*1024*1024)throw Error('Лимит 2 МиБ');
+   const bytes=await f.arrayBuffer();if(gen!==readGeneration)return;
+   if(bytes.byteLength!==f.size)throw Error('Размер файла изменился.');
+   const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+   $('source').value=text;$('convertStatus').textContent='Файл открыт.';
+  }catch(e){if(gen===readGeneration){$('tableFile').value='';$('convertStatus').textContent='Файл не открыт: '+e.message+'. Исходный текст сохранён.'}}
+  finally{if(gen===readGeneration)tableReading(false)}
+ });
+ $('convertBtn').onclick=()=>{if(tableReadPending)return;invalidate();try{
   const to=$('to').value;result={...convert($('source').value,$('from').value,to,$('allow').checked),to};
   $('result').value=result.text;$('convertStatus').textContent=result.rows+' строк · '+result.cols+' столбцов · '+result.bytes+' байт';
   table('quality',['Столбец','Пустые','Непустые','Похожи на формулы','Различные'],result.columnStats.map(c=>[c.name,c.blank,c.nonBlank,c.formulaLike,c.distinctAtLeast+(c.distinctCapped?'+':'')]));
@@ -174,7 +188,7 @@
   for(const id of ['hashFiles','hashManifest','hashRun'])$(id).disabled=true;$('hashCancel').disabled=false;
   try{
    let expected=null;const file=$('hashManifest').files[0];
-   if(file){if(file.size>2*1024*1024)throw Error('Отчёт больше 2 МиБ.');expected=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));validateIntegrityManifest(expected)}
+   if(file){if(file.size>2*1024*1024)throw Error('Отчёт больше 2 МиБ.');const bytes=await file.arrayBuffer();if(!current())return;if(bytes.byteLength!==file.size)throw Error('Размер отчёта изменился.');expected=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));validateIntegrityManifest(expected)}
    if(!current())return;
    const report=await calculateIntegrity(Array.from($('hashFiles').files),expected,(n,total)=>{if(current())$('hashStatus').textContent='SHA-256: '+n+'/'+total},()=>!current());
    if(!current())return;
