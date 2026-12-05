@@ -32,8 +32,9 @@ def diagnose(**kwargs):
                           "memoryKnown":True,"utilizationKnown":True,"utilizationPercent":20}],
                  "gpuStatus":"detected","gpuStatusNote":"mock"},
         "models":[{"name":item["name"],"sizeBytes":1024,"fit":"headroom"} for item in models],
-        "runtimeModels":[{"name":"mock:local","sizeBytes":2048,"sizeKnown":True,
-                          "vramBytes":1024**3,"vramKnown":True,"contextLength":4096,"contextKnown":True}],
+        "runtimeModels":([{"name":"mock:local","sizeBytes":2048,"sizeKnown":True,
+                           "vramBytes":1024**3,"vramKnown":True,"contextLength":4096,"contextKnown":True}]
+                         if benchmark_calls else []),
         "runtimeModelsKnown":True,"runtimeNote":"",
         "note":"mock",
     }
@@ -65,12 +66,13 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#localPlannerModel")).to_have_value("mock:local")
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
             expect(page.locator("#localPlannerSystemStatus")).to_contain_text("Mock RTX")
-            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("mock:local")
-            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("VRAM")
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("сейчас нет загруженных моделей")
             expect(page.locator("#localPlannerBenchmark")).to_be_enabled()
             page.locator("#localPlannerBenchmark").click()
             expect(page.locator("#localPlannerBenchmarkStatus")).to_contain_text("Скорость генерации: 120.0 токенов/с")
             assert benchmark_calls==["mock:local"]
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("mock:local")
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("VRAM")
             page.locator("#localPlannerModel").select_option("second:local")
             page.locator("#localPlannerBenchmark").click()
             expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("mock:local")
