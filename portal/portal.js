@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding','tableprofile','decimalcalc','tablediff'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','textwork','jsonwork','regexwork','inventory','snapshotdiff','encoding','tableprofile','decimalcalc','tablediff','datecalc'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -36,7 +36,7 @@
  $('toolSearch').addEventListener('input',filterTools);
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';setCategory('all')}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
  filterTools();
- const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование',tableprofile:'Качество данных',decimalcalc:'Точный калькулятор',tablediff:'Сравнение и объединение таблиц'};
+ const taskLabels={convert:'Таблицы',rename:'Переименование',duplicates:'Дубликаты',integrity:'Проверка файлов',textdiff:'Сравнение текста',docsearch:'Поиск по документам',notes:'Заметки',textwork:'Обработка текста',jsonwork:'JSON',regexwork:'Регулярные выражения',inventory:'Анализ папок',snapshotdiff:'Сравнение снимков',encoding:'Кодирование',tableprofile:'Качество данных',decimalcalc:'Точный калькулятор',tablediff:'Сравнение и объединение таблиц',datecalc:'Даты и сроки'};
  const shortcutIds=sections.filter(id=>id!=='home');
  let shortcutStorage=null;try{shortcutStorage=window.localStorage}catch(_){}
  let shortcuts=readShortcutState(shortcutStorage,shortcutIds);
@@ -94,6 +94,27 @@
  $('taskSuggest').onclick=suggestTask;
  $('taskRequest').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();suggestTask()}});
  $('taskRequest').addEventListener('input',()=>$('taskSuggestions').replaceChildren());
+ let dtReport=null;
+ function resetDateCalc(){
+  dtReport=null;$('dtSave').disabled=true;$('dtRows').replaceChildren();$('dtStatus').textContent='Параметры изменились.';
+  const period=$('dtMode').value==='period';$('dtEndLabel').hidden=!period;$('dtOffsetLabel').hidden=period;
+ }
+ for(const id of ['dtMode','dtStart','dtEnd','dtOffset','dtExcluded','dtIncluded'])$(id).addEventListener('input',resetDateCalc);
+ $('dtWeek').addEventListener('change',resetDateCalc);
+ $('dtRun').onclick=()=>{
+  resetDateCalc();
+  try{
+   const mode=$('dtMode').value;
+   if(mode!=='period'&&!$('dtOffset').value.trim())throw Error('Укажите число дней.');
+   const weekdays=[...$('dtWeek').querySelectorAll('input')].map(x=>x.checked);
+   const excluded=$('dtExcluded').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+   dtReport=calculateNexusDates({mode,start:$('dtStart').value,end:$('dtEnd').value,offset:Number($('dtOffset').value),weekdays,excluded,included:$('dtIncluded').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)});
+   const r=dtReport,days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+   table('dtRows',['Показатель','Значение'],[['Начальная дата',r.start+' · '+days[r.startWeekday]],['Конечная дата',r.end+' · '+days[r.endWeekday]],['Разность дат, дней',r.elapsedDays],['Календарных дней включительно',r.inclusiveDays],['Рабочих дней включительно',r.workingDaysInclusive],['Рабочих дней без начальной даты (со знаком)',r.workingDaysShift]]);
+   $('dtStatus').textContent='Расчёт готов по заданному календарю.';$('dtSave').disabled=false;
+  }catch(e){$('dtStatus').textContent=e.message}
+ };
+ $('dtSave').onclick=()=>{if(dtReport)download(new Blob([JSON.stringify(dtReport,null,2)],{type:'application/json'}),'nexus-date-calculation.json')};
  let tdParsed=null,tdReport=null,tjReport=null;
  function resetJoinReport(){tjReport=null;$('tjJSON').disabled=true;$('tjCSV').disabled=true;$('tjRows').replaceChildren();$('tjStatus').textContent='Результат ещё не рассчитан.'}
  const tdRaw={A:null,B:null},tdReads={A:0,B:0},tdBusy={A:false,B:false};

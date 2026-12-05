@@ -32,6 +32,7 @@ function routeNexusTask(input,capabilities={}) {
  if((has('csv','tsv')||starts('таблиц','table'))&&starts('качеств','пропуск','quality','missing','profile'))add('tableprofile','Пропуски, дубликаты строк и числовая статистика');
  if(starts('калькулятор','арифметик','calculator')||has('decimal')&&starts('calculate','арифметик','точн'))add('decimalcalc','Точная десятичная арифметика');
  if((compare||starts('объедин','соедин','join','merge'))&&(has('csv','tsv')||starts('таблиц','table')))add('tablediff','Сравнение и объединение таблиц по ключевым столбцам');
+ if(starts('календар','срок')||(starts('дат','дней','рабоч','date','day','deadline')&&starts('рассчит','посчит','вычисл','calculate','count','between','add')))add('datecalc','Расчёт календарных и рабочих дней');
  if(starts('замет','блокнот','notebook','note')||has('notes'))add('notes','Создание и поиск заметок');
  // Do not suggest a format we cannot read, even if other search words match.
  if((has('xlsx','xls','pptx','ppt','ocr')&&found.some(x=>x.id==='docsearch'||x.id==='convert'||x.id==='tableprofile'||x.id==='tablediff'))||(has('pdf')&&found.some(x=>x.id==='convert'||(x.id==='docsearch'&&capabilities.pdf!==true))))return {status:'manual',tools:[]};
