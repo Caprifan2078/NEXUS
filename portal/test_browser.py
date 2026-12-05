@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
-    assert page.locator("#home .home-grid a").count()==15
+    assert page.locator("#home .home-grid a").count()==16
     page.locator("nav a[href='#notes']").click()
     expect(page.locator("#notes")).to_be_visible()
     page.locator("#notes .tool-pin-row button").click()
@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator(".home-grid a:visible").count()==0
     expect(page.locator("#toolCount")).to_contain_text("Ничего не найдено")
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==15
+    assert page.locator(".home-grid a:visible").count()==16
     assert page.locator('[data-category="all"]').get_attribute("aria-pressed")=="true"
     page.locator('[data-category="knowledge"]').click()
     assert page.locator(".home-grid a:visible").count()==4
@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#toolSearch").fill("несуществующий инструмент")
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==15
+    assert page.locator(".home-grid a:visible").count()==16
     page.locator("#toolCatalog a[href='#convert']").click()
     expect(page.locator("#convert")).to_be_visible(timeout=5000)
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -468,9 +468,32 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#deRun").click()
     expect(page.locator("#deStatus")).to_contain_text("Деление на ноль")
     expect(page.locator("#deSave")).to_be_disabled()
+    page.locator("nav a[href='#tablediff']").click()
+    expect(page.locator("#tablediff")).to_be_visible()
+    page.locator("#tdA").fill("id,name\n001,А\n002,Б\n003,В")
+    page.locator("#tdB").fill("name;id\nАА;001\nВ;003\nГ;004")
+    page.locator("#tdFormatB").select_option("scsv")
+    page.locator("#tdPrepare").click()
+    expect(page.locator("#tdKeys input")).to_have_count(2)
+    page.locator("#tdKeys input").nth(0).check()
+    page.locator("#tdRun").click()
+    expect(page.locator("#tdSave")).to_be_enabled()
+    with page.expect_download() as d:page.locator("#tdSave").click()
+    diff=json.loads(Path(d.value.path()).read_bytes())
+    assert diff["counts"]=={"added":1,"removed":1,"changed":1,"same":1}
+    assert diff["rows"][0]["changes"][0]["after"]=="АА"
+    page.locator("#tdFilter").select_option("added")
+    expect(page.locator("#tdRows tbody tr")).to_have_count(1)
+    page.locator("#tdB").fill("name;id\nА;001\nБ;001")
+    expect(page.locator("#tdSave")).to_be_disabled()
+    page.locator("#tdPrepare").click()
+    page.locator("#tdKeys input").nth(0).check()
+    page.locator("#tdRun").click()
+    expect(page.locator("#tdStatus")).to_contain_text("повторный ключ")
+    expect(page.locator("#tdSave")).to_be_disabled()
     for width in (320,390,768,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory","snapshotdiff","encoding","tableprofile","decimalcalc"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","textwork","jsonwork","regexwork","inventory","snapshotdiff","encoding","tableprofile","decimalcalc","tablediff"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
