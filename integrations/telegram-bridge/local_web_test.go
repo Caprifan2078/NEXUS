@@ -29,6 +29,7 @@ func TestLocalWeb(t *testing.T){
   {"token","POST","/api/ask",host,origin,"wrong",good,body,403},
   {"method","GET","/api/ask",host,origin,w.token,good,body,405},
   {"type","POST","/api/ask",host,origin,w.token,"text/plain",body,415},
+  {"invalid utf8","POST","/api/ask",host,origin,w.token,good,"{\"model\":\"test:latest\",\"question\":\"\xff\"}",400},
   {"unknown","POST","/api/ask",host,origin,w.token,good,"{\"other\":1}",400},
   {"trailing","POST","/api/ask",host,origin,w.token,good,body+" {}",400},
   {"oversized","POST","/api/ask",host,origin,w.token,good,strings.Repeat("x",22000),400},

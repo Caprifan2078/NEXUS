@@ -1,0 +1,88 @@
+"""Exercise the actual local HTTP server against a loopback mock Ollama."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import queue
+import subprocess
+import sys
+import threading
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright, expect
+
+ROOT=Path(__file__).resolve().parents[1]
+calls=[]
+class MockOllama(BaseHTTPRequestHandler):
+    def log_message(self,*args):pass
+    def reply(self,value):
+        body=json.dumps(value).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type","application/json")
+        self.send_header("Content-Length",str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_GET(self):
+        assert self.path=="/api/tags"
+        self.reply({"models":[{"name":"test:latest"},{"name":"remote:cloud"}]})
+    def do_POST(self):
+        assert self.path=="/api/chat"
+        payload=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert payload["model"]=="test:latest"
+        assert not payload.get("tools") and payload["stream"] is False
+        assert [m["role"] for m in payload["messages"]]==["system","user"]
+        text=payload["messages"][-1]["content"]
+        calls.append(text)
+        result="notes" if text=="Создай заметку" else "notes; invalid" if text=="bad route" else "<svg onload=alert(1)> Привет"
+        self.reply({"done":True,"message":{"role":"assistant","content":result}})
+
+server=ThreadingHTTPServer(("127.0.0.1",0),MockOllama)
+threading.Thread(target=server.serve_forever,daemon=True).start()
+env={**os.environ,"NEXUS_OLLAMA_URL":"http://127.0.0.1:"+str(server.server_port)}
+proc=subprocess.Popen([str(Path(sys.argv[1]).resolve()),"local","serve",str(ROOT/"dist/NEXUS-local-ai.html")],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",env=env)
+try:
+    lines=queue.Queue()
+    threading.Thread(target=lambda:lines.put(proc.stdout.readline()),daemon=True).start()
+    line=lines.get(timeout=15)
+    assert line.startswith("Open NEXUS in your browser: http://127.0.0.1:"),line
+    url=line.split(": ",1)[1].strip()
+    with sync_playwright() as p:
+        browser=p.chromium.launch(headless=True)
+        page=browser.new_page(viewport={"width":390,"height":844})
+        errors=[];blocked=[]
+        page.on("pageerror",lambda e:errors.append(str(e)))
+        def route(r):
+            u=urlparse(r.request.url)
+            if u.scheme in ("http","https") and u.netloc!=urlparse(url).netloc:
+                blocked.append(r.request.url);r.abort()
+            else:r.continue_()
+        page.route("**/*",route)
+        page.goto(url)
+        expect(page.locator("#aiAsk")).to_be_disabled()
+        page.locator("#aiModels").click()
+        expect(page.locator("#aiModel option")).to_have_count(1)
+        expect(page.locator("#aiModel")).to_have_value("test:latest")
+        page.locator("#aiQuestion").fill("Привет")
+        page.locator("#aiAsk").click()
+        expect(page.locator("#aiAnswer")).to_have_text("<svg onload=alert(1)> Привет")
+        expect(page.locator("#aiAnswer svg")).to_have_count(0)
+        page.locator("#aiQuestion").fill("bad route")
+        page.locator("#aiRoute").click()
+        expect(page.locator("#aiAnswer")).to_contain_text("вручную")
+        expect(page.locator("#aiSuggestion a")).to_have_count(0)
+        page.locator("#aiQuestion").fill("Создай заметку")
+        page.locator("#aiRoute").click()
+        expect(page.locator("#aiSuggestion a")).to_have_attribute("href","#notes")
+        expect(page.locator("#home")).to_be_visible()
+        page.locator("#aiSuggestion a").click()
+        expect(page.locator("#notes")).to_be_visible()
+        assert calls==["Привет","bad route","Создай заметку"],calls
+        assert not errors,errors
+        assert not blocked,blocked
+        assert page.evaluate("()=>document.documentElement.scrollWidth<=innerWidth")
+        browser.close()
+finally:
+    proc.terminate()
+    try:proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:proc.kill();proc.wait()
+    server.shutdown();server.server_close()
+print("PASS local AI browser-to-server-to-mock-Ollama, explicit navigation and literal output")

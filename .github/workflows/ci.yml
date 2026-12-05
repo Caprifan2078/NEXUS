@@ -10,6 +10,37 @@ concurrency:
   group: nexus-ci-${{ github.event_name }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
+  local-ai-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: integrations/telegram-bridge/go.mod
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python portal/build_local_ai.py
+      - name: Test and compile local server
+        working-directory: integrations/telegram-bridge
+        run: |
+          go test -race -count=1 ./...
+          go vet ./...
+          go build -trimpath -o ../../dist/nexus-local-ai .
+      - run: python -m pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python portal/test_local_ai.py dist/nexus-local-ai
+      - uses: actions/upload-artifact@v6
+        with:
+          name: nexus-local-ai-linux-experiment
+          path: |
+            dist/nexus-local-ai
+            dist/NEXUS-local-ai.html
+          if-no-files-found: error
   desktop-windows:
     runs-on: windows-latest
     timeout-minutes: 12

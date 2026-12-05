@@ -2,6 +2,7 @@ package main
 
 import (
  "context"
+ "bytes"
  "crypto/rand"
  "crypto/subtle"
  "encoding/hex"
@@ -54,7 +55,9 @@ func (w *localWeb) ServeHTTP(rw http.ResponseWriter,r *http.Request){
  r.Body=http.MaxBytesReader(rw,r.Body,20<<10)
  defer r.Body.Close()
  var q struct{Model string `json:"model"`; Question string `json:"question"`}
- dec:=json.NewDecoder(r.Body);dec.DisallowUnknownFields()
+ raw,err:=io.ReadAll(r.Body)
+ if err!=nil||!utf8.Valid(raw){http.Error(rw,"invalid UTF-8 request",http.StatusBadRequest);return}
+ dec:=json.NewDecoder(bytes.NewReader(raw));dec.DisallowUnknownFields()
  if err:=dec.Decode(&q);err!=nil {http.Error(rw,"invalid request",http.StatusBadRequest);return}
  var extra any
  if dec.Decode(&extra)!=io.EOF {http.Error(rw,"invalid request",http.StatusBadRequest);return}
