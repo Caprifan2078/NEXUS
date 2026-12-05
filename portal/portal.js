@@ -31,6 +31,7 @@
  let notebook={version:1,notes:[]},noteId=null,noteDirty=false,bookDirty=false,noteBusy=false,backupPending=false;
  const noteMsg=s=>$('noteStatus').textContent=s;
  document.addEventListener('nexus-knowledge-search',e=>{const d=e.detail;if(!d||typeof d.query!=='string')return;try{d.results=rankKnowledge(notebook.notes,d.query,{morphology:d.morphology!==false})}catch(err){d.error=err.message}});
+ document.addEventListener('nexus-knowledge-browse',e=>{const d=e.detail;if(!d)return;try{d.result=browseKnowledge(notebook.notes,d.page)}catch(err){d.error=err.message}});
  function knowledgeChanged(){document.dispatchEvent(new Event('nexus-knowledge-changed'))}
  function noteControls(){
   $('noteSave').disabled=noteBusy||!noteDirty;

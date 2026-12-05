@@ -118,3 +118,21 @@ function challengeKnowledge(rank,baseline){
  return {before,after,queries:queries.length};
 }
 console.log('PASS mixed challenge',challengeKnowledge(rankKnowledge,(notes,q)=>rankKnowledge(notes,q,{phraseBoost:false})));
+
+function testSemanticUI(browse,prepare,validate,utf8){
+ const check=(v,m)=>{if(!v)throw Error(m)};
+ const notes=Array.from({length:200},(_,i)=>({id:'n'+i,title:'Заметка '+i,body:'x'+'🌍'.repeat(500)}));
+ const first=browse(notes,0),last=browse(notes,12);
+ check(first.items.length===16&&last.items.length===8&&last.pages===13,'pagination');
+ check(first.items[0].text===notes[0].body.slice(0,721),'surrogate boundary');
+ check(browse([],0).items.length===0,'empty notebook');
+ const p=prepare('embed:latest','Вопрос',[first.items[0],{kind:'document',file:'a.pdf',text:'Фрагмент'}]);
+ check(p.candidates.length===2&&p.candidates[1]==='a.pdf\nФрагмент','exact texts');
+ check(validate([{index:1,score:1},{index:0,score:-1}],2)[0].index===1,'ordered scores');
+ check(utf8('aя🌍€')===10&&utf8('\uD800')===3,'UTF8 boundaries');
+ let rejected=0;
+ for(const f of [()=>browse(notes,13),()=>prepare('m','q',[]),()=>prepare('m','q',Array(17).fill(first.items[0])),()=>prepare('m','q'.repeat(1001),[first.items[0]]),()=>prepare('m','q',[{title:'x',text:'\0'}]),()=>validate([{index:0,score:1},{index:0,score:0}],2),()=>validate([{index:0,score:0},{index:1,score:1}],2),()=>validate([{index:0,score:NaN}],1),()=>validate([{index:1,score:0}],1),()=>validate([{index:0,score:2}],1)]){try{f()}catch(_){rejected++}}
+ check(rejected===10,'invalid cases');
+ return {valid:6,rejected};
+}
+const semUI=require('./knowledge_core.js');console.log('PASS semantic UI',testSemanticUI(semUI.browseKnowledge,semUI.prepareSemanticBatch,semUI.validateSemanticHits,semUI.knowledgeUTF8Length));
