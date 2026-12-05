@@ -65,7 +65,7 @@ func(c *Client)Benchmark(ctx context.Context,model string)(BenchmarkResult,error
   "prompt":"Write a concise, coherent paragraph explaining why reliable software testing matters. Continue until you have produced a useful paragraph. Do not include a heading.",
   "stream":false,
   "keep_alive":"5m",
-  "options":map[string]any{"temperature":0,"seed":42,"num_ctx":512,"num_predict":96},
+  "options":map[string]any{"temperature":0,"seed":42,"num_predict":96},
  }
  r,e:=c.request(ctx,"POST","/api/generate",body);if e!=nil{return BenchmarkResult{},e}
  if r["done"]!=true{return BenchmarkResult{},errors.New("incomplete benchmark response")}
