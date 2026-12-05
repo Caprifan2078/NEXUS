@@ -43,7 +43,7 @@ func TestWorkspace(t *testing.T){
  status,b=post("benchmark",`{"model":"test:local"}`,origin,token,"");if status!=200||!strings.Contains(string(b),`"tokensPerSecond":8000`){t.Fatalf("benchmark %d %s",status,b)}
  for _,test:=range []struct{path,body,origin,token,host string;code int}{
   {"models","{}","https://example.invalid",token,"",403},
-  {"benchmark",`{"model":"cloud:latest"}`,"https://example.invalid",token,"",400},
+  {"benchmark",`{"model":"cloud:latest"}`,origin,token,"",400},
   {"benchmark",`{"model":"test:local","extra":true}`,origin,token,"",400},
   {"models","{}",origin,"wrong","",403},
   {"models","{}",origin,token,"example.invalid",404},
