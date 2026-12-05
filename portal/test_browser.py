@@ -17,6 +17,21 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator("#home").is_visible()
     assert page.locator("#convert").is_hidden()
     assert page.locator("#home .home-grid a").count()==7
+    page.locator("#taskRequest").fill("найди одинаковые файлы")
+    page.locator("#taskSuggest").click()
+    assert page.locator("#taskSuggestions a").count()==1
+    assert page.locator("#taskSuggestions a").get_attribute("href")=="#duplicates"
+    assert page.locator("#home").is_visible()
+    page.locator("#taskRequest").fill("удали дубликаты")
+    assert page.locator("#taskSuggestions a").count()==0
+    page.locator("#taskRequest").press("Enter")
+    assert page.locator("#taskSuggestions a").count()==0
+    page.locator("#taskRequest").fill("найди дубликаты и создай заметку")
+    page.locator("#taskSuggest").click()
+    assert page.locator("#taskSuggestions a").count()==2
+    page.locator("#taskSuggestions a[href='#notes']").click()
+    assert page.locator("#notes").is_visible()
+    page.locator("nav a[href='#home']").click()
     page.locator("#toolSearch").fill("дубликаты")
     assert page.locator(".home-grid a:visible").count()==1
     page.locator("#toolSearch").fill("несуществующий инструмент")

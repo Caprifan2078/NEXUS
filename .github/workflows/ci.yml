@@ -96,6 +96,7 @@ jobs:
             portal/document_search.js
             portal/docx_reader.js
             portal/notes_core.js
+            portal/task_router.js
             components/convert/convert_core.js
             components/rename/rename_core.js
           if-no-files-found: error
@@ -142,6 +143,8 @@ jobs:
         run: node components/convert/convert_test.js
       - name: Check checksum manifest engine
         run: node portal/integrity_core.test.cjs
+      - name: Test local task routing
+        run: node portal/task_router.test.cjs
       - name: Test notebook import and merge
         run: node portal/notes_core.test.cjs
       - name: Test local document search
