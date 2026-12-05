@@ -46,7 +46,7 @@ class WorkspaceServer(ThreadingHTTPServer):
     daemon_threads = True
     block_on_close = False
 
-    def __init__(self, model, ollama_port=11434, timeout=120, *, generate=planner.generate_plan, discover=planner.list_local_models, benchmark=planner.benchmark_model):
+    def __init__(self, model, ollama_port=11434, timeout=120, *, generate=planner.generate_plan, discover=planner.list_local_models, benchmark=planner.benchmark_model, diagnose=planner.get_diagnostics):
         self.token = secrets.token_hex(32)
         self.model = model
         self.ollama_port = ollama_port
@@ -54,6 +54,7 @@ class WorkspaceServer(ThreadingHTTPServer):
         self.generate = generate
         self.discover = discover
         self.benchmark = benchmark
+        self.diagnose = diagnose
         self.inference_slot = threading.BoundedSemaphore(1)
         self.html = workspace_html(self.token)
         super().__init__(("127.0.0.1", 0), WorkspaceHandler)
@@ -101,7 +102,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         s = self.server
-        if not self.header_is("Host", s.host) or self.path not in (s.page_path + "plan", s.page_path + "models", s.page_path + "benchmark"):
+        if not self.header_is("Host", s.host) or self.path not in (s.page_path + "plan", s.page_path + "models", s.page_path + "benchmark", s.page_path + "diagnostics"):
             self.error(404, "Not found")
             return
         if not self.header_is("Origin", s.origin) or not self.header_is("X-Nexus-Session", s.token):
@@ -123,6 +124,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             if len(raw) != length:
                 raise ValueError("Incomplete body")
             obj = planner.strict_json(raw.decode("utf-8"))
+            if self.path == s.page_path + "diagnostics":
+                if type(obj) is not dict or obj:
+                    raise ValueError("Invalid diagnostics request")
+                self.model_diagnostics()
+                return
             if self.path == s.page_path + "models":
                 if type(obj) is not dict or obj:
                     raise ValueError("Invalid discovery request")
@@ -166,6 +172,19 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 self.error(502, "Не удалось измерить производительность локальной модели.")
             else:
                 self.error(502, "Не удалось получить корректный план локальной модели.")
+        finally:
+            s.inference_slot.release()
+
+    def model_diagnostics(self):
+        s = self.server
+        if not s.inference_slot.acquire(blocking=False):
+            self.error(429, "Модель занята. Повторите после завершения запроса.")
+            return
+        try:
+            result = s.diagnose(port=s.ollama_port, timeout=min(5, s.model_timeout))
+            self.reply(200, json.dumps(result, ensure_ascii=False).encode("utf-8"))
+        except (ValueError, OSError):
+            self.error(503, "Не удалось получить локальную диагностику. Проверьте Ollama.")
         finally:
             s.inference_slot.release()
 
