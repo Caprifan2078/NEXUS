@@ -19,6 +19,16 @@ jobs:
       - run: python -m pip install playwright==1.51.0
       - run: python -m playwright install --with-deps chromium
       - run: python portal/test_browser.py
+      - run: python portal/bundle.py
+      - name: Test standalone HTML from a separate directory
+        run: |
+          cp dist/NEXUS.html /tmp/NEXUS.html
+          python portal/test_browser.py /tmp/NEXUS.html
+      - uses: actions/upload-artifact@v6
+        with:
+          name: NEXUS-single-file
+          path: dist/NEXUS.html
+          if-no-files-found: error
       - uses: actions/upload-artifact@v6
         with:
           name: nexus-local-tools-portal
