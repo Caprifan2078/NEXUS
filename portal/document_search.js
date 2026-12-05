@@ -17,7 +17,7 @@ async function searchNexusDocuments(files,query,caseSensitive=false,progress=()=
    if(bytes.byteLength!==f.size)throw Error('Размер файла изменился.');
    const docx=/\.docx$/i.test(f.name);
    content=docx?await readNexusDocx(bytes):new TextDecoder('utf-8',{fatal:true}).decode(bytes);
-   const decoded=new TextEncoder().encode(content).length;
+   const decoded=docx?new TextEncoder().encode(content).length:bytes.byteLength;
    if(decodedBytes+decoded>l.totalBytes)throw Error('Лимит извлечённого текста всех файлов: 8 МиБ.');
    decodedBytes+=decoded;
    if(content.includes('\0'))throw Error('Двоичные данные не поддерживаются.');

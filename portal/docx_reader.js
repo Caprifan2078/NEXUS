@@ -45,7 +45,8 @@ async function readNexusDocx(bytes){
   try{
    while(true){const {done,value}=await reader.read();if(done)break;if(used+value.length>plain){await reader.cancel();fail()}xmlBytes.set(value,used);used+=value.length}
    if(used!==plain)fail();
-  }finally{reader.releaseLock()}
+  }catch(e){try{await reader.cancel()}catch(_){}throw e}
+  finally{reader.releaseLock()}
  }
  if(crc32(xmlBytes)!==crc)fail();
  const xml=decoder.decode(xmlBytes);
@@ -63,7 +64,10 @@ async function readNexusDocx(bytes){
   if(node.namespaceURI===ns){
    let part='';
    if(node.localName==='p'){if(paragraphs++)part='\n'}
-   else if(node.localName==='t')part=node.textContent;
+   else if(node.localName==='t'){
+    // Valid Word text is a leaf. Reject nested markup to avoid repeatedly walking hostile subtrees.
+    if(node.childElementCount)fail();part=node.textContent;
+   }
    else if(node.localName==='tab')part='\t';
    else if(node.localName==='br'||node.localName==='cr')part='\n';
    if(part){units+=part.length;if(units>1024*1024)throw Error('Лимит извлечённого текста: 1 МиБ.');parts.push(part)}

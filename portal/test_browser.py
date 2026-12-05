@@ -150,7 +150,11 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     ns="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     xml=f'<w:document xmlns:w="{ns}"><w:body><w:p><w:r><w:t>Дого</w:t></w:r><w:r><w:t>вор</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Договор в таблице</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>'
     page.locator("nav a[href='#docsearch']").click()
-    fixtures=[("word.docx",docx_fixture(xml)),("store.docx",docx_fixture(xml,zipfile.ZIP_STORED)),("bad.docx",b"not a zip"),("doctype.docx",docx_fixture('<!DOCTYPE x>'+xml)),("bomb.docx",docx_fixture("x"*(2*1024*1024+1)))]
+    stored=docx_fixture(xml,zipfile.ZIP_STORED)
+    corrupted=stored.replace("Дого".encode(),"Дега".encode(),1)
+    assert corrupted!=stored and len(corrupted)==len(stored)
+    malformed=xml.replace("<w:t>Дого</w:t>","<w:t><w:t>Дого</w:t></w:t>")
+    fixtures=[("crc.docx",corrupted),("nested.docx",docx_fixture(malformed)),("word.docx",docx_fixture(xml)),("store.docx",docx_fixture(xml,zipfile.ZIP_STORED)),("bad.docx",b"not a zip"),("doctype.docx",docx_fixture('<!DOCTYPE x>'+xml)),("bomb.docx",docx_fixture("x"*(2*1024*1024+1)))]
     page.locator("#docFiles").set_input_files([{"name":n,"mimeType":"application/vnd.openxmlformats-officedocument.wordprocessingml.document","buffer":data} for n,data in fixtures])
     page.locator("#docQuery").fill("Договор")
     page.locator("#docCase").uncheck()
@@ -158,8 +162,9 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.wait_for_function("!document.getElementById('docSave').disabled")
     with page.expect_download() as d:page.locator("#docSave").click()
     word=json.loads(Path(d.value.path()).read_bytes())
-    assert word["checked"]==2 and word["matchedLines"]==4 and len(word["skipped"])==3
+    assert word["checked"]==2 and word["matchedLines"]==4 and len(word["skipped"])==5
     assert [r["snippet"] for r in word["rows"]]==["Договор","Договор в таблице"]*2
+    assert {x["file"] for x in word["skipped"]}=={"crc.docx","nested.docx","bad.docx","doctype.docx","bomb.docx"}
     page.locator("#docFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":"Привет\nМИР".encode()},{"name":"b.txt","mimeType":"text/plain","buffer":"мир".encode()}])
     page.locator("#docQuery").fill("мир")
     # Search-to-notes workflow: source metadata, draft protection and no implicit save.
