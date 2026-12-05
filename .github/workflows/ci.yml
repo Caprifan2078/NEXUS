@@ -132,11 +132,12 @@ jobs:
         with:
           go-version-file: components/localplanner/go.mod
           cache: false
-      - name: Native planner tests and static analysis
+      - name: Native planner tests
         working-directory: components/localplanner
-        run: |
-          go test -count=1 ./...
-          go vet ./...
+        run: go test -count=1 ./...
+      - name: Native planner static analysis
+        working-directory: components/localplanner
+        run: go vet ./...
       - if: runner.os == 'Linux'
         working-directory: components/localplanner
         run: go test -race -count=1 ./...
