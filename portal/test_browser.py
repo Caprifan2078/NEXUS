@@ -13,6 +13,12 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         else:r.continue_()
     page.route("**/*",route)
     entry=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else ROOT/"portal/index.html"
+    # Stub only the native file chooser for deterministic browser testing.
+    page.add_init_script("""Object.defineProperty(window,'showSaveFilePicker',{configurable:true,value:async()=>{
+      if(window.nexusTestSaveMode==='cancel')throw new DOMException('cancel','AbortError');
+      let pending;
+      return {kind:'file',name:'verified.json',createWritable:async()=>({write:async v=>{pending=v},close:async()=>{window.nexusTestSaved=pending},abort:async()=>{}}),getFile:async()=>window.nexusTestSaveMode==='corrupt'?new Blob(['bad']):window.nexusTestSaved};
+    }});""")
     page.goto(entry.as_uri())
     assert page.locator("#home").is_visible()
     assert page.locator("#convert").is_hidden()
@@ -114,6 +120,17 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator("#noteExport").is_disabled()
     page.locator("#noteSave").click()
     assert page.locator("#noteList option").count()==1
+    page.evaluate("window.nexusTestSaveMode='cancel'")
+    page.locator("#noteWriteFile").click()
+    page.wait_for_function("document.getElementById('noteStatus').textContent.includes('отменено')")
+    page.evaluate("window.nexusTestSaveMode='corrupt'")
+    page.locator("#noteWriteFile").click()
+    page.wait_for_function("document.getElementById('noteStatus').textContent.includes('не подтверждена')")
+    page.evaluate("window.nexusTestSaveMode='ok'")
+    page.locator("#noteWriteFile").click()
+    page.wait_for_function("document.getElementById('noteStatus').textContent.includes('записан и проверен')")
+    saved=page.evaluate("async()=>JSON.parse(await window.nexusTestSaved.text())")
+    assert saved["notes"][0]["body"]=="Привет <svg onload=alert(1)>"
     with page.expect_download() as d:page.locator("#noteExport").click()
     assert page.locator("#noteBackupConfirm").is_visible()
     page.locator("#noteBackupConfirm").click()

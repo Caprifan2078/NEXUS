@@ -16,6 +16,8 @@
  function noteControls(){
   $('noteSave').disabled=noteBusy||!noteDirty;
   $('noteExport').disabled=noteBusy||noteDirty;
+  $('noteWriteFile').hidden=typeof window.showSaveFilePicker!=='function';
+  $('noteWriteFile').disabled=noteBusy||noteDirty;
   $('noteBackupConfirm').hidden=!backupPending;
   $('noteBackupConfirm').disabled=noteBusy||noteDirty;
   $('noteDelete').disabled=noteBusy||noteDirty||!noteId;
@@ -52,6 +54,15 @@
  }catch(e){noteMsg(e.message)}};
  $('noteDelete').onclick=()=>{if(noteBusy||noteDirty||!noteId||!window.confirm('Удалить выбранную заметку из блокнота?'))return;
   notebook={version:1,notes:notebook.notes.filter(n=>n.id!==noteId)};bookDirty=true;backupPending=false;noteOpen(null);noteMsg('Удалено из памяти. Ранее скачанные файлы не изменены. Скачайте обновлённый блокнот.')};
+ $('noteWriteFile').onclick=async()=>{
+  if(noteBusy||noteDirty||typeof window.showSaveFilePicker!=='function')return;
+  noteBusy=true;noteControls();
+  try{
+   const r=await saveVerifiedNotebookFile(notebook,options=>window.showSaveFilePicker(options));
+   bookDirty=false;backupPending=false;noteMsg('Файл записан и проверен: '+r.name+' · '+r.bytes+' байт.');
+  }catch(e){noteMsg(e.name==='AbortError'?'Сохранение отменено.':'Запись не подтверждена: '+e.message)}
+  finally{noteBusy=false;noteControls()}
+ };
  $('noteExport').onclick=()=>{if(noteBusy||noteDirty)return;
   download(new Blob([JSON.stringify(notebook)],{type:'application/json'}),'nexus-notes.json');
   backupPending=true;noteControls();noteMsg('Загрузка запущена. Проверьте файл и подтвердите сохранение.');};
@@ -69,7 +80,7 @@
   }catch(e){noteMsg('Импорт не выполнен: '+e.message)}
   finally{$('noteImport').value='';noteBusy=false;noteControls()}
  };
- window.addEventListener('beforeunload',e=>{if(noteDirty||bookDirty){e.preventDefault();e.returnValue=''}});
+ window.addEventListener('beforeunload',e=>{if(noteDirty||bookDirty||noteBusy){e.preventDefault();e.returnValue=''}});
  noteList();
  let docResult=null,docBusy=false,docGeneration=0;
  function clearDoc(){docResult=null;$('docSave').disabled=true;$('docRows').replaceChildren();$('docSkipped').replaceChildren()}
