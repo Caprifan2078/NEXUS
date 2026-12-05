@@ -241,7 +241,7 @@
     if(r&&s.kind==='search')detail='Совпадений: '+r.matchedLines+'; пропущено: '+r.skipped.length+'; фрагментов: '+r.shown;
     return [auditLabels[s.kind],auditStates[s.status],detail];
    }));
-   $('auditStatus').textContent='Сценарий: '+auditStates[report.status]+'. Файлов: '+report.selection.length+'. Подробности в JSON.';
+   $('auditStatus').textContent='Сценарий: '+auditStates[report.status]+'. Файлов: '+report.selection.length+'; прочитано: '+report.capture.readFiles+'; ошибок чтения: '+report.capture.readFailures+'. Подробности в JSON.';
    $('auditSave').disabled=false;
   }catch(e){if(current())$('auditStatus').textContent=e.message}
   finally{auditBusy=false;for(const id of [...auditInputs,'auditRun'])$(id).disabled=false;$('auditCancel').disabled=true;if(!current())$('auditStatus').textContent='Сценарий отменён.'}
