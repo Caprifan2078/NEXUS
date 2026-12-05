@@ -140,6 +140,34 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator("#noteList option").count()==1
     with page.expect_download() as d:page.locator("#noteExport").click()
     page.locator("#noteBackupConfirm").click()
+    # Search-to-notes workflow: source metadata, draft protection and no implicit save.
+    page.locator("nav a[href='#docsearch']").click()
+    page.locator("#docCase").uncheck()
+    page.locator("#docRun").click()
+    page.wait_for_function("!document.getElementById('docSave').disabled")
+    page.locator("#docRows .clip-note").first.click()
+    assert page.locator("#notes").is_visible()
+    assert "a.txt" in page.locator("#noteBody").input_value()
+    assert "Строка: 2" in page.locator("#noteBody").input_value()
+    assert "МИР" in page.locator("#noteBody").input_value()
+    assert page.locator("#noteList option").count()==1
+    page.locator("#noteBody").fill("Несохранённый черновик")
+    page.locator("nav a[href='#docsearch']").click()
+    page.once("dialog",lambda d:d.dismiss())
+    page.locator("#docRows .clip-note").last.click()
+    assert page.locator("#docsearch").is_visible()
+    page.locator("nav a[href='#notes']").click()
+    assert page.locator("#noteBody").input_value()=="Несохранённый черновик"
+    page.locator("nav a[href='#docsearch']").click()
+    page.once("dialog",lambda d:d.accept())
+    page.locator("#docRows .clip-note").last.click()
+    assert "b.txt" in page.locator("#noteBody").input_value()
+    page.locator("#noteSave").click()
+    assert page.locator("#noteList option").count()==2
+    with page.expect_download() as d:page.locator("#noteExport").click()
+    report=json.loads(Path(d.value.path()).read_bytes())
+    assert any("b.txt" in n["body"] for n in report["notes"])
+    page.locator("#noteBackupConfirm").click()
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
         for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity"):

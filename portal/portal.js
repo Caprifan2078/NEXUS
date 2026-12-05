@@ -32,6 +32,15 @@
   noteDirty=false;noteList();
  }
  function allowNoteSwitch(){return !noteDirty||window.confirm('Отменить несохранённые изменения заметки?')}
+ function draftFromMatch(row,query){
+  if(noteBusy){$('docStatus').textContent='Импорт блокнота ещё выполняется.';return}
+  if(!allowNoteSwitch())return;
+  noteOpen(null);
+  $('noteTitle').value=('Найдено: '+query).slice(0,NOTE_LIMITS.title);
+  $('noteBody').value='Запрос: '+query+'\nФайл: '+row.file+' (выбор №'+row.fileIndex+')\nСтрока: '+row.line+', позиция: '+row.column+'\n\n'+row.snippet;
+  noteDirty=true;noteControls();noteMsg('Черновик из поиска. Проверьте текст и сохраните заметку.');
+  location.hash='notes';navigate();$('noteTitle').focus();
+ }
  for(const id of ['noteTitle','noteBody'])$(id).addEventListener('input',()=>{noteDirty=true;noteControls();noteMsg('Есть несохранённые изменения. Сначала сохраните заметку.')});
  $('noteQuery').oninput=noteList;
  $('noteList').onchange=()=>{const id=$('noteList').value;if(allowNoteSwitch()){noteOpen(id);noteMsg('Заметка открыта.')}else noteList()};
@@ -77,7 +86,8 @@
    if(!current()||!r)return;docResult=r;
    $('docStatus').textContent='Проверено: '+r.checked+' · Совпадающих строк: '+r.matchedLines+' · Показано: '+r.shown+' · Пропущено файлов: '+r.skipped.length+(r.truncated?' · Отчёт ограничен 500 строками.':'');
    table('docSkipped',['Пропущенный файл','Причина'],r.skipped.map(x=>[x.file,x.reason]));
-   table('docRows',['Файл','Строка','Позиция','Фрагмент'],r.rows.map(x=>[x.file,x.line,x.column,x.snippet]));
+   table('docRows',['Файл','Строка','Позиция','Фрагмент','Действие'],r.rows.map(x=>[x.file,x.line,x.column,x.snippet,'']));
+   $('docRows').querySelectorAll('tbody tr').forEach((tr,i)=>{const b=document.createElement('button');b.type='button';b.className='secondary clip-note';b.textContent='В заметку';b.setAttribute('aria-label','В заметку: '+r.rows[i].file+', строка '+r.rows[i].line);b.onclick=()=>{if(docResult===r)draftFromMatch(r.rows[i],r.query)};tr.lastElementChild.append(b)});
    $('docSave').disabled=false;
   }catch(e){if(current())$('docStatus').textContent=e.message}
   finally{docBusy=false;for(const id of ['docFiles','docQuery','docCase','docRun'])$(id).disabled=false;$('docCancel').disabled=true;if(!current())$('docStatus').textContent='Поиск отменён.'}

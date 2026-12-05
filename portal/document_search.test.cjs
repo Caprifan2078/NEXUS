@@ -16,5 +16,11 @@ const file=(name,text)=>{const bytes=new TextEncoder().encode(text);return {name
  await assert.rejects(search([{name:'large',size:1048577}],'a'),/1 МиБ/);
  await assert.rejects(search(Array(9).fill({name:'large',size:1048576}),'a'),/8 МиБ/);
  assert.equal(await search([file('a','a')],'a',false,()=>{},()=>true),null);
+ // Worst-case permitted input: 8 MiB of tiny lines, without a giant split array.
+ const dense=file('dense.txt','x\n'.repeat(524288));
+ r=await search(Array(8).fill(dense),'x');
+ assert.equal(r.matchedLines,4194304);assert.equal(r.shown,500);assert.equal(r.rows[499].line,500);
+ assert.equal(r.query,'x');assert.equal(r.caseSensitive,false);
+ let checks=0;assert.equal(await search([dense],'x',false,()=>{},()=>++checks>4),null);
  console.log('PASS document search: literal matching, limits, Cyrillic, cancellation and truncation');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -5,6 +5,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Superseded development runs should not consume duplicate runner capacity.
+concurrency:
+  group: nexus-ci-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   desktop-windows:
     runs-on: windows-latest

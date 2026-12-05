@@ -20,10 +20,17 @@ async function searchNexusDocuments(files,query,caseSensitive=false,progress=()=
   }catch(e){if(cancelled())return null;skipped.push({file:f.name,reason:String(e.message||e)});progress(i+1,files.length);continue}
   if(cancelled())return null;
   checked++;
-  const lines=content.replace(/\r\n?/g,'\n').split('\n');
-  for(let n=0;n<lines.length;n++){
-   if(n%2048===0){await new Promise(r=>setTimeout(r,0));if(cancelled())return null}
-   const line=lines[n],match=re.exec(line);if(!match)continue;
+  content=content.replace(/\r\n?/g,'\n');
+  // Scan one line at a time: avoid allocating millions of array entries for newline-heavy files.
+  let deadline=performance.now()+12;
+  for(let offset=0,n=0;offset<=content.length;n++){
+   if(n%1024===0){
+    if(cancelled())return null;
+    if(performance.now()>=deadline){await new Promise(r=>setTimeout(r,0));if(cancelled())return null;deadline=performance.now()+12}
+   }
+   const next=content.indexOf('\n',offset),end=next===-1?content.length:next;
+   const line=content.slice(offset,end);offset=end+1;
+   const match=re.exec(line);if(!match)continue;
    matchedLines++;
    if(rows.length<l.results){
     let start=Math.max(0,match.index-45),end=Math.min(line.length,Math.max(start+240,match.index+match[0].length));
@@ -34,6 +41,7 @@ async function searchNexusDocuments(files,query,caseSensitive=false,progress=()=
   }
   progress(i+1,files.length);
  }
- return {checked,matchedLines,shown:rows.length,truncated:matchedLines>rows.length,skipped,rows};
+ if(cancelled())return null;
+ return {query,caseSensitive:!!caseSensitive,checked,matchedLines,shown:rows.length,truncated:matchedLines>rows.length,skipped,rows};
 }
 if(typeof module!=='undefined')module.exports={searchNexusDocuments,NEXUS_SEARCH_LIMITS};
