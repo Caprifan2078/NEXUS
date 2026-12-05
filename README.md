@@ -74,9 +74,11 @@ One to four models, 48 requests per model, sequential execution; no automatic mo
 With Python 3.10+ and an already-installed, cloud-disabled local Ollama model, run from the repository root (replace MODEL with its exact installed name):
 
 ```cmd
-python scripts\local_planner_workspace.py --model MODEL
+python scripts\local_planner_workspace.py
 ```
 
 This optional mode opens a browser workspace on a random loopback port. In "Комплексная проверка файлов", enter the task and choose "Сформировать план". The returned plan is placed in the existing editable JSON draft; review it, explicitly apply it and separately run the audit on selected files. No manual copying is needed. The standard standalone HTML and Windows EXE still have network-disabled CSP and do not include this server. There are no additional Python runtime dependencies. Stop the optional server with Ctrl+C; do not share its session URL.
 
 The server exposes only the session page and its JSON planning endpoint, checks exact Host and Origin plus a random session token, rejects oversized and malformed requests, disables caching and framing, and permits one inference request at a time. Only task text is sent to Ollama; selected files and audit results remain inside the browser. The planner still needs user review, and localhost is not isolation from other software on the same machine. Disable Ollama cloud features and restrict its network access if confidentiality is required. Cancelling the browser wait does not guarantee cancellation of model inference. Browser and HTTP regression tests use mock inference; actual model accuracy and native interactive launch are not established by these tests.
+
+The optional workspace now starts even when Ollama is unavailable. The audit panel discovers installed local model names, filters remote-marked/cloud names and duplicate entries, and lets the user explicitly select a model. Refresh the list after starting Ollama or changing installed models. A disappearing selection is cleared (or an explicitly configured preferred model is restored); no arbitrary fallback model is chosen. `--model MODEL` is optional and specifies a preferred model. Generation rechecks the exact model against the installed list. Discovery uses a short socket timeout and the same session authorization and busy guard as planning. This does not install models or package the Python workspace into the standard EXE.
