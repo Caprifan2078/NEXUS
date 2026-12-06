@@ -48,7 +48,7 @@ func TestWindowsGPUResultDoesNotClaimNVIDIAMetricsForNameOnlyFallback(t *testing
 }
 
 func TestWindowsGPUResultExplainsMixedMeasuredAndNameOnlyAdapters(t *testing.T) {
-	measured := []GPUInfo{{Vendor: "NVIDIA", Name: "GeForce RTX", MemoryKnown: true, MemoryTotalKnown: true}}
+	measured := []GPUInfo{{Vendor: "NVIDIA", Name: "GeForce RTX", MemoryKnown: true, MemoryTotalKnown: true, MemoryUsageKnown: true}}
 	adapters := []GPUInfo{{Vendor: "NVIDIA", Name: "NVIDIA PCI adapter"}, {Vendor: "Intel", Name: "Intel Arc"}}
 	gpus, status, note := windowsGPUResult(measured, adapters, "detected", "nvidia-smi")
 	if status != "detected" || len(gpus) != 2 || gpus[0].Vendor != "NVIDIA" || gpus[1].Vendor != "Intel" {
