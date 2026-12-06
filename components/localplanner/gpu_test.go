@@ -111,3 +111,14 @@ func TestMergeGPUAdaptersUsesDiscoveryWhenNVIDIANotMeasured(t *testing.T) {
 		t.Fatalf("unmeasured adapter discovery was lost: %+v", combined)
 	}
 }
+
+func TestParseNvidiaSMIReportsUsageWhenFreeCounterIsUnavailable(t *testing.T) {
+	gpus, err := parseNvidiaSMI([]byte("NVIDIA GPU, 8192, N/A, 1024, N/A, 550.1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gpus) != 1 || !gpus[0].MemoryTotalKnown || !gpus[0].MemoryUsageKnown ||
+		gpus[0].MemoryKnown || gpus[0].MemoryUsedBytes != 1024*1024*1024 {
+		t.Fatalf("known usage should survive an unavailable free counter: %+v", gpus)
+	}
+}
