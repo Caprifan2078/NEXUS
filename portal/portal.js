@@ -281,7 +281,23 @@
  $('auditPlanText').addEventListener('input',()=>{draftPending=!!draftEditor.value.trim();$('auditPlanStatus').textContent=draftPending?'Черновик не применён.':'Черновик пуст.';refreshDraftPreview()});
  const auditLabels={duplicates:'Дубликаты',integrity:'SHA-256',search:'Поиск'};
  const auditStates={success:'Готово',partial:'Частично',error:'Ошибка'};
- function clearAudit(){auditResult=null;$('auditSave').disabled=true;$('auditRows').replaceChildren()}
+ const auditIssues=document.createElement('details');auditIssues.id='auditIssues';auditIssues.hidden=true;
+ const issueSummary=document.createElement('summary');issueSummary.id='auditIssuesSummary';issueSummary.textContent='Ошибки и пропущенные файлы';
+ const issueHelp=document.createElement('p');issueHelp.className='help';issueHelp.textContent='Один файл может быть пропущен на нескольких этапах. Отсутствие совпадений в неполном отчёте не доказывает их отсутствие во всех файлах.';
+ const issueTable=document.createElement('div');issueTable.className='table';issueTable.id='auditIssueRows';
+ auditIssues.append(issueSummary,issueHelp,issueTable);$('auditRows').after(auditIssues);
+ function renderAuditIssues(report){
+  const issues=[];
+  for(const step of report.steps){
+   if(step.error)issues.push([auditLabels[step.kind],'—','—',step.error]);
+   for(const item of step.result?.skipped||[])issues.push([auditLabels[step.kind],String(item.fileIndex),item.file,item.reason]);
+  }
+  auditIssues.hidden=!issues.length;auditIssues.open=!!issues.length;
+  issueSummary.textContent='Ошибки и пропуски: '+issues.length;
+  if(issues.length)table('auditIssueRows',['Этап','№ файла','Файл','Причина'],issues);
+  else issueTable.replaceChildren();
+ }
+ function clearAudit(){auditResult=null;$('auditSave').disabled=true;$('auditRows').replaceChildren();auditIssues.hidden=true;auditIssues.open=false;issueTable.replaceChildren();issueSummary.textContent='Ошибки и пропущенные файлы'}
  for(const id of auditInputs)$(id).addEventListener('input',()=>{auditGeneration++;clearAudit();$('auditStatus').textContent='Параметры изменились.';refreshCurrentPlan()});
  $('auditCancel').onclick=()=>{auditGeneration++;clearAudit();$('auditStatus').textContent='Отмена…'};
  $('auditRun').onclick=async()=>{
@@ -303,6 +319,7 @@
     if(r&&s.kind==='search')detail='Совпадений: '+r.matchedLines+'; пропущено: '+r.skipped.length+'; фрагментов: '+r.shown;
     return [auditLabels[s.kind],auditStates[s.status],detail];
    }));
+   renderAuditIssues(report);
    $('auditStatus').textContent='Сценарий: '+auditStates[report.status]+'. Файлов: '+report.selection.length+'; прочитано: '+report.capture.readFiles+'; ошибок чтения: '+report.capture.readFailures+'. Подробности в JSON.';
    $('auditSave').disabled=false;
   }catch(e){if(current())$('auditStatus').textContent=e.message}
