@@ -59,7 +59,7 @@ class PlannerTests(unittest.TestCase):
     def run_plan(self, task="Найди дубликаты и слово договор", model=MODEL):
         return p.generate_plan(task, model, port=self.server.server_port, timeout=2)
 
-    def test_windows_display_enumeration_is_bounded_and_name_only(self):
+    def test_windows_display_enumeration_is_bounded_and_capacity_only(self):
         adapters = p.detect_windows_display_adapters()
         self.assertIsInstance(adapters, list)
         self.assertLessEqual(len(adapters), 32)
@@ -188,7 +188,7 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual([gpu["vendor"] for gpu in gpus], ["NVIDIA", "AMD"])
         self.assertTrue(gpus[0]["memoryKnown"])
         self.assertTrue(gpus[1]["memoryKnown"])
-        self.assertIn("дополнительные адаптеры", note)
+        self.assertIn("дополнительных адаптеров", note)
 
     def test_windows_adapter_info_reports_only_mocked_d3dkmt_capacity(self):
         with patch.object(p, "_windows_d3dkmt_dedicated_video_memory", return_value=8 * 1024**3) as query:
@@ -212,7 +212,7 @@ class PlannerTests(unittest.TestCase):
             def __call__(self, _name, index, pointer, _flags):
                 if index:
                     return 0
-                device = pointer.contents
+                device = pointer._obj
                 device.DeviceName = r"\\.\DISPLAY1"
                 device.DeviceString = "AMD Radeon RX Test"
                 return 1
