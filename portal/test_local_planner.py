@@ -61,6 +61,8 @@ def generate(task,model,**kwargs):
         return {"schema":SCHEMA,"steps":steps}
     if task=="unsupported":
         raise UnsupportedTask("empty")
+    if task=="backend failure":
+        raise ValueError("private backend fixture detail")
     if task=="delayed":
         entered.set()
         if not release.wait(5):
@@ -147,6 +149,7 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             page.locator("#localPlannerTask").fill("find hello")
             page.locator("#localPlannerGenerate").click()
             expect(page.locator("#localPlannerStatus")).to_contain_text("Черновик готов")
+            expect(page.locator("#localPlannerGenerationInfo")).to_contain_text("План проверен · Ожидание:")
             assert calls==["find hello"]
             assert model_calls==["mock:local"]
             assert json.loads(page.locator("#auditPlanText").input_value())["steps"][0]["tool"]=="search"
@@ -177,10 +180,19 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             page.locator("#localPlannerTask").fill("unsupported")
             page.locator("#localPlannerGenerate").click()
             expect(page.locator("#localPlannerStatus")).to_contain_text("не предложила")
+            expect(page.locator("#localPlannerGenerationInfo")).to_contain_text("HTTP 422")
+            expect(page.locator("#localPlannerGenerationInfo")).to_contain_text("готовым сценарием без ИИ")
             assert page.locator("#auditPlanText").input_value()==old
             assert model_calls[-1]=="second:local"
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("second:local")
             expect(page.locator("#localPlannerModelFit")).to_contain_text("0.0 GiB VRAM")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            page.locator("#localPlannerTask").fill("backend failure")
+            page.locator("#localPlannerGenerate").click()
+            expect(page.locator("#localPlannerGenerationInfo")).to_contain_text("HTTP 502")
+            expect(page.locator("#localPlannerGenerationInfo")).to_contain_text("Причина не определена")
+            expect(page.locator("#localPlannerStatus")).not_to_contain_text("private backend fixture detail")
+            assert page.locator("#auditPlanText").input_value()==old
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
             page.locator("#localPlannerTask").fill("delayed")
             page.locator("#localPlannerGenerate").click()
@@ -188,6 +200,7 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             page.locator("#auditPlanText").fill("manual edit")
             release.set()
             expect(page.locator("#localPlannerStatus")).to_contain_text("редактор изменился")
+            expect(page.locator("#localPlannerGenerationInfo")).to_contain_text("План проверен, но не записан")
             assert page.locator("#auditPlanText").input_value()=="manual edit"
             expect(page.locator("#auditPlanPreviewStatus")).to_contain_text("Черновик недопустим")
             expect(page.locator("#auditPlanPreviewSteps li")).to_have_count(0)
@@ -210,6 +223,7 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             try:
                 page.locator("#localPlannerCancel").click()
                 expect(page.locator("#localPlannerStatus")).to_contain_text("Ожидание отменено")
+                expect(page.locator("#localPlannerGenerationInfo")).to_contain_text("Отмена ожидания")
                 expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("Состояние Ollama могло измениться")
                 expect(page.locator("#localPlannerModelFit")).to_contain_text("Состояние загрузки модели неизвестно")
                 expect(page.locator("#localPlannerModelFit")).not_to_contain_text("Фактическое выделение Ollama")
