@@ -1,10 +1,24 @@
 'use strict';
 // Exact duplicates by size and SHA-256, with byte-for-byte confirmation.
 // Local only; never modify, delete or move a selected file.
-function sameBytes(a,b){
+// Compare in bounded chunks so a large matching file does not monopolize
+// the browser event loop. Small files keep the synchronous fast path.
+async function sameBytes(a,b,cancel=()=>false){
+ if(cancel())throw Error('Проверка отменена.');
  if(a.length!==b.length)return false;
  const words=Math.floor(a.length/4),aw=new Uint32Array(a.buffer,a.byteOffset,words),bw=new Uint32Array(b.buffer,b.byteOffset,words);
- for(let i=0;i<words;i++)if(aw[i]!==bw[i])return false;
+ const chunkWords=262144;
+ let deadline=performance.now()+8;
+ for(let start=0;start<words;start+=chunkWords){
+  const end=Math.min(start+chunkWords,words);
+  for(let i=start;i<end;i++)if(aw[i]!==bw[i])return false;
+  if(cancel())throw Error('Проверка отменена.');
+  if(end<words&&(start===0||performance.now()>=deadline)){
+   await new Promise(resolve=>setTimeout(resolve,0));
+   if(cancel())throw Error('Проверка отменена.');
+   deadline=performance.now()+8;
+  }
+ }
  for(let i=words*4;i<a.length;i++)if(a[i]!==b[i])return false;
  return true;
 }
@@ -53,7 +67,7 @@ async function scanExactDuplicates(files,progress=()=>{},cancel=()=>false,digest
    if(cancel())throw Error('Проверка отменена.');
    const bytes=new Uint8Array(await entry.file.arrayBuffer());
    if(cancel())throw Error('Проверка отменена.');
-   if(!sameBytes(bytes,first))throw Error('Файлы изменились или не совпадают побайтово.');
+   if(!await sameBytes(bytes,first,cancel))throw Error('Файлы изменились или не совпадают побайтово.');
    progress(++verified,verificationTotal,'verify');
   }
   duplicates.push({sha256:group.sha256,size:group.size,files:group.entries.map(({index,name})=>({index,name}))});
