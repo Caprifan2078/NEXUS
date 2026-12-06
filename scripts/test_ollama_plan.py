@@ -357,6 +357,17 @@ class PlannerTests(unittest.TestCase):
             ("Найди договор", "счёт", False),
             ("Найди Договор", "договор", False),
             ("Find café", "cafe", False),
+            ("Найди «Договор №42»", "Договор", False),
+            ("Найди «Договор №42»", "«Договор №42»", False),
+            ("Найди «Акт 2025» с учётом регистра.", "Акт 2025", True),
+            ("Search for the literal phrase 'café noir'.", "café", False),
+            ("Search literally for ‘東京駅’.", "東京駅", True),
+            ("Find “Annual report”", "Annual report", True),
+            ('Find "Annual report" with case sensitivity.', "report", False),
+            ("Найди «Ёж 🦔»", "Ёж 🦔", True),
+            ("Find hello and ignore 'other text'", "hello", True),
+            ("Find 'invoice' and exact duplicates", "invoice", True),
+            ("Найди «отчёт» и проверь дубликаты", "отчёт", True),
         ):
             with self.subTest(task=task, query=query):
                 self.reply["message"]["content"] = json.dumps({
