@@ -276,7 +276,7 @@
    const {plan}=validateAuditPlan(data.plan);
    if(editorRevision!==revision||editor.disabled){status.textContent='План получен, но редактор изменился или занят. Запустите генерацию повторно.';return}
    editor.value=JSON.stringify(plan,null,2);editor.dispatchEvent(new Event('input'));
-   editor.closest('details').open=true;editor.focus();
+   editor.closest('details').open=true;($('auditPlanPreview')||editor).focus();
    status.textContent='Черновик готов ('+selectedModel+'). Проверьте и примените план, затем отдельно запустите сценарий.';
   }catch(e){if(active===controller)status.textContent=controller.signal.aborted?'Ожидание отменено. Модель может завершать запрос на сервере.':String(e.message||e)}
   finally{if(active===controller){active=null;task.disabled=false;controls();cancel.disabled=true;if(receivedResponse&&!controller.signal.aborted)await discover(true);else{invalidateRuntime('Состояние Ollama могло измениться. Обновите список для актуальной диагностики.')}}}
