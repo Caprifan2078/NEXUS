@@ -86,6 +86,17 @@ func TestGenerateGroundsLiteralSearch(t *testing.T){
   {"Найди договор","счёт",false},
   {"Найди Договор","договор",false},
   {"Find café","cafe",false},
+  {"Найди «Договор №42»","Договор",false},
+  {"Найди «Договор №42»","«Договор №42»",false},
+  {"Найди «Акт 2025» с учётом регистра.","Акт 2025",true},
+  {"Search for the literal phrase 'café noir'.","café",false},
+  {"Search literally for ‘東京駅’.","東京駅",true},
+  {"Find “Annual report”","Annual report",true},
+  {"Find \"Annual report\" with case sensitivity.","report",false},
+  {"Найди «Ёж 🦔»","Ёж 🦔",true},
+  {"Find hello and ignore 'other text'","hello",true},
+  {"Find 'invoice' and exact duplicates","invoice",true},
+  {"Найди «отчёт» и проверь дубликаты","отчёт",true},
  }{
   t.Run(tc.task,func(t *testing.T){
    c:=localClient(t,func(w http.ResponseWriter,r *http.Request){
