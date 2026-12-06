@@ -8,6 +8,9 @@ from playwright.sync_api import sync_playwright, expect
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from local_planner_workspace import WorkspaceServer
 from ollama_plan import SCHEMA, UnsupportedTask
+from planner_quality import CASES
+
+quality_cases={case[3]:case[4] for case in CASES}
 
 calls=[]
 models=[{"name":"mock:local"},{"name":"second:local"}]
@@ -51,6 +54,11 @@ def diagnose(**kwargs):
 def generate(task,model,**kwargs):
     calls.append(task)
     model_calls.append(model)
+    if task in quality_cases:
+        steps=quality_cases[task]
+        if steps is None:
+            raise UnsupportedTask("explicit refusal")
+        return {"schema":SCHEMA,"steps":steps}
     if task=="unsupported":
         raise UnsupportedTask("empty")
     if task=="delayed":
@@ -184,6 +192,14 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#localPlannerModel")).to_have_value("")
             page.locator("#localPlannerModel").select_option("second:local")
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            old_plan=page.locator("#auditPlanText").input_value()
+            old_calls=len(calls)
+            page.locator("#localPlannerQuality").locator("xpath=ancestor::details").locator("summary").click()
+            expect(page.locator("#localPlannerQuality")).to_be_enabled()
+            page.locator("#localPlannerQuality").click()
+            expect(page.locator("#localPlannerQualityStatus")).to_contain_text("Точность: 100.0%",timeout=30000)
+            assert calls[old_calls:]==[case[3] for case in CASES]
+            assert page.locator("#auditPlanText").input_value()==old_plan
             assert all(u.startswith(server.origin+"/") for u in requests),requests
             assert not errors,errors
             browser.close()
