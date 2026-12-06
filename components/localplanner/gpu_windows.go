@@ -103,7 +103,10 @@ func queryWindowsDedicatedVideoMemory(deviceName [32]uint16, calls d3dkmtCalls) 
 	if status := calls.open(&opened); status != 0 || opened.Adapter == 0 {
 		return 0, false, ""
 	}
-	luidKey := fmt.Sprintf("0x%08x_0x%08x", uint32(opened.AdapterLUID.HighPart), opened.AdapterLUID.LowPart)
+	luidKey := ""
+	if opened.AdapterLUID.LowPart != 0 || opened.AdapterLUID.HighPart != 0 {
+		luidKey = fmt.Sprintf("0x%08x_0x%08x", uint32(opened.AdapterLUID.HighPart), opened.AdapterLUID.LowPart)
+	}
 	closed := d3dkmtCloseAdapter{Adapter: opened.Adapter}
 	defer calls.close(&closed)
 
