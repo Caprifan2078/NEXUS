@@ -10,6 +10,7 @@ import (
  "net/http/httptest"
  "reflect"
  "strings"
+ "sync/atomic"
  "testing"
  "time"
 )
@@ -111,19 +112,19 @@ func TestGenerateBoundedRepair(t *testing.T){
   {"valid",good,"{}",1,true,false},
  }{
   t.Run(tc.name,func(t *testing.T){
-   count:=0
+   var count atomic.Int32
    c:=localClient(t,func(w http.ResponseWriter,r *http.Request){
     if r.URL.Path=="/api/tags"{fmt.Fprint(w,`{"models":[{"name":"test:local"}]}`);return}
-    count++
+    attempt:=count.Add(1)
     var body struct{Messages []map[string]string `json:"messages"`}
     if e:=json.NewDecoder(r.Body).Decode(&body);e!=nil{t.Error(e)}
-    want:=systemPrompt;if count==2{want+=" "+repairPrompt}
+    want:=systemPrompt;if attempt==2{want+=" "+repairPrompt}
     if len(body.Messages)!=2||body.Messages[0]["content"]!=want||body.Messages[1]["content"]!="find hello"{t.Error("original task or system prompt changed unexpectedly")}
-    raw:=tc.first;if count==2{raw=tc.second}
+    raw:=tc.first;if attempt==2{raw=tc.second}
     json.NewEncoder(w).Encode(map[string]any{"done":true,"message":map[string]any{"role":"assistant","content":raw}})
    },2*time.Second)
    plan,e:=c.Generate(context.Background(),"test:local","find hello")
-   if (e==nil)!=tc.ok||errors.Is(e,ErrUnsupported)!=tc.unsupported||count!=tc.wantCalls{t.Fatalf("plan=%+v error=%v calls=%d",plan,e,count)}
+   if (e==nil)!=tc.ok||errors.Is(e,ErrUnsupported)!=tc.unsupported||int(count.Load())!=tc.wantCalls{t.Fatalf("plan=%+v error=%v calls=%d",plan,e,count.Load())}
   })
  }
 }
