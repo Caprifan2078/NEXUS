@@ -685,6 +685,44 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     expect(page.locator("#auditSave")).to_be_disabled()
     assert page.locator("#auditFiles").evaluate("(e)=>e.files.length")==2
     page.locator("#auditPresets summary").click()
+    # Saved plans round-trip locally, without applying settings or running files.
+    with page.expect_download() as d:page.locator("#auditPlanExport").click()
+    saved_plan=Path(d.value.path()).read_bytes()
+    importer=page.locator("#auditPlanImport")
+    import_status=page.locator("#auditPlanImportStatus")
+    previous=plan_text.input_value()
+    for data in (b" "*4097, bytes([255]), b"{", b'{"schema":"nexus-audit-plan-v1","steps":[{"tool":"shell"}]}'):
+        importer.set_input_files({"name":"bad.json","mimeType":"application/json","buffer":data})
+        expect(import_status).to_contain_text("План не открыт")
+        assert plan_text.input_value()==previous
+        expect(page.locator("#auditRun")).to_be_enabled()
+    importer.set_input_files({"name":"saved.json","mimeType":"application/json","buffer":saved_plan})
+    expect(import_status).to_contain_text("План открыт как черновик")
+    assert json.loads(plan_text.input_value())==json.loads(saved_plan)
+    expect(importer).to_be_disabled()
+    expect(page.locator("#auditRun")).to_be_disabled()
+    expect(page.locator("#auditSave")).to_be_disabled()
+    page.locator("#auditPlanDiscard").click()
+    expect(importer).to_be_enabled()
+    expect(page.locator("#auditRun")).to_be_enabled()
+    # Delayed file reads must never overwrite a newer manual draft.
+    page.evaluate("""()=>{
+      window.originalPlanRead=File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer=function(){
+        if(this.name!=='slow.json')return window.originalPlanRead.call(this);
+        return new Promise(resolve=>{window.finishPlanRead=()=>window.originalPlanRead.call(this).then(resolve)});
+      };
+    }""")
+    try:
+        importer.set_input_files({"name":"slow.json","mimeType":"application/json","buffer":saved_plan})
+        expect(import_status).to_contain_text("Чтение плана")
+        plan_text.fill("manual draft")
+        page.evaluate("()=>window.finishPlanRead()")
+        expect(plan_text).to_have_value("manual draft")
+        expect(page.locator("#auditRun")).to_be_disabled()
+        page.locator("#auditPlanDiscard").click()
+    finally:
+        page.evaluate("()=>{File.prototype.arrayBuffer=window.originalPlanRead;delete window.originalPlanRead;delete window.finishPlanRead}")
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
         for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","audit"):
