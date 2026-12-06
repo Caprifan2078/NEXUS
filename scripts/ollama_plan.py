@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 SCHEMA = "nexus-audit-plan-v1"
 TOOLS = ("duplicates", "integrity", "search")
@@ -580,25 +581,50 @@ def check_local_model(model, *, port=11434, timeout=120):
         raise PlanError("Model not installed locally or marked remote")
     return matches[0]
 
+REPAIR_PROMPT = (
+    "The previous reply did not satisfy the plan schema or literal search grounding. "
+    "Try once more using only the original task. Copy search text exactly. "
+    "Return an empty steps array if the task is unsupported or ambiguous. Return only the required JSON."
+)
+
 def generate_plan(task, model, *, port=11434, timeout=120):
     if type(task) is not str or not task.strip() or "\0" in task or len(task.encode("utf-8")) > MAX_TASK:
         raise PlanError("Task must contain 1–8192 UTF-8 bytes")
     check_local_model(model, port=port, timeout=timeout)
-    reply = local_request("POST", "/api/chat", {
-        "model": model, "stream": False, "format": FORMAT,
-        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": task}],
-        "options": {"temperature": 0, "num_predict": 1024}
-    }, port=port, timeout=timeout)
-    if not isinstance(reply, dict) or reply.get("done") is not True or reply.get("done_reason") not in (None, "stop"):
-        raise PlanError("Incomplete model response")
-    message = reply.get("message")
-    if not isinstance(message, dict) or message.get("role") != "assistant" or message.get("tool_calls"):
-        raise PlanError("Unexpected model response")
-    plan = normalize_plan(message.get("content"))
-    for step in plan["steps"]:
-        if step["tool"] == "search" and step["query"] not in task:
-            raise PlanError("Search phrase must appear verbatim in the task")
-    return plan
+    deadline = time.monotonic() + timeout
+    for attempt in range(2):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise PlanError("Local planner timeout exhausted")
+        prompt = SYSTEM + (" " + REPAIR_PROMPT if attempt else "")
+        reply = local_request("POST", "/api/chat", {
+            "model": model, "stream": False, "format": FORMAT,
+            "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": task}],
+            "options": {"temperature": 0, "num_predict": 1024}
+        }, port=port, timeout=remaining)
+        if not isinstance(reply, dict) or reply.get("done") is not True or reply.get("done_reason") not in (None, "stop"):
+            raise PlanError("Incomplete model response")
+        message = reply.get("message")
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            raise PlanError("Unexpected model response")
+        calls = message.get("tool_calls")
+        if calls is not None and (not isinstance(calls, list) or calls):
+            raise PlanError("Unexpected model response")
+        text = message.get("content")
+        if not isinstance(text, str):
+            raise PlanError("Missing plan text")
+        try:
+            plan = normalize_plan(text)
+            for step in plan["steps"]:
+                if step["tool"] == "search" and step["query"] not in task:
+                    raise PlanError("Search phrase must appear verbatim in the task")
+            return plan
+        except UnsupportedTask:
+            raise
+        except PlanError:
+            if attempt or time.monotonic() >= deadline:
+                raise
+    raise PlanError("Invalid audit plan")
 
 
 def benchmark_model(model, *, port=11434, timeout=120):
