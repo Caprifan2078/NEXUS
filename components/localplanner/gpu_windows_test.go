@@ -321,6 +321,7 @@ func TestApplyWindowsPDHValuesRejectsMalformedAndNonFiniteCounters(t *testing.T)
 	}}
 	memory := []pdhCounterValue{
 		{Name: "luid_0x00000000_0x00000003_phys_0", LargeValue: -1},
+		{Name: "luid_0x00000000_0x00000003_phys_1", LargeValue: 4096},
 		{Name: "not-a-luid", LargeValue: 4096},
 	}
 	engines := []pdhCounterValue{
