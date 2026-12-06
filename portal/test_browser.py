@@ -441,6 +441,41 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         assert report["status"]=="success"
         assert report["steps"][0]["result"]["manifest"]["files"][0]["sha256"]==hashlib.sha256(b"A"*1024).hexdigest()
     assert ownership["combined"]["steps"][1]["result"]["matchedLines"]==1
+    # A large duplicate comparison must yield to the event loop, remain exact
+    # at chunk boundaries and stop when cancellation is delivered by a timer.
+    comparison=page.evaluate("""async()=>{
+      const a=new Uint8Array(8*1024*1024+3),b=new Uint8Array(a.length);
+      a.fill(65);b.fill(65);
+      let timerRan=false;
+      const timer=setTimeout(()=>{timerRan=true},0);
+      const equal=await sameBytes(a,b);
+      clearTimeout(timer);
+      const yielded=timerRan;
+      b[1024*1024]=66;
+      const boundaryMismatch=await sameBytes(a,b);
+      b[1024*1024]=65;b[b.length-1]=66;
+      const tailMismatch=await sameBytes(a,b);
+      b[b.length-1]=65;
+      let stopped=false,cancelled=false;
+      const stopTimer=setTimeout(()=>{stopped=true},0);
+      try{await sameBytes(a,b,()=>stopped)}
+      catch(e){cancelled=String(e.message).includes('отменена')}
+      finally{clearTimeout(stopTimer)}
+      let scanStopped=false,scanCancelled=false;
+      const files=[{name:'a.bin',size:a.length,async arrayBuffer(){return a.buffer}},
+                   {name:'b.bin',size:b.length,async arrayBuffer(){return b.buffer}}];
+      let scanTimer;
+      try{
+        await scanExactDuplicates(files,(n,total,phase)=>{
+          if(phase==='verify'&&n===1)scanTimer=setTimeout(()=>{scanStopped=true},0)
+        },()=>scanStopped);
+      }catch(e){scanCancelled=String(e.message).includes('отменена')}
+      finally{clearTimeout(scanTimer)}
+      return {equal,yielded,boundaryMismatch,tailMismatch,cancelled,scanCancelled};
+    }""")
+    assert comparison=={"equal":True,"yielded":True,"boundaryMismatch":False,
+                        "tailMismatch":False,"cancelled":True,"scanCancelled":True}
+
 
 
     page.locator("#auditFiles").set_input_files([{"name":"same.txt","mimeType":"text/plain","buffer":b"hello"},{"name":"same.txt","mimeType":"text/plain","buffer":b"hello"}])
