@@ -3,6 +3,20 @@
  const $=id=>document.getElementById(id);
  const task=$('localPlannerTask'),editor=$('auditPlanText'),status=$('localPlannerStatus'),generate=$('localPlannerGenerate'),cancel=$('localPlannerCancel');
  const model=$('localPlannerModel'),refresh=$('localPlannerRefresh'),modelsStatus=$('localPlannerModelsStatus');
+ const generationInfo=document.createElement('p');generationInfo.id='localPlannerGenerationInfo';generationInfo.className='help';generationInfo.setAttribute('role','status');status.after(generationInfo);
+ const generationHints={
+  400:'Проверьте текст задачи и выбранную модель.',
+  403:'Перезапустите локальное рабочее пространство: сессия недействительна.',
+  404:'Перезапустите локальное рабочее пространство: маршрут недоступен.',
+  413:'Сократите текст задачи.',
+  422:'Уточните действие или воспользуйтесь готовым сценарием без ИИ.',
+  429:'Дождитесь окончания предыдущего запроса и повторите.',
+  502:'Причина не определена: проверьте Ollama, наличие модели, доступную память и совместимость модели с JSON-планами.',
+  503:'Проверьте доступность локального сервера Ollama и обновите список моделей.'
+ };
+ function generationOutcome(start,label,hint=''){
+  generationInfo.textContent=label+' · Ожидание: '+((performance.now()-start)/1000).toFixed(2)+' с.'+(hint?' '+hint:'');
+ }
  const systemStatus=$('localPlannerSystemStatus'),runtimeStatus=$('localPlannerRuntimeStatus'),modelFit=$('localPlannerModelFit');
  const benchmark=$('localPlannerBenchmark'),benchmarkStatus=$('localPlannerBenchmarkStatus'),benchmarkHistoryStatus=$('localPlannerBenchmarkHistory');
  const quality=$('localPlannerQuality'),qualityStatus=$('localPlannerQualityStatus');
@@ -262,23 +276,31 @@
  generate.onclick=async()=>{
   if(active||discovering||!model.value)return;
   const text=task.value,revision=editorRevision,selectedModel=model.value;
+  generationInfo.textContent='';
   if(!text.trim()||new TextEncoder().encode(text).length>8192){status.textContent='Введите задачу до 8192 байт.';return}
-  const controller=new AbortController();active=controller;let receivedResponse=false;
+  const controller=new AbortController(),started=performance.now();active=controller;let receivedResponse=false,httpStatus=null,validated=false;
   task.disabled=true;controls();cancel.disabled=false;
   invalidateRuntime('Выполняется генерация: состояние загруженных моделей может измениться.');
   status.textContent='Локальная модель формирует план…';
   try{
    const response=await fetch('./plan',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:JSON.stringify({task:text,model:selectedModel}),credentials:'omit',cache:'no-store',signal:controller.signal});
+   httpStatus=response.status;
    const data=await response.json();
    if(active!==controller)return;
    receivedResponse=true;
    if(!response.ok)throw Error(data.error||'Ошибка планировщика.');
-   const {plan}=validateAuditPlan(data.plan);
-   if(editorRevision!==revision||editor.disabled){status.textContent='План получен, но редактор изменился или занят. Запустите генерацию повторно.';return}
+   const {plan}=validateAuditPlan(data.plan);validated=true;
+   if(editorRevision!==revision||editor.disabled){status.textContent='План получен, но редактор изменился или занят. Запустите генерацию повторно.';generationOutcome(started,'План проверен, но не записан');return}
    editor.value=JSON.stringify(plan,null,2);editor.dispatchEvent(new Event('input'));
    editor.closest('details').open=true;($('auditPlanPreview')||editor).focus();
    status.textContent='Черновик готов ('+selectedModel+'). Проверьте и примените план, затем отдельно запустите сценарий.';
-  }catch(e){if(active===controller)status.textContent=controller.signal.aborted?'Ожидание отменено. Модель может завершать запрос на сервере.':String(e.message||e)}
+   generationOutcome(started,'План проверен');
+  }catch(e){if(active===controller){
+   if(controller.signal.aborted){status.textContent='Ожидание отменено. Модель может завершать запрос на сервере.';generationOutcome(started,'Отмена ожидания','Перед повтором убедитесь, что предыдущий запрос завершён.');}
+   else if(httpStatus!==null&&(httpStatus<200||httpStatus>=300)){status.textContent=String(e?.message||e);generationOutcome(started,'HTTP '+httpStatus,generationHints[httpStatus]||'Проверьте локальный сервер.');}
+   else if(httpStatus!==null){status.textContent='Не удалось обработать ответ локального планировщика.';generationOutcome(started,validated?'Ошибка редактора':'Недопустимый ответ','Черновик не применён автоматически.');}
+   else{status.textContent='Не удалось связаться с локальным рабочим пространством.';generationOutcome(started,'Ошибка соединения','Проверьте, запущено ли рабочее пространство.');}
+  }}
   finally{if(active===controller){active=null;task.disabled=false;controls();cancel.disabled=true;if(receivedResponse&&!controller.signal.aborted)await discover(true);else{invalidateRuntime('Состояние Ollama могло измениться. Обновите список для актуальной диагностики.')}}}
  };
  cancel.onclick=()=>{if(active)active.abort()};
