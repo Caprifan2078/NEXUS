@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"math"
 	"strings"
+	"syscall"
 	"testing"
 	"unsafe"
 )
