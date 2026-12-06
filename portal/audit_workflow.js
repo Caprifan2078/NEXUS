@@ -46,6 +46,18 @@ async function runLocalAudit(files,options={},progress=()=>{},cancel=()=>false){
    return snapshot.slice(0);
   }};
  });
+ // Cache only successful hashes of our own per-run captured file identities.
+ // No digest is accepted from file metadata, callers or previous runs.
+ const digests=new WeakMap();
+ async function snapshotDigest(file,bytes){
+  if(cancel())throw Error('Проверка отменена.');
+  if(!digests.has(file)){
+   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+   if(cancel())throw Error('Проверка отменена.');
+   digests.set(file,digest);
+  }
+  return digests.get(file);
+ }
  const report={schema:'nexus-local-audit-v1',selection:metadata.map((f,i)=>({index:i+1,...f})),options:{duplicates,integrity,query,caseSensitive},capture,steps:[]};
  for(const [index,kind] of steps.entries()){
   if(cancel())return null;
@@ -53,8 +65,8 @@ async function runLocalAudit(files,options={},progress=()=>{},cancel=()=>false){
   notify(0,selected.length,'start');
   try{
    let result;
-   if(kind==='duplicates')result=await workflowCoreDeps.duplicates(selected,notify,cancel);
-   else if(kind==='integrity')result=await workflowCoreDeps.integrity(selected,null,notify,cancel);
+   if(kind==='duplicates')result=await workflowCoreDeps.duplicates(selected,notify,cancel,snapshotDigest);
+   else if(kind==='integrity')result=await workflowCoreDeps.integrity(selected,null,notify,cancel,snapshotDigest);
    else result=await workflowCoreDeps.search(selected,query,caseSensitive,notify,cancel);
    if(cancel()||result===null)return null;
    report.steps.push({kind,status:kind==='search'&&result.skipped.length?'partial':'success',result});
