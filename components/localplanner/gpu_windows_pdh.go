@@ -129,7 +129,7 @@ func readWindowsPDHCounterArray(calls pdhCalls, counter uintptr, format uint32) 
 		if status == pdhStatusMoreData {
 			continue
 		}
-		if status != 0 || itemCount > pdhMaxCounterItems {
+		if status != 0 || itemCount > pdhMaxCounterItems || bufferSize > uint32(len(buffer)) {
 			return nil
 		}
 		itemSize := uint32(unsafe.Sizeof(pdhFormattedCounterValueItem{}))
@@ -326,7 +326,10 @@ func applyWindowsPDHTelemetry(ctx context.Context, adapters []GPUInfo) {
 	select {
 	case <-ctx.Done():
 		if !timer.Stop() {
-			<-timer.C
+			select {
+			case <-timer.C:
+			default:
+			}
 		}
 		return
 	case <-timer.C:
