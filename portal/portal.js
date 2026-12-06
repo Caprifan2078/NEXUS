@@ -304,14 +304,29 @@
   const details=document.createElement('details');details.id='auditDetail-'+kind;
   const summary=document.createElement('summary');summary.textContent=heading+' ('+rows.length+')';
   const info=document.createElement('p');info.className='help';
-  info.textContent=(rows.length>auditPreviewLimit?'Первые '+auditPreviewLimit+' из '+rows.length+' строк. Остальные доступны в JSON. ':rows.length?'Все доступные строки. ':'Нет доступных строк. ')+extra;
+  info.textContent=extra;
   const root=document.createElement('div');root.id='auditDetailRows-'+kind;root.className='table';
-  details.append(summary,info,root);auditDetails.append(details);
-  let rendered=false;
-  details.addEventListener('toggle',()=>{
-   if(!details.open||rendered||!details.isConnected)return;
-   table(root.id,columns,rows.slice(0,auditPreviewLimit));rendered=true;
-  });
+  const paging=document.createElement('div');paging.className='row';paging.id='auditDetailPaging-'+kind;
+  const status=document.createElement('p');status.id='auditDetailPageStatus-'+kind;status.setAttribute('role','status');
+  const prev=document.createElement('button'),next=document.createElement('button');
+  prev.type=next.type='button';prev.className=next.className='secondary';
+  prev.id='auditDetailPrev-'+kind;next.id='auditDetailNext-'+kind;
+  prev.textContent='Назад';next.textContent='Далее';
+  prev.setAttribute('aria-label',heading+': предыдущая страница');next.setAttribute('aria-label',heading+': следующая страница');
+  prev.setAttribute('aria-controls',root.id);next.setAttribute('aria-controls',root.id);
+  const pages=Math.max(1,Math.ceil(rows.length/auditPreviewLimit));let page=0,rendered=false;
+  paging.append(prev,next);paging.hidden=pages===1;prev.disabled=true;next.disabled=pages===1;
+  details.append(summary,info,status,paging,root);auditDetails.append(details);
+  function renderPage(){
+   if(!details.isConnected||!details.open)return;
+   const start=page*auditPreviewLimit,end=Math.min(start+auditPreviewLimit,rows.length);
+   table(root.id,columns,rows.slice(start,end));
+   status.textContent=rows.length?'Строки '+(start+1)+'–'+end+' из '+rows.length+' · Страница '+(page+1)+'/'+pages:'Нет доступных строк.';
+   prev.disabled=page===0;next.disabled=page>=pages-1;rendered=true;
+  }
+  prev.onclick=()=>{if(page>0){page--;renderPage()}};
+  next.onclick=()=>{if(page<pages-1){page++;renderPage()}};
+  details.addEventListener('toggle',()=>{if(details.open&&!rendered)renderPage()});
  }
  function renderAuditDetails(report){
   auditDetails.replaceChildren();
