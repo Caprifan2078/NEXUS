@@ -389,6 +389,32 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert len(audit["steps"][1]["result"]["manifest"]["files"])==3
     assert audit["steps"][2]["result"]["matchedLines"]==2
     assert audit["capture"]=={"mode":"lazy-per-file","readFiles":3,"readFailures":0,"bytes":15}
+    # A full audit must hash each captured file once, including duplicate verification.
+    perf=page.evaluate("""async()=>{
+      const subtle=crypto.subtle, original=subtle.digest, real=original.bind(subtle);
+      let hashes=0, reads=0;
+      subtle.digest=function(...args){hashes++;return real(...args)};
+      const enc=new TextEncoder(), values=['hello','hello','other'];
+      const files=values.map((text,i)=>({name:i+'.txt',size:text.length,
+        async arrayBuffer(){reads++;return enc.encode(text).buffer}}));
+      try{
+        const report=await runLocalAudit(files,{duplicates:true,integrity:true,query:'hello'});
+        const first={hashes,reads,report};
+        values[1]='world';
+        // Same metadata but changed contents must not reuse a previous run's hash.
+        files[1].arrayBuffer=async()=>{reads++;return enc.encode(values[1]).buffer};
+        const second=await runLocalAudit(files,{duplicates:true,integrity:true,query:'hello'});
+        return {first,second,hashes,reads};
+      }finally{subtle.digest=original}
+    }""")
+    assert perf["first"]["hashes"]==3 and perf["first"]["reads"]==3
+    assert perf["hashes"]==6 and perf["reads"]==6
+    assert perf["first"]["report"]["steps"][0]["result"]["duplicateCopies"]==1
+    assert perf["first"]["report"]["steps"][1]["result"]["manifest"]["files"][1]["sha256"]==hashlib.sha256(b"hello").hexdigest()
+    assert perf["second"]["steps"][0]["result"]["duplicateCopies"]==0
+    assert perf["second"]["steps"][1]["result"]["manifest"]["files"][1]["sha256"]==hashlib.sha256(b"world").hexdigest()
+    assert perf["second"]["steps"][2]["result"]["matchedLines"]==1
+
     page.locator("#auditFiles").set_input_files([{"name":"same.txt","mimeType":"text/plain","buffer":b"hello"},{"name":"same.txt","mimeType":"text/plain","buffer":b"hello"}])
     expect(page.locator("#auditSave")).to_be_disabled()
     page.locator("#auditRun").click()
