@@ -67,6 +67,7 @@ class PlannerTests(unittest.TestCase):
             self.assertTrue(adapter["name"])
             self.assertLessEqual(len(adapter["name"]), 256)
             self.assertFalse(adapter["memoryKnown"])
+            self.assertFalse(adapter["memoryUsageKnown"])
             self.assertFalse(adapter["utilizationKnown"])
             if adapter["memoryTotalKnown"]:
                 self.assertIn("memoryTotalBytes", adapter)
@@ -282,7 +283,7 @@ class PlannerTests(unittest.TestCase):
         with patch.object(p, "_physical_memory", return_value=(16 * 1024**3, 8 * 1024**3, True)), \
              patch.object(p, "detect_gpus", return_value=(
                  [{"vendor":"NVIDIA","name":"Mock RTX","memoryTotalBytes":8*1024**3,
-                   "memoryFreeBytes":6*1024**3,"memoryUsedBytes":2*1024**3,"memoryKnown":True,
+                   "memoryFreeBytes":6*1024**3,"memoryUsedBytes":2*1024**3,"memoryKnown":True,"memoryUsageKnown":True,
                    "utilizationKnown":True,"utilizationPercent":20}], "detected", "mock")):
             result = p.get_diagnostics(port=self.server.server_port, timeout=2)
         self.assertEqual([x[0] for x in self.calls], ["/api/tags", "/api/ps"])
