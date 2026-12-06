@@ -179,39 +179,67 @@ func windowsDisplayAdapters(ctx context.Context) []GPUInfo {
 	return adapters
 }
 
-func windowsAdaptersHaveDedicatedMemory(adapters []GPUInfo) bool {
+func windowsAdaptersHaveMemoryUsage(adapters []GPUInfo) bool {
 	for _, adapter := range adapters {
-		if adapter.MemoryTotalKnown {
+		if adapter.MemoryUsageKnown {
 			return true
 		}
 	}
 	return false
 }
 
-func windowsGPUResult(gpus, adapters []GPUInfo, status, note string) ([]GPUInfo, string, string) {
-	hasCapacity := windowsAdaptersHaveDedicatedMemory(adapters)
-	hasAdditionalCapacity := false
+func windowsAdaptersHaveUtilization(adapters []GPUInfo) bool {
 	for _, adapter := range adapters {
-		if adapter.Vendor != "NVIDIA" && adapter.MemoryTotalKnown {
-			hasAdditionalCapacity = true
-			break
+		if adapter.UtilizationKnown {
+			return true
+		}
+	}
+	return false
+}
+
+func windowsAdapterTelemetryNote(adapters []GPUInfo) string {
+	hasCapacity := windowsAdaptersHaveDedicatedMemory(adapters)
+	hasUsage := windowsAdaptersHaveMemoryUsage(adapters)
+	hasUtilization := windowsAdaptersHaveUtilization(adapters)
+	switch {
+	case hasCapacity && hasUsage && hasUtilization:
+		return "Выделенная VRAM: ёмкость через Windows D3DKMT, системная занятость через PDH; загрузка — по наиболее занятому GPU engine."
+	case hasCapacity && hasUsage:
+		return "Выделенная VRAM: ёмкость через Windows D3DKMT и системная занятость через PDH; shared RAM не включается."
+	case hasCapacity && hasUtilization:
+		return "Ёмкость выделенной VRAM получена через Windows D3DKMT; загрузка — по наиболее занятому GPU engine через PDH."
+	case hasUsage && hasUtilization:
+		return "Windows PDH сообщает системную занятость выделенной памяти и загрузку наиболее занятого GPU engine; общий объём неизвестен."
+	case hasCapacity:
+		return "Для поддерживаемых адаптеров размер выделенной видеопамяти получен через Windows D3DKMT; текущая занятость неизвестна."
+	case hasUsage:
+		return "Windows PDH сообщает системную занятость выделенной видеопамяти; общий объём неизвестен."
+	case hasUtilization:
+		return "Загрузка GPU получена через Windows PDH по наиболее занятому графическому движку."
+	default:
+		return "Имена графических адаптеров получены через Windows Display Devices; метрики памяти и загрузки недоступны."
+	}
+}
+
+func windowsGPUResult(gpus, adapters []GPUInfo, status, note string) ([]GPUInfo, string, string) {
+	additional := make([]GPUInfo, 0, len(adapters))
+	for _, adapter := range adapters {
+		if adapter.Vendor != "NVIDIA" {
+			additional = append(additional, adapter)
 		}
 	}
 	if len(gpus) > 0 {
 		combined := mergeGPUAdapters(gpus, adapters)
 		if len(combined) > len(gpus) {
-			if hasAdditionalCapacity {
-				return combined, "detected", "NVIDIA VRAM и текущая занятость измеряются через nvidia-smi; выделенная память дополнительных адаптеров получена через Windows D3DKMT, текущая занятость для них неизвестна."
+			if len(additional) > 0 {
+				return combined, "detected", "NVIDIA: nvidia-smi. Дополнительные адаптеры: " + windowsAdapterTelemetryNote(additional)
 			}
-			return combined, "detected", "NVIDIA VRAM измеряется через nvidia-smi; дополнительные адаптеры обнаружены через Windows Display Devices без догадок о VRAM."
+			return combined, "detected", "NVIDIA VRAM измеряется через nvidia-smi; дополнительные источники не добавили адаптеров."
 		}
 		return gpus, status, note
 	}
 	if len(adapters) > 0 {
-		if hasCapacity {
-			return adapters, "detected", "Для адаптеров, где драйвер поддерживает запрос, размер выделенной видеопамяти получен через Windows D3DKMT; текущая занятость VRAM этим запросом не измеряется."
-		}
-		return adapters, "detected", "Имена графических адаптеров получены через Windows Display Devices; этот источник не измеряет VRAM."
+		return adapters, "detected", windowsAdapterTelemetryNote(adapters)
 	}
 	return gpus, status, note
 }
@@ -219,5 +247,6 @@ func windowsGPUResult(gpus, adapters []GPUInfo, status, note string) ([]GPUInfo,
 func detectGPUs(ctx context.Context) ([]GPUInfo, string, string) {
 	gpus, status, note := detectNvidiaGPUs(ctx)
 	adapters := windowsDisplayAdapters(ctx)
+	applyWindowsPDHTelemetry(ctx, adapters)
 	return windowsGPUResult(gpus, adapters, status, note)
 }
