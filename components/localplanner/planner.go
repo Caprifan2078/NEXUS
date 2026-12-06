@@ -151,15 +151,23 @@ const formatJSON = `{"type":"object","additionalProperties":false,"required":["s
 const systemPrompt="Translate the user's task into a NEXUS read-only audit plan. Use duplicates for exact duplicate detection, integrity for SHA-256 manifest generation, search for literal text search. Include only explicitly requested operations. For unsupported, destructive, ambiguous or mixed supported/unsupported requests, return empty steps. Copy the entire literal search phrase verbatim from the task, excluding its surrounding quotation marks. Never invent a search phrase or add paths, commands or tools. Search is case-insensitive unless explicitly requested. Return JSON only. Do not execute anything. Schema: "+formatJSON
 // Recognize only simple, whole-task quoted search commands. More complex tasks
 // retain ordinary substring grounding, rather than guessing which quotation is meant.
-var quotedSearch = regexp.MustCompile(`(?i)^[ \t]*(?:найди(?:[ \t]+(?:буквальную[ \t]+фразу|буквальный[ \t]+текст|фразу|слово|текст))?|find|search(?:[ \t]+(?:for(?:[ \t]+the[ \t]+literal[ \t]+phrase)?|literally(?:[ \t]+for)?))?)[ \t]+(?:«([^«»\r\n]+)»|“([^“”\r\n]+)”|"([^"\r\n]+)"|'([^'\r\n]+)'|‘([^‘’\r\n]+)’)(?:[ \t]+(?:с[ \t]+уч[её]том[ \t]+регистра|with[ \t]+case[ \t]+sensitivity))?[ \t]*[.!?]?[ \t]*$`)
-func groundedSearch(task,query string)bool{
- if !strings.Contains(task,query){return false}
+var quotedSearch = regexp.MustCompile(`(?i)^[ \t]*(?:найди(?:[ \t]+(?:буквальную[ \t]+фразу|буквальный[ \t]+текст|фразу|слово|текст))?|find|search(?:[ \t]+(?:for(?:[ \t]+the[ \t]+literal[ \t]+phrase)?|literally(?:[ \t]+for)?))?)[ \t]+(?:«([^«»\r\n]+)»|“([^“”\r\n]+)”|"([^"\r\n]+)"|'([^'\r\n]+)'|‘([^‘’\r\n]+)’)(?:[ \t]+(?:(с[ \t]+уч[её]том[ \t]+регистра|with[ \t]+case[ \t]+sensitivity|case-sensitive)|без[ \t]+уч[её]та[ \t]+регистра|case-insensitive))?[ \t]*[.!?]?[ \t]*$`)
+// Enforce exact intent only where the complete command matches a narrow grammar.
+func validateTaskPlan(task string,plan Plan)error{
  if match:=quotedSearch.FindStringSubmatch(task);match!=nil{
-  for _,phrase:=range match[1:]{if phrase!=""{return query==phrase}}
+  phrase:=""
+  for _,value:=range match[1:6]{if value!=""{phrase=value;break}}
+  if len(plan.Steps)!=1||plan.Steps[0].Tool!="search"||plan.Steps[0].Query!=phrase{
+   return errors.New("search phrase must appear verbatim in the task and be the only requested operation")
+  }
+  if plan.Steps[0].CaseSensitive!=(match[6]!=""){return errors.New("search case sensitivity does not match the task")}
  }
- return true
+ for _,step:=range plan.Steps{
+  if step.Tool=="search"&&!strings.Contains(task,step.Query){return errors.New("search phrase must appear verbatim in the task")}
+ }
+ return nil
 }
-const repairPrompt="The previous reply did not satisfy the plan schema or literal search grounding. Try once more using only the original task. Copy the complete search text exactly, excluding surrounding quotation marks. Return an empty steps array if the task is unsupported or ambiguous. Return only the required JSON."
+const repairPrompt="The previous reply did not satisfy the plan schema or literal search grounding. Try once more using only the original task. Copy the complete search text exactly, excluding surrounding quotation marks. Match the requested case sensitivity and do not add unrequested steps. Return an empty steps array if the task is unsupported or ambiguous. Return only the required JSON."
 func(c *Client)Generate(ctx context.Context,model,task string)(Plan,error){
  if !validName(model)||!utf8.ValidString(task)||jsTrim(task)==""||len(task)>MaxTask||strings.ContainsRune(task,0){return Plan{},errors.New("invalid model or task")}
  names,e:=c.Models(ctx);if e!=nil{return Plan{},e}
@@ -179,11 +187,7 @@ func(c *Client)Generate(ctx context.Context,model,task string)(Plan,error){
   text,ok:=m["content"].(string);if !ok{return Plan{},errors.New("missing plan text")}
   plan,err:=ParsePlan([]byte(text))
   if errors.Is(err,ErrUnsupported){return Plan{},err}
-  if err==nil{
-   for _,step:=range plan.Steps{
-    if step.Tool=="search"&&!groundedSearch(task,step.Query){err=errors.New("search phrase must appear verbatim in the task");break}
-   }
-  }
+  if err==nil{err=validateTaskPlan(task,plan)}
   if err==nil{return plan,nil}
   if attempt==1||ctx.Err()!=nil{return Plan{},err}
  }
