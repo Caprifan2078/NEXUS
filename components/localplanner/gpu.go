@@ -21,7 +21,9 @@ type GPUInfo struct {
 	MemoryTotalKnown   bool   `json:"memoryTotalKnown"`
 	MemoryFreeBytes    uint64 `json:"memoryFreeBytes"`
 	MemoryUsedBytes    uint64 `json:"memoryUsedBytes"`
+	MemoryUsageKnown   bool   `json:"memoryUsageKnown"`
 	MemoryKnown        bool   `json:"memoryKnown"`
+	adapterLUID        string
 	UtilizationPercent int    `json:"utilizationPercent"`
 	UtilizationKnown   bool   `json:"utilizationKnown"`
 }
@@ -146,15 +148,18 @@ func parseNvidiaSMI(output []byte) ([]GPUInfo, error) {
 			gpu.MemoryTotalBytes = total
 			gpu.MemoryTotalKnown = true
 		}
+		if usedOK && (!totalOK || used <= total) {
+			gpu.MemoryUsedBytes = used
+			gpu.MemoryUsageKnown = true
+		}
 		if totalOK && freeOK && usedOK {
-			if total > 0 && (free > total || used > total) {
+			if free > total || used > total {
 				return nil, errors.New("inconsistent NVIDIA memory metrics")
 			}
-			if total > 0 {
-				gpu.MemoryFreeBytes = free
-				gpu.MemoryUsedBytes = used
-				gpu.MemoryKnown = true
-			}
+			gpu.MemoryFreeBytes = free
+			gpu.MemoryUsedBytes = used
+			gpu.MemoryUsageKnown = true
+			gpu.MemoryKnown = true
 		}
 		if value, err := strconv.Atoi(strings.TrimSpace(row[4])); err == nil && value >= 0 && value <= 100 {
 			gpu.UtilizationPercent = value
