@@ -428,7 +428,7 @@ def detect_gpus():
     executable = shutil.which("nvidia-smi")
     if not executable:
         if adapters and has_capacity:
-            return adapters, "detected", f"Размер выделенной видеопамяти получен через {capacity_source}; текущая занятость показана только при наличии метрик драйвера."
+            return adapters, "detected", f"Для адаптеров, где драйвер поддерживает запрос, размер выделенной видеопамяти получен через {capacity_source}; текущая занятость показана только при наличии метрик драйвера."
         if adapters:
             return adapters, "detected", "Адаптеры обнаружены через системный интерфейс; VRAM и загрузка показаны только при наличии метрик драйвера."
         return [], "unsupported", "Телеметрия NVIDIA недоступна; это не означает, что GPU отсутствует."
@@ -449,7 +449,7 @@ def detect_gpus():
                 return combined, "detected", "NVIDIA измеряется через nvidia-smi; дополнительные адаптеры прочитаны из системного интерфейса."
             return combined, "detected", "Данные GPU получены локально через nvidia-smi."
         if adapters and has_capacity:
-            return adapters, "detected", f"nvidia-smi недоступен; размер выделенной видеопамяти получен через {capacity_source}, текущая занятость неизвестна."
+            return adapters, "detected", f"nvidia-smi недоступен; для адаптеров, где драйвер поддерживает запрос, размер выделенной видеопамяти получен через {capacity_source}, текущая занятость неизвестна."
         if adapters:
             return adapters, "detected", "nvidia-smi недоступен; адаптеры обнаружены через системный интерфейс без догадок о VRAM."
         return [], "unavailable", "nvidia-smi найден, но не смог прочитать GPU."
