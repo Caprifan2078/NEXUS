@@ -445,12 +445,12 @@ def detect_gpus():
             return combined, "detected", "Данные GPU получены локально через nvidia-smi."
         if adapters and has_capacity:
             return adapters, "detected", "nvidia-smi недоступен; размер выделенной видеопамяти получен через Windows D3DKMT или Linux DRM, текущая занятость неизвестна."
-        if adapters and has_capacity:
-            return adapters, "detected", "nvidia-smi недоступен; размер выделенной видеопамяти получен через Windows D3DKMT или Linux DRM, текущая занятость неизвестна."
         if adapters:
             return adapters, "detected", "nvidia-smi недоступен; адаптеры обнаружены через системный интерфейс без догадок о VRAM."
         return [], "unavailable", "nvidia-smi найден, но не смог прочитать GPU."
     except (OSError, subprocess.TimeoutExpired, PlanError):
+        if adapters and has_capacity:
+            return adapters, "detected", "nvidia-smi недоступен; размер выделенной видеопамяти получен через Windows D3DKMT или Linux DRM, текущая занятость неизвестна."
         if adapters:
             return adapters, "detected", "nvidia-smi недоступен; адаптеры обнаружены через системный интерфейс без догадок о VRAM."
         return [], "unavailable", "Не удалось получить достоверные данные GPU через nvidia-smi."
