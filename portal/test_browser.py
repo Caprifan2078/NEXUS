@@ -403,6 +403,25 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#auditDetail-search summary").click()
     expect(page.locator("#auditDetailRows-search tbody tr")).to_have_count(2)
     expect(page.locator("#auditDetailRows-search tbody tr").first.locator("td")).to_have_text(["1","a.txt","1","1","hello"])
+    # Filters are literal, case-insensitive, independent, and do not rerun audit.
+    page.locator("#auditDetailFilter-duplicates").fill("B.TXT")
+    expect(page.locator("#auditDetailRows-duplicates tbody tr")).to_have_count(1)
+    expect(page.locator("#auditDetailRows-duplicates tbody tr").first.locator("td")).to_have_text(["1","2","b.txt","5"])
+    expect(page.locator("#auditDetailRows-integrity tbody tr")).to_have_count(3)
+    page.locator("#auditDetailFilter-integrity").fill("C.TXT")
+    expect(page.locator("#auditDetailRows-integrity tbody tr")).to_have_count(1)
+    expect(page.locator("#auditDetailRows-integrity tbody tr").first.locator("td").first).to_have_text("c.txt")
+    page.locator("#auditDetailFilter-search").fill(".*")
+    expect(page.locator("#auditDetailRows-search tbody tr")).to_have_count(0)
+    expect(page.locator("#auditDetailPageStatus-search")).to_contain_text("По фильтру ничего не найдено")
+    expect(page.locator("#auditSave")).to_be_enabled()
+    page.locator("#auditDetailFilter-search").fill(" A.TXT ")
+    expect(page.locator("#auditDetailRows-search tbody tr")).to_have_count(1)
+    expect(page.locator("#auditDetailRows-search tbody tr").first.locator("td").nth(1)).to_have_text("a.txt")
+    page.locator("#auditDetailFilter-search").fill("")
+    expect(page.locator("#auditDetailRows-search tbody tr")).to_have_count(2)
+    with page.expect_download() as d:page.locator("#auditSave").click()
+    assert json.loads(Path(d.value.path()).read_bytes())==audit
     # A full audit must hash each captured file once, including duplicate verification.
     perf=page.evaluate("""async()=>{
       const subtle=crypto.subtle, original=subtle.digest, real=original.bind(subtle);
@@ -556,6 +575,16 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     expect(page.locator("#auditDetailRows-search tbody tr").first.locator("td").nth(2)).to_have_text("101")
     expect(page.locator("#auditDetailRows-search tbody tr").last.locator("td").nth(2)).to_have_text("130")
     expect(page.locator("#auditDetailNext-search")).to_be_disabled()
+    # Applying and clearing a filter resets the page without dropping data.
+    page.locator("#auditDetailFilter-search").fill("MANY")
+    expect(page.locator("#auditDetailPageStatus-search")).to_have_text("Строки 1–100 из 130 · Страница 1/2 · По фильтру: 130 из 130")
+    page.locator("#auditDetailFilter-search").fill("not present")
+    expect(page.locator("#auditDetailRows-search tbody tr")).to_have_count(0)
+    expect(page.locator("#auditDetailPaging-search")).to_be_hidden()
+    page.locator("#auditDetailFilter-search").fill("")
+    expect(page.locator("#auditDetailPageStatus-search")).to_have_text("Строки 1–100 из 130 · Страница 1/2")
+    page.locator("#auditDetailNext-search").click()
+    expect(page.locator("#auditDetailRows-search tbody tr")).to_have_count(30)
     # Collapsing preserves page selection and reopening does not rebuild all rows.
     page.locator("#auditDetail-search summary").click()
     page.locator("#auditDetail-search summary").click()
