@@ -242,6 +242,46 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(second_row.locator("td").nth(1)).to_have_text("Не измерена")
             expect(page.locator("#localPlannerComparisonExport")).to_be_disabled()
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            # Saved reports are local, read-only and separate from live metrics.
+            saved=page.locator("#localPlannerComparisonImport")
+            saved.locator("xpath=ancestor::details").locator("summary").click()
+            requests_before=len(requests)
+            def import_report(value):
+                saved.set_input_files({"name":"comparison.json","mimeType":"application/json",
+                                       "buffer":json.dumps(value).encode("utf-8")})
+            import_report(quality_report)
+            expect(page.locator("#localPlannerComparisonImportStatus")).to_contain_text("совпадает набор заданий")
+            saved_row=page.locator("#localPlannerSavedComparison tbody tr")
+            expect(saved_row.locator("td").nth(1)).to_have_text("100.0% (18/18; ошибок 0)")
+            expect(saved_row.locator("td").nth(3)).to_have_text("0.0 GiB")
+            expect(second_row.locator("td").nth(1)).to_have_text("Не измерена")
+            expect(page.locator("#localPlannerComparisonExport")).to_be_disabled()
+            other=json.loads(json.dumps(quality_report))
+            other["corpusSha256"]="0"*64
+            import_report(other)
+            expect(page.locator("#localPlannerComparisonImportStatus")).to_contain_text("другой набор заданий")
+            invalid_reports=[]
+            for field,value in (("accuracyPercent",99),("total",19),("pass",-1)):
+                bad=json.loads(json.dumps(quality_report))
+                bad["models"][0]["quality"][field]=value
+                invalid_reports.append(bad)
+            bad=json.loads(json.dumps(quality_report))
+            bad["models"].append(bad["models"][0].copy())
+            invalid_reports.append(bad)
+            bad=json.loads(json.dumps(quality_report))
+            bad["models"][0]["runtimeState"]="unknown"
+            invalid_reports.append(bad)
+            bad=json.loads(json.dumps(speed_report))
+            bad["models"][0]["speed"]["medianTokensPerSecond"]=999
+            invalid_reports.append(bad)
+            for bad in invalid_reports:
+                import_report(bad)
+                expect(page.locator("#localPlannerComparisonImportStatus")).to_contain_text("Не удалось открыть отчёт")
+                expect(saved_row).to_have_count(0)
+            saved.set_input_files({"name":"oversized.json","mimeType":"application/json",
+                                   "buffer":b" "*262145})
+            expect(page.locator("#localPlannerComparisonImportStatus")).to_contain_text("превышает 256 КиБ")
+            assert len(requests)==requests_before
             assert page.locator("#auditPlanText").input_value()==old_plan
             assert all(u.startswith(server.origin+"/") for u in requests),requests
             assert not errors,errors
