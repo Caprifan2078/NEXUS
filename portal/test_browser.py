@@ -441,6 +441,42 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         assert report["status"]=="success"
         assert report["steps"][0]["result"]["manifest"]["files"][0]["sha256"]==hashlib.sha256(b"A"*1024).hexdigest()
     assert ownership["combined"]["steps"][1]["result"]["matchedLines"]==1
+    # A failed source is cached once; valid hashes and search results survive.
+    recovery=page.evaluate("""async()=>{
+      const encoder=new TextEncoder();
+      let badReads=0,goodReads=0;
+      const bad={name:'bad.txt',size:5,async arrayBuffer(){badReads++;throw Error('read failed')}};
+      const good={name:'good.txt',size:5,async arrayBuffer(){goodReads++;return encoder.encode('hello').buffer}};
+      const report=await runLocalAudit([bad,good],{duplicates:false,integrity:true,query:'hello'});
+      const counts={badReads,goodReads};
+      const allBad=await runLocalAudit([bad],{duplicates:false,integrity:true,query:'hello'});
+      let strictRejected=false;
+      try{await calculateIntegrity([bad,good])}catch(e){strictRejected=true}
+      const resized={name:'resized.txt',size:5,async arrayBuffer(){return encoder.encode('x').buffer}};
+      const wrongSize=await runLocalAudit([resized,good],{duplicates:false,integrity:true});
+      let stopped=false;
+      const cancelled=await runLocalAudit([bad,good],{duplicates:false,integrity:true},
+        p=>{if(p.n===1)stopped=true},()=>stopped);
+      return {report,counts,allBad,strictRejected,wrongSize,cancelled};
+    }""")
+    assert recovery["counts"]=={"badReads":1,"goodReads":1}
+    recovered=recovery["report"]
+    assert recovered["status"]=="partial"
+    assert recovered["capture"]=={"mode":"lazy-per-file","readFiles":1,"readFailures":1,"bytes":5}
+    assert [s["status"] for s in recovered["steps"]]==["partial","partial"]
+    assert recovered["steps"][0]["result"]["manifest"]["files"]==[
+        {"name":"good.txt","size":5,"sha256":hashlib.sha256(b"hello").hexdigest()}]
+    assert recovered["steps"][0]["result"]["skipped"]==[
+        {"file":"bad.txt","fileIndex":1,"reason":"read failed"}]
+    assert recovered["steps"][1]["result"]["matchedLines"]==1
+    assert recovery["allBad"]["status"]=="error"
+    assert [s["status"] for s in recovery["allBad"]["steps"]]==["error","error"]
+    assert recovery["allBad"]["steps"][0]["result"]["manifest"]["files"]==[]
+    assert recovery["strictRejected"] is True
+    assert recovery["wrongSize"]["status"]=="partial"
+    assert recovery["wrongSize"]["steps"][0]["result"]["skipped"][0]["file"]=="resized.txt"
+    assert recovery["cancelled"] is None
+
     # A large duplicate comparison must yield to the event loop, remain exact
     # at chunk boundaries and stop when cancellation is delivered by a timer.
     comparison=page.evaluate("""async()=>{
