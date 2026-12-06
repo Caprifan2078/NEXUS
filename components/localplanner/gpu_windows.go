@@ -61,25 +61,25 @@ type d3dkmtCalls struct {
 
 var (
 	enumDisplayDevicesW              = syscall.NewLazyDLL("user32.dll").NewProc("EnumDisplayDevicesW")
-	d3dkmtOpenAdapterFromGDI         = syscall.NewLazyDLL("gdi32.dll").NewProc("D3DKMTOpenAdapterFromGdiDisplayName")
-	d3dkmtQueryAdapterInfo           = syscall.NewLazyDLL("gdi32.dll").NewProc("D3DKMTQueryAdapterInfo")
-	d3dkmtCloseAdapter               = syscall.NewLazyDLL("gdi32.dll").NewProc("D3DKMTCloseAdapter")
+	d3dkmtOpenAdapterProc            = syscall.NewLazyDLL("gdi32.dll").NewProc("D3DKMTOpenAdapterFromGdiDisplayName")
+	d3dkmtQueryAdapterInfoProc       = syscall.NewLazyDLL("gdi32.dll").NewProc("D3DKMTQueryAdapterInfo")
+	d3dkmtCloseAdapterProc           = syscall.NewLazyDLL("gdi32.dll").NewProc("D3DKMTCloseAdapter")
 )
 
 func windowsD3DKMTCalls() d3dkmtCalls {
 	return d3dkmtCalls{
 		open: func(data *d3dkmtOpenAdapterFromGDI) uint32 {
-			status, _, _ := d3dkmtOpenAdapterFromGDI.Call(uintptr(unsafe.Pointer(data)))
+			status, _, _ := d3dkmtOpenAdapterProc.Call(uintptr(unsafe.Pointer(data)))
 			runtime.KeepAlive(data)
 			return uint32(status)
 		},
 		query: func(data *d3dkmtQueryAdapterInfo) uint32 {
-			status, _, _ := d3dkmtQueryAdapterInfo.Call(uintptr(unsafe.Pointer(data)))
+			status, _, _ := d3dkmtQueryAdapterInfoProc.Call(uintptr(unsafe.Pointer(data)))
 			runtime.KeepAlive(data)
 			return uint32(status)
 		},
 		close: func(data *d3dkmtCloseAdapter) uint32 {
-			status, _, _ := d3dkmtCloseAdapter.Call(uintptr(unsafe.Pointer(data)))
+			status, _, _ := d3dkmtCloseAdapterProc.Call(uintptr(unsafe.Pointer(data)))
 			runtime.KeepAlive(data)
 			return uint32(status)
 		},
