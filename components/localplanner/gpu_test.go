@@ -49,7 +49,7 @@ func TestParseNvidiaSMIAllowsUnknownOptionalMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(gpus) != 1 || gpus[0].MemoryKnown || gpus[0].MemoryTotalKnown || gpus[0].UtilizationKnown {
+	if len(gpus) != 1 || gpus[0].MemoryKnown || !gpus[0].MemoryTotalKnown || gpus[0].UtilizationKnown {
 		t.Fatalf("unknown metrics were misreported: %+v", gpus)
 	}
 }
@@ -86,7 +86,7 @@ func TestVirtualDisplayAdapterFilter(t *testing.T) {
 }
 
 func TestMergeGPUAdaptersKeepsMeasuredNVIDIAAndAddsOtherVendors(t *testing.T) {
-	measured := []GPUInfo{{Vendor: "NVIDIA", Name: "GeForce RTX", MemoryKnown: true, MemoryTotalBytes: 8192}}
+	measured := []GPUInfo{{Vendor: "NVIDIA", Name: "GeForce RTX", MemoryKnown: true, MemoryTotalKnown: true, MemoryTotalBytes: 8192}}
 	discovered := []GPUInfo{
 		{Vendor: "NVIDIA", Name: "NVIDIA GPU (PCI 10de:2684)"},
 		{Vendor: "AMD", Name: "AMD GPU (PCI 1002:73bf)"},
