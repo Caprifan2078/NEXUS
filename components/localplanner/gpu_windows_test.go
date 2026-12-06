@@ -194,3 +194,30 @@ func TestWindowsGPUResultExplainsD3DKMTCapacityWithoutLiveUsage(t *testing.T) {
 		t.Fatalf("status must distinguish capacity from live usage: %q", note)
 	}
 }
+
+func TestD3DKMTStructuresMatchWindowsABI(t *testing.T) {
+	var opened d3dkmtOpenAdapterFromGDI
+	if unsafe.Offsetof(opened.Adapter) != 64 ||
+		unsafe.Offsetof(opened.AdapterLUID) != 68 ||
+		unsafe.Offsetof(opened.VidPnSourceID) != 76 ||
+		unsafe.Sizeof(opened) != 80 {
+		t.Fatalf("unexpected D3DKMT_OPENADAPTERFROMGDIDISPLAYNAME layout: size=%d adapter=%d luid=%d source=%d",
+			unsafe.Sizeof(opened), unsafe.Offsetof(opened.Adapter), unsafe.Offsetof(opened.AdapterLUID), unsafe.Offsetof(opened.VidPnSourceID))
+	}
+	var query d3dkmtQueryAdapterInfo
+	wantPointerOffset := uintptr(8)
+	wantSizeOffset := wantPointerOffset + unsafe.Sizeof(uintptr(0))
+	wantQuerySize := wantSizeOffset + 8
+	if unsafe.Offsetof(query.PrivateDriverData) != wantPointerOffset ||
+		unsafe.Offsetof(query.PrivateDriverDataSize) != wantSizeOffset ||
+		unsafe.Sizeof(query) != wantQuerySize {
+		t.Fatalf("unexpected D3DKMT_QUERYADAPTERINFO layout: size=%d pointer=%d dataSize=%d",
+			unsafe.Sizeof(query), unsafe.Offsetof(query.PrivateDriverData), unsafe.Offsetof(query.PrivateDriverDataSize))
+	}
+	var segments d3dkmtSegmentSizeInfo
+	if unsafe.Offsetof(segments.DedicatedSystemMemorySize) != 8 ||
+		unsafe.Offsetof(segments.SharedSystemMemorySize) != 16 ||
+		unsafe.Sizeof(segments) != 24 {
+		t.Fatalf("unexpected D3DKMT_SEGMENTSIZEINFO layout: %+v size=%d", segments, unsafe.Sizeof(segments))
+	}
+}
