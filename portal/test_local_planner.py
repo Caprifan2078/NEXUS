@@ -13,11 +13,17 @@ calls=[]
 models=[{"name":"mock:local"},{"name":"second:local"}]
 model_calls=[]
 benchmark_calls=[]
+benchmark_entered=threading.Event()
+benchmark_release=threading.Event()
+benchmark_release.set()
 runtime_available=True
 release=threading.Event()
 entered=threading.Event()
 def benchmark(model, **kwargs):
     benchmark_calls.append(model)
+    benchmark_entered.set()
+    if not benchmark_release.wait(5):
+        raise ValueError("benchmark fixture timeout")
     return {
         "model":model,"totalDurationMs":1200.0,"loadDurationMs":300.0,
         "promptTokens":18,"promptEvalDurationMs":100.0,"outputTokens":96,
@@ -81,7 +87,16 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#localPlannerModelFit")).to_contain_text("Фактическое выделение Ollama")
             page.locator("#localPlannerModel").select_option("second:local")
             expect(page.locator("#localPlannerModelFit")).to_contain_text("Модель сейчас не загружена")
+            benchmark_entered.clear()
+            benchmark_release.clear()
             page.locator("#localPlannerBenchmark").click()
+            try:
+                assert benchmark_entered.wait(3)
+                expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("Выполняется измерение")
+                expect(page.locator("#localPlannerModelFit")).to_contain_text("Состояние загрузки модели неизвестно")
+                expect(page.locator("#localPlannerRuntimeStatus")).not_to_contain_text("Загруженные модели:")
+            finally:
+                benchmark_release.set()
             expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("mock:local")
             expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("second:local")
             assert benchmark_calls==["mock:local","second:local"]
@@ -142,6 +157,9 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             page.locator("#localPlannerTask").fill("delayed")
             page.locator("#localPlannerGenerate").click()
             assert entered.wait(3)
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("Выполняется генерация")
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("Состояние загрузки модели неизвестно")
+            expect(page.locator("#localPlannerModelFit")).not_to_contain_text("Фактическое выделение Ollama")
             try:
                 page.locator("#localPlannerCancel").click()
                 expect(page.locator("#localPlannerStatus")).to_contain_text("Ожидание отменено")
@@ -171,6 +189,7 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             browser.close()
     finally:
         release.set()
+        benchmark_release.set()
         server.shutdown()
         thread.join(timeout=3)
 print("PASS optional local planner workspace: explicit execution, errors, stale draft and same-origin requests")
