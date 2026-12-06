@@ -96,6 +96,7 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(amd["vendor"], "AMD")
         self.assertEqual(amd["name"], "AMD Radeon RX Test")
         self.assertTrue(amd["memoryTotalKnown"])
+        self.assertTrue(amd["memoryUsageKnown"])
         self.assertEqual(amd["memoryTotalBytes"], 8 * 1024**3)
         self.assertEqual(amd["memoryUsedBytes"], 2 * 1024**3)
         self.assertEqual(amd["memoryFreeBytes"], 6 * 1024**3)
@@ -103,6 +104,7 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(intel["vendor"], "Intel")
         self.assertFalse(intel["memoryKnown"])
         self.assertFalse(intel["memoryTotalKnown"])
+        self.assertFalse(intel["memoryUsageKnown"])
         self.assertFalse(intel["utilizationKnown"])
 
     def test_linux_drm_sysfs_caps_adapter_count(self):
@@ -132,6 +134,8 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(len(adapters), 1)
         self.assertFalse(adapters[0]["memoryKnown"])
         self.assertFalse(adapters[0]["memoryTotalKnown"])
+        self.assertTrue(adapters[0]["memoryUsageKnown"])
+        self.assertEqual(adapters[0]["memoryUsedBytes"], 1)
 
     def test_detect_gpus_explains_known_capacity_without_live_usage(self):
         adapters = [{"vendor":"AMD","name":"AMD Radeon","memoryKnown":False,
@@ -170,12 +174,13 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(len(adapters), 1)
         self.assertFalse(adapters[0]["memoryKnown"])
         self.assertTrue(adapters[0]["memoryTotalKnown"])
+        self.assertFalse(adapters[0]["memoryUsageKnown"])
         self.assertFalse(adapters[0]["utilizationKnown"])
 
     def test_detect_gpus_combines_nvidia_measurements_with_other_vendors(self):
         adapters = [
             {"vendor":"NVIDIA","name":"NVIDIA PCI adapter","memoryKnown":False,"utilizationKnown":False},
-            {"vendor":"AMD","name":"AMD Radeon","memoryKnown":True,"memoryTotalKnown":True,"memoryTotalBytes":4096,
+            {"vendor":"AMD","name":"AMD Radeon","memoryKnown":True,"memoryTotalKnown":True,"memoryUsageKnown":True,"memoryTotalBytes":4096,
              "memoryUsedBytes":1024,"memoryFreeBytes":3072,"utilizationKnown":False},
         ]
         output = '"NVIDIA GeForce RTX", 8192, 4096, 4096, 25, 560.94\n'
@@ -198,6 +203,7 @@ class PlannerTests(unittest.TestCase):
         self.assertTrue(item["memoryTotalKnown"])
         self.assertEqual(item["memoryTotalBytes"], 8 * 1024**3)
         self.assertFalse(item["memoryKnown"])
+        self.assertFalse(item["memoryUsageKnown"])
         self.assertFalse(item["utilizationKnown"])
 
     def test_windows_adapter_info_preserves_known_zero_dedicated_memory(self):
@@ -206,6 +212,7 @@ class PlannerTests(unittest.TestCase):
         self.assertTrue(item["memoryTotalKnown"])
         self.assertEqual(item["memoryTotalBytes"], 0)
         self.assertFalse(item["memoryKnown"])
+        self.assertFalse(item["memoryUsageKnown"])
 
     def test_detect_windows_display_adapters_passes_gdi_device_name_to_d3dkmt(self):
         class FakeEnum:
@@ -229,6 +236,7 @@ class PlannerTests(unittest.TestCase):
         query.assert_called_once_with(r"\\.\DISPLAY1")
         self.assertEqual(len(adapters), 1)
         self.assertTrue(adapters[0]["memoryTotalKnown"])
+        self.assertFalse(adapters[0]["memoryUsageKnown"])
         self.assertEqual(adapters[0]["memoryTotalBytes"], 4 * 1024**3)
 
     def test_windows_adapter_names_are_classified_without_guessing_memory(self):
@@ -257,11 +265,13 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0]["name"], "NVIDIA GPU, Laptop")
         self.assertTrue(rows[0]["memoryTotalKnown"])
+        self.assertTrue(rows[0]["memoryUsageKnown"])
         self.assertEqual(rows[0]["memoryTotalBytes"], 8192 * 1024 * 1024)
         self.assertEqual(rows[0]["memoryFreeBytes"], 4096 * 1024 * 1024)
         self.assertEqual(rows[0]["utilizationPercent"], 25)
         self.assertFalse(rows[1]["memoryKnown"])
         self.assertFalse(rows[1]["memoryTotalKnown"])
+        self.assertFalse(rows[1]["memoryUsageKnown"])
         self.assertFalse(rows[1]["utilizationKnown"])
         for invalid in ("", "GPU,1,2", "GPU,18446744073709551615,1,1,2,1",
                         "GPU,1024,2048,1,2,1"):
