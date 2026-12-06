@@ -4,6 +4,8 @@ package localplanner
 
 import (
 	"context"
+	"encoding/binary"
+	"math"
 	"strings"
 	"testing"
 	"unsafe"
@@ -18,7 +20,7 @@ func TestWindowsDisplayAdapterEnumerationIsBoundedAndCapacityOnly(t *testing.T) 
 		if adapter.Name == "" || len(adapter.Name) > 256 {
 			t.Fatalf("invalid adapter name: %+v", adapter)
 		}
-		if adapter.MemoryKnown || adapter.UtilizationKnown {
+		if adapter.MemoryKnown || adapter.MemoryUsageKnown || adapter.UtilizationKnown {
 			t.Fatalf("D3DKMT capacity query must not invent live usage: %+v", adapter)
 		}
 		if !adapter.MemoryTotalKnown && adapter.MemoryTotalBytes != 0 {
@@ -39,7 +41,7 @@ func TestWindowsGPUResultDoesNotClaimNVIDIAMetricsForNameOnlyFallback(t *testing
 	if strings.Contains(note, "NVIDIA VRAM измеряется") {
 		t.Fatalf("fallback note falsely claims NVIDIA measurements: %q", note)
 	}
-	if !strings.Contains(note, "не измеряет VRAM") {
+	if !strings.Contains(note, "метрики памяти и загрузки недоступны") {
 		t.Fatalf("fallback should explain name-only telemetry: %q", note)
 	}
 }
@@ -51,7 +53,7 @@ func TestWindowsGPUResultExplainsMixedMeasuredAndNameOnlyAdapters(t *testing.T) 
 	if status != "detected" || len(gpus) != 2 || gpus[0].Vendor != "NVIDIA" || gpus[1].Vendor != "Intel" {
 		t.Fatalf("unexpected mixed adapter result: status=%q gpus=%+v", status, gpus)
 	}
-	if !strings.Contains(note, "NVIDIA VRAM измеряется") {
+	if !strings.Contains(note, "NVIDIA: nvidia-smi") {
 		t.Fatalf("mixed result should identify measured NVIDIA data: %q", note)
 	}
 }
