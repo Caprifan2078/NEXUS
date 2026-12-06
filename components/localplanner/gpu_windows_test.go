@@ -81,7 +81,7 @@ func TestQueryWindowsDedicatedVideoMemoryUsesD3DKMTAndClosesHandle(t *testing.T)
 			data.Adapter = 77
 			return 0
 		},
-		query: func(data *d3dkmtQueryAdapterInfo) uint32 {
+		query: func(data *d3dkmtQueryAdapterInfo, segments *d3dkmtSegmentSizeInfo) uint32 {
 			queried = true
 			if data.Adapter != 77 || data.Type != kmtQueryAdapterInfoGetSegmentSize {
 				t.Fatalf("unexpected adapter query: %+v", data)
@@ -89,7 +89,9 @@ func TestQueryWindowsDedicatedVideoMemoryUsesD3DKMTAndClosesHandle(t *testing.T)
 			if data.PrivateDriverDataSize != uint32(unsafe.Sizeof(d3dkmtSegmentSizeInfo{})) {
 				t.Fatalf("wrong segment buffer size: %d", data.PrivateDriverDataSize)
 			}
-			segments := (*d3dkmtSegmentSizeInfo)(unsafe.Pointer(data.PrivateDriverData))
+			if data.PrivateDriverData == 0 {
+				t.Fatal("D3DKMT query received a nil output buffer")
+			}
 			segments.DedicatedVideoMemorySize = 8 * 1024 * 1024 * 1024
 			segments.SharedSystemMemorySize = 32 * 1024 * 1024 * 1024
 			return 0
@@ -121,7 +123,7 @@ func TestQueryWindowsDedicatedVideoMemoryClosesAdapterWhenQueryFails(t *testing.
 			data.Adapter = 9
 			return 0
 		},
-		query: func(data *d3dkmtQueryAdapterInfo) uint32 { return 0xC000000D },
+		query: func(data *d3dkmtQueryAdapterInfo, segments *d3dkmtSegmentSizeInfo) uint32 { return 0xC000000D },
 		close: func(data *d3dkmtCloseAdapter) uint32 {
 			closed = true
 			if data.Adapter != 9 {
@@ -146,7 +148,7 @@ func TestQueryWindowsDedicatedVideoMemoryRejectsOpenFailureAndEmptyName(t *testi
 			called = true
 			return 0xC000000D
 		},
-		query: func(data *d3dkmtQueryAdapterInfo) uint32 {
+		query: func(data *d3dkmtQueryAdapterInfo, segments *d3dkmtSegmentSizeInfo) uint32 {
 			t.Fatal("query must not run after open failure")
 			return 0
 		},
@@ -175,7 +177,7 @@ func TestQueryWindowsDedicatedVideoMemoryPreservesKnownZeroForIntegratedGPU(t *t
 			data.Adapter = 11
 			return 0
 		},
-		query: func(data *d3dkmtQueryAdapterInfo) uint32 { return 0 },
+		query: func(data *d3dkmtQueryAdapterInfo, segments *d3dkmtSegmentSizeInfo) uint32 { return 0 },
 		close: func(data *d3dkmtCloseAdapter) uint32 { return 0 },
 	}
 	total, known := queryWindowsDedicatedVideoMemory(deviceName, calls)
