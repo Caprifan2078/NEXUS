@@ -241,7 +241,7 @@ func TestParseWindowsPDHLUIDAndEngineInstance(t *testing.T) {
 	engineLUID, engine, ok := parseWindowsPDHEngineInstance(
 		"pid_1234_luid_0x00000001_0x0000000B_phys_2_eng_7_engtype_Compute",
 	)
-	if !ok || engineLUID != luid || engine != "phys_2_eng_7" {
+	if !ok || engineLUID != luid || engine != "phys_2_eng_7_engtype_compute" {
 		t.Fatalf("unexpected engine identity: luid=%q engine=%q ok=%v", engineLUID, engine, ok)
 	}
 	for _, invalid := range []string{"", "luid_0xZZ_0x0000000b_phys_0", "gpu_0"} {
@@ -271,6 +271,7 @@ func TestApplyWindowsPDHValuesMapsSystemUsageAndBusiestEngineByLUID(t *testing.T
 		{Name: "pid_10_luid_0x00000000_0x0000d3a0_phys_0_eng_0_engtype_3D", DoubleValue: 45},
 		{Name: "pid_20_luid_0x00000000_0x0000d3a0_phys_0_eng_0_engtype_3D", DoubleValue: 30},
 		{Name: "pid_10_luid_0x00000000_0x0000d3a0_phys_0_eng_1_engtype_Compute", DoubleValue: 50},
+		{Name: "pid_99_luid_0x00000000_0x0000d3a0_phys_0_eng_0_engtype_Copy", DoubleValue: 40},
 		{Name: "pid_30_luid_0x00000001_0x0000000b_phys_0_eng_0_engtype_3D", DoubleValue: 12},
 		{Name: "pid_40_luid_0x00000001_0x0000000b_phys_0_eng_1_engtype_Copy", DoubleValue: 101},
 	}
