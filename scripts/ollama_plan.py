@@ -165,7 +165,7 @@ def parse_nvidia_smi(text):
             if not name or len(name) > 256 or any(ord(ch) < 32 for ch in name):
                 raise PlanError("Invalid GPU name")
             item = {"vendor":"NVIDIA", "name":name, "driverVersion":row[5].strip(),
-                    "memoryKnown":False, "memoryTotalKnown":False, "utilizationKnown":False}
+                    "memoryKnown":False, "memoryTotalKnown":False, "memoryUsageKnown":False, "utilizationKnown":False}
             metrics = []
             for raw in row[1:4]:
                 value = raw.strip()
@@ -181,11 +181,13 @@ def parse_nvidia_smi(text):
             total, free, used = metrics
             if total is not None:
                 item.update(memoryTotalBytes=total, memoryTotalKnown=True)
+            if used is not None and (total is None or used <= total):
+                item.update(memoryUsedBytes=used, memoryUsageKnown=True)
             if all(value is not None for value in metrics):
-                if total > 0 and (free > total or used > total):
+                if free > total or used > total:
                     raise PlanError("Inconsistent NVIDIA memory metrics")
-                if total > 0:
-                    item.update(memoryFreeBytes=free, memoryUsedBytes=used, memoryKnown=True)
+                item.update(memoryFreeBytes=free, memoryUsedBytes=used,
+                            memoryUsageKnown=True, memoryKnown=True)
             utilization = row[4].strip()
             if utilization.isascii() and utilization.isdigit() and 0 <= int(utilization) <= 100:
                 item.update(utilizationPercent=int(utilization), utilizationKnown=True)
@@ -288,7 +290,7 @@ def windows_display_adapter_info(name, state_flags=0, device_name=None):
     if any(token in lowered for token in ("remote display", "indirect display", "mirroring", "basic render driver")):
         return None
     item = {"vendor":classify_display_adapter(name), "name":name,
-            "memoryKnown":False, "memoryTotalKnown":False, "utilizationKnown":False}
+            "memoryKnown":False, "memoryTotalKnown":False, "memoryUsageKnown":False, "utilizationKnown":False}
     if device_name is not None:
         total = _windows_d3dkmt_dedicated_video_memory(device_name)
         if total is not None:
@@ -397,13 +399,15 @@ def read_linux_drm_adapters(root="/sys/class/drm"):
                 break
         if not name:
             name = (f"{vendor} GPU" if vendor != "Unknown" else "GPU") + f" (PCI {vendor_id:04x}:{device_id:04x})"
-        item = {"vendor":vendor, "name":name, "memoryKnown":False, "memoryTotalKnown":False, "utilizationKnown":False}
+        item = {"vendor":vendor, "name":name, "memoryKnown":False, "memoryTotalKnown":False, "memoryUsageKnown":False, "utilizationKnown":False}
         total = _sysfs_uint(os.path.join(device_path, "mem_info_vram_total"))
         used = _sysfs_uint(os.path.join(device_path, "mem_info_vram_used"))
         if total is not None:
             item.update(memoryTotalBytes=total, memoryTotalKnown=True)
-        if total is not None and used is not None and total > 0 and used <= total:
-            item.update(memoryUsedBytes=used, memoryFreeBytes=total-used, memoryKnown=True)
+        if used is not None and (total is None or used <= total):
+            item.update(memoryUsedBytes=used, memoryUsageKnown=True)
+        if total is not None and used is not None and used <= total:
+            item.update(memoryFreeBytes=total-used, memoryKnown=True)
         busy = _sysfs_uint(os.path.join(device_path, "gpu_busy_percent"))
         if busy is not None and busy <= 100:
             item.update(utilizationPercent=busy, utilizationKnown=True)
