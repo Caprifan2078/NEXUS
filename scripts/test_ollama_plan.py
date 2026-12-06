@@ -131,7 +131,7 @@ class PlannerTests(unittest.TestCase):
             adapters = p.read_linux_drm_adapters(str(root))
         self.assertEqual(len(adapters), 1)
         self.assertFalse(adapters[0]["memoryKnown"])
-        self.assertTrue(adapters[0]["memoryTotalKnown"])
+        self.assertFalse(adapters[0]["memoryTotalKnown"])
 
     def test_detect_gpus_explains_known_capacity_without_live_usage(self):
         adapters = [{"vendor":"AMD","name":"AMD Radeon","memoryKnown":False,
@@ -175,7 +175,7 @@ class PlannerTests(unittest.TestCase):
     def test_detect_gpus_combines_nvidia_measurements_with_other_vendors(self):
         adapters = [
             {"vendor":"NVIDIA","name":"NVIDIA PCI adapter","memoryKnown":False,"utilizationKnown":False},
-            {"vendor":"AMD","name":"AMD Radeon","memoryKnown":True,"memoryTotalBytes":4096,
+            {"vendor":"AMD","name":"AMD Radeon","memoryKnown":True,"memoryTotalKnown":True,"memoryTotalBytes":4096,
              "memoryUsedBytes":1024,"memoryFreeBytes":3072,"utilizationKnown":False},
         ]
         output = '"NVIDIA GeForce RTX", 8192, 4096, 4096, 25, 560.94\n'
