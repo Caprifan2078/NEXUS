@@ -67,6 +67,11 @@ var (
 )
 
 func windowsD3DKMTCalls() d3dkmtCalls {
+	if d3dkmtOpenAdapterProc.Find() != nil ||
+		d3dkmtQueryAdapterInfoProc.Find() != nil ||
+		d3dkmtCloseAdapterProc.Find() != nil {
+		return d3dkmtCalls{}
+	}
 	return d3dkmtCalls{
 		open: func(data *d3dkmtOpenAdapterFromGDI) uint32 {
 			status, _, _ := d3dkmtOpenAdapterProc.Call(uintptr(unsafe.Pointer(data)))
