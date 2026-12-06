@@ -149,22 +149,33 @@ func(c *Client)Models(ctx context.Context)([]string,error){
 
 const formatJSON = `{"type":"object","additionalProperties":false,"required":["schema","steps"],"properties":{"schema":{"const":"nexus-audit-plan-v1"},"steps":{"type":"array","minItems":0,"maxItems":3,"items":{"oneOf":[{"type":"object","additionalProperties":false,"required":["tool"],"properties":{"tool":{"enum":["duplicates","integrity"]}}},{"type":"object","additionalProperties":false,"required":["tool","query","caseSensitive"],"properties":{"tool":{"const":"search"},"query":{"type":"string","minLength":1,"maxLength":160},"caseSensitive":{"type":"boolean"}}}]}}}}`
 const systemPrompt="Translate the user's task into a NEXUS read-only audit plan. Use duplicates for exact duplicate detection, integrity for SHA-256 manifest generation, search for literal text search. Include only explicitly requested operations. For unsupported, destructive, ambiguous or mixed supported/unsupported requests, return empty steps. Copy the literal search phrase verbatim from the task. Never invent a search phrase or add paths, commands or tools. Search is case-insensitive unless explicitly requested. Return JSON only. Do not execute anything. Schema: "+formatJSON
+const repairPrompt="The previous reply did not satisfy the plan schema or literal search grounding. Try once more using only the original task. Copy search text exactly. Return an empty steps array if the task is unsupported or ambiguous. Return only the required JSON."
 func(c *Client)Generate(ctx context.Context,model,task string)(Plan,error){
  if !validName(model)||!utf8.ValidString(task)||jsTrim(task)==""||len(task)>MaxTask||strings.ContainsRune(task,0){return Plan{},errors.New("invalid model or task")}
  names,e:=c.Models(ctx);if e!=nil{return Plan{},e}
  found:=false;for _,name:=range names{if name==model{found=true;break}}
  if !found{return Plan{},errors.New("model not installed locally or marked remote")}
- body:=map[string]any{"model":model,"stream":false,"format":json.RawMessage(formatJSON),
-  "messages":[]map[string]string{{"role":"system","content":systemPrompt},{"role":"user","content":task}},
-  "options":map[string]any{"temperature":0,"num_predict":1024}}
- r,e:=c.request(ctx,"POST","/api/chat",body);if e!=nil{return Plan{},e}
- if r["done"]!=true||(r["done_reason"]!=nil&&r["done_reason"]!="stop"){return Plan{},errors.New("incomplete model response")}
- m,ok:=r["message"].(map[string]any);if !ok||m["role"]!="assistant"{return Plan{},errors.New("invalid model message")}
- if calls,exists:=m["tool_calls"];exists&&calls!=nil{a,ok:=calls.([]any);if !ok||len(a)!=0{return Plan{},errors.New("unexpected tool calls")}}
- text,ok:=m["content"].(string);if !ok{return Plan{},errors.New("missing plan text")}
- plan,err:=ParsePlan([]byte(text));if err!=nil{return Plan{},err}
- for _,step:=range plan.Steps{
-  if step.Tool=="search"&&!strings.Contains(task,step.Query){return Plan{},errors.New("search phrase must appear verbatim in the task")}
+ // The initial inference and its optional repair share one timeout budget.
+ ctx,cancel:=context.WithTimeout(ctx,c.http.Timeout);defer cancel()
+ for attempt:=0;attempt<2;attempt++{
+  prompt:=systemPrompt;if attempt==1{prompt+=" "+repairPrompt}
+  body:=map[string]any{"model":model,"stream":false,"format":json.RawMessage(formatJSON),
+   "messages":[]map[string]string{{"role":"system","content":prompt},{"role":"user","content":task}},
+   "options":map[string]any{"temperature":0,"num_predict":1024}}
+  r,e:=c.request(ctx,"POST","/api/chat",body);if e!=nil{return Plan{},e}
+  if r["done"]!=true||(r["done_reason"]!=nil&&r["done_reason"]!="stop"){return Plan{},errors.New("incomplete model response")}
+  m,ok:=r["message"].(map[string]any);if !ok||m["role"]!="assistant"{return Plan{},errors.New("invalid model message")}
+  if calls,exists:=m["tool_calls"];exists&&calls!=nil{a,ok:=calls.([]any);if !ok||len(a)!=0{return Plan{},errors.New("unexpected tool calls")}}
+  text,ok:=m["content"].(string);if !ok{return Plan{},errors.New("missing plan text")}
+  plan,err:=ParsePlan([]byte(text))
+  if errors.Is(err,ErrUnsupported){return Plan{},err}
+  if err==nil{
+   for _,step:=range plan.Steps{
+    if step.Tool=="search"&&!strings.Contains(task,step.Query){err=errors.New("search phrase must appear verbatim in the task");break}
+   }
+  }
+  if err==nil{return plan,nil}
+  if attempt==1||ctx.Err()!=nil{return Plan{},err}
  }
- return plan,nil
+ return Plan{},errors.New("invalid audit plan")
 }
