@@ -24,7 +24,7 @@ async function sameBytes(a,b,cancel=()=>false){
 }
 // The optional digest provider is internal to the audit workflow and may only
 // reuse digests of its immutable per-file captures. Standalone scans rehash.
-async function scanExactDuplicates(files,progress=()=>{},cancel=()=>false,digestFor=async(_file,bytes)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('')){
+async function scanExactDuplicates(files,progress=()=>{},cancel=()=>false,digestFor=async(_file,bytes)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join(''),skipReadErrors=false){
  if(!Array.isArray(files)||files.length<1||files.length>1000)throw Error('Выберите от 1 до 1000 файлов.');
  if(!globalThis.crypto?.subtle)throw Error('SHA-256 недоступен. Откройте портал локально в современном браузере.');
  const jobs=files.map((f,i)=>{
@@ -34,14 +34,25 @@ async function scanExactDuplicates(files,progress=()=>{},cancel=()=>false,digest
  if(jobs.reduce((sum,j)=>sum+j.size,0)>64*1024*1024)throw Error('Лимит исходников: 64 МиБ.');
  const bySize=new Map();for(const j of jobs){if(!bySize.has(j.size))bySize.set(j.size,[]);bySize.get(j.size).push(j)}
  const candidates=[...bySize.values()].filter(g=>g.length>1).flat(),groups=new Map();
- let completed=0;
+ const skipped=[];
+ let completed=0,hashed=0;
  if(cancel())throw Error('Проверка отменена.');
  progress(0,candidates.length,'hash');
  for(const j of candidates){
   if(cancel())throw Error('Проверка отменена.');
-  const bytes=new Uint8Array(await j.file.arrayBuffer());if(bytes.length!==j.size)throw Error('Размер файла изменился.');
+  let bytes;
+  try{
+   const data=await j.file.arrayBuffer();
+   if(!(data instanceof ArrayBuffer)||data.byteLength!==j.size)throw Error('Размер файла изменился.');
+   bytes=new Uint8Array(data);
+  }catch(e){
+   if(cancel())throw Error('Проверка отменена.');
+   if(!skipReadErrors)throw e;
+   skipped.push({file:j.name,fileIndex:j.index+1,reason:String(e?.message||e)});
+   progress(++completed,candidates.length,'hash');continue;
+  }
   if(cancel())throw Error('Проверка отменена.');
-  const digest=await digestFor(j.file,bytes);
+  const digest=await digestFor(j.file,bytes);hashed++;
   if(cancel())throw Error('Проверка отменена.');
   const key=j.size+':'+digest;
   if(!groups.has(key))groups.set(key,{sha256:digest,size:j.size,entries:[]});
@@ -73,6 +84,6 @@ async function scanExactDuplicates(files,progress=()=>{},cancel=()=>false,digest
   duplicates.push({sha256:group.sha256,size:group.size,files:group.entries.map(({index,name})=>({index,name}))});
  }
  if(cancel())throw Error('Проверка отменена.');
- return {checked:jobs.length,hashed:candidates.length,duplicateGroups:duplicates.length,duplicateCopies:duplicates.reduce((n,g)=>n+g.files.length-1,0),duplicateBytes:duplicates.reduce((n,g)=>n+g.size*(g.files.length-1),0),groups:duplicates};
+ return {checked:jobs.length,hashed,...(skipReadErrors?{skipped}:{}),duplicateGroups:duplicates.length,duplicateCopies:duplicates.reduce((n,g)=>n+g.files.length-1,0),duplicateBytes:duplicates.reduce((n,g)=>n+g.size*(g.files.length-1),0),groups:duplicates};
 }
 if(typeof module!=='undefined')module.exports={scanExactDuplicates};
