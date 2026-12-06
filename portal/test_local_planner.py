@@ -79,6 +79,13 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("mock:local")
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("VRAM")
             expect(page.locator("#localPlannerModelFit")).to_contain_text("Фактическое выделение Ollama")
+            page.locator("#localPlannerModel").select_option("second:local")
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("Модель сейчас не загружена")
+            page.locator("#localPlannerBenchmark").click()
+            expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("mock:local")
+            expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("second:local")
+            assert benchmark_calls==["mock:local","second:local"]
+            page.locator("#localPlannerModel").select_option("mock:local")
             runtime_available=False
             page.locator("#localPlannerRefresh").click()
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("Ollama runtime недоступен")
@@ -89,13 +96,6 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             page.locator("#localPlannerRefresh").click()
             expect(page.locator("#localPlannerModelFit")).to_contain_text("Фактическое выделение Ollama")
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
-            page.locator("#localPlannerModel").select_option("second:local")
-            expect(page.locator("#localPlannerModelFit")).to_contain_text("Модель сейчас не загружена")
-            page.locator("#localPlannerBenchmark").click()
-            expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("mock:local")
-            expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("second:local")
-            assert benchmark_calls==["mock:local","second:local"]
-            page.locator("#localPlannerModel").select_option("mock:local")
             page.locator("#auditFiles").set_input_files({"name":"private.txt","mimeType":"text/plain","buffer":b"hello"})
             page.locator("#localPlannerTask").fill("find hello")
             page.locator("#localPlannerGenerate").click()
