@@ -64,7 +64,7 @@
  function renderBenchmarkHistory(){
   const entries=Array.from(benchmarkHistory.entries()).map(([name,samples])=>{
    const median=medianSpeed(samples);
-   return {name,samples:values.length,median};
+   return {name,samples:samples.length,median};
   }).sort((a,b)=>b.median-a.median||a.name.localeCompare(b.name));
   if(!entries.length){benchmarkHistoryStatus.textContent='Измерения моделей появятся здесь после тестирования.';return}
   benchmarkHistoryStatus.textContent='Сравнение в этом сеансе (медиана последних до 3 запусков): '+entries.map(x=>x.name+' — '+x.median.toFixed(1)+' токенов/с ('+x.samples+' тест.)').join(' · ')+'. Самая высокая измеренная скорость: '+entries[0].name+'. Это сравнение скорости, а не качества ответов.';
