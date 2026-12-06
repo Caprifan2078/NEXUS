@@ -77,3 +77,23 @@ func TestTransportFailureAndCancellation(t *testing.T){
   })
  }
 }
+
+func TestGenerateGroundsLiteralSearch(t *testing.T){
+ for _,tc:=range []struct{task,query string;ok bool}{
+  {"Найди «Договор №42»","Договор №42",true},
+  {"Find 🦔","🦔",true},
+  {"Найди договор","счёт",false},
+  {"Найди Договор","договор",false},
+  {"Find café","cafe",false},
+ }{
+  t.Run(tc.task,func(t *testing.T){
+   c:=localClient(t,func(w http.ResponseWriter,r *http.Request){
+    if r.URL.Path=="/api/tags"{fmt.Fprint(w,`{"models":[{"name":"test:local"}]}`);return}
+    raw,e:=json.Marshal(Plan{Schema:Schema,Steps:[]Step{{Tool:"search",Query:tc.query}}});if e!=nil{t.Error(e);return}
+    json.NewEncoder(w).Encode(map[string]any{"done":true,"message":map[string]any{"role":"assistant","content":string(raw)}})
+   },2*time.Second)
+   p,e:=c.Generate(context.Background(),"test:local",tc.task)
+   if tc.ok {if e!=nil||len(p.Steps)!=1||p.Steps[0].Query!=tc.query{t.Fatalf("expected literal search, got %+v %v",p,e)}} else if e==nil{t.Fatal("accepted invented phrase")}
+  })
+ }
+}
