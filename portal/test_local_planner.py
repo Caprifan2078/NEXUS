@@ -13,6 +13,7 @@ calls=[]
 models=[{"name":"mock:local"},{"name":"second:local"}]
 model_calls=[]
 benchmark_calls=[]
+runtime_available=True
 release=threading.Event()
 entered=threading.Event()
 def benchmark(model, **kwargs):
@@ -37,7 +38,7 @@ def diagnose(**kwargs):
         "runtimeModels":([{"name":"mock:local","sizeBytes":2048,"sizeKnown":True,
                            "vramBytes":1024**3,"vramKnown":True,"contextLength":4096,"contextKnown":True}]
                          if benchmark_calls else []),
-        "runtimeModelsKnown":True,"runtimeNote":"",
+        "runtimeModelsKnown":runtime_available,"runtimeNote":"" if runtime_available else "Ollama runtime недоступен",
         "note":"mock",
     }
 
@@ -77,7 +78,19 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             assert benchmark_calls==["mock:local"]
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("mock:local")
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("VRAM")
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("Фактическое выделение Ollama")
+            runtime_available=False
+            page.locator("#localPlannerRefresh").click()
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("Ollama runtime недоступен")
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("Состояние загрузки модели неизвестно")
+            expect(page.locator("#localPlannerModelFit")).not_to_contain_text("Фактическое выделение Ollama")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            runtime_available=True
+            page.locator("#localPlannerRefresh").click()
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("Фактическое выделение Ollama")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
             page.locator("#localPlannerModel").select_option("second:local")
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("Модель сейчас не загружена")
             page.locator("#localPlannerBenchmark").click()
             expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("mock:local")
             expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("second:local")
