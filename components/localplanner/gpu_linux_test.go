@@ -46,7 +46,7 @@ func TestReadLinuxDRMGPUsAtReportsAMDVRAMAndIntelUnknownMemory(t *testing.T) {
 	if amd.Vendor != "AMD" || amd.Name != "AMD Radeon RX Test" {
 		t.Fatalf("unexpected AMD identity: %+v", amd)
 	}
-	if !amd.MemoryKnown || !amd.MemoryTotalKnown || amd.MemoryTotalBytes != 8*1024*1024*1024 ||
+	if !amd.MemoryKnown || !amd.MemoryTotalKnown || !amd.MemoryUsageKnown || amd.MemoryTotalBytes != 8*1024*1024*1024 ||
 		amd.MemoryUsedBytes != 2*1024*1024*1024 || amd.MemoryFreeBytes != 6*1024*1024*1024 {
 		t.Fatalf("incorrect AMD VRAM: %+v", amd)
 	}
@@ -57,7 +57,7 @@ func TestReadLinuxDRMGPUsAtReportsAMDVRAMAndIntelUnknownMemory(t *testing.T) {
 	if intel.Vendor != "Intel" || intel.Name != "Intel GPU (PCI 8086:56a0)" {
 		t.Fatalf("unexpected Intel identity: %+v", intel)
 	}
-	if intel.MemoryKnown || intel.MemoryTotalKnown || intel.UtilizationKnown {
+	if intel.MemoryKnown || intel.MemoryTotalKnown || intel.MemoryUsageKnown || intel.UtilizationKnown {
 		t.Fatalf("missing Intel telemetry must remain unknown: %+v", intel)
 	}
 }
@@ -94,13 +94,18 @@ func TestReadLinuxDRMGPUsAtRejectsContradictoryMetricsAndVirtualEntries(t *testi
 	if !gpus[0].MemoryTotalKnown || gpus[0].MemoryTotalBytes != 1024 {
 		t.Fatalf("valid capacity should survive contradictory usage: %+v", gpus[0])
 	}
-	if gpus[1].MemoryTotalKnown || gpus[2].MemoryTotalKnown {
-		t.Fatalf("malformed and overflowing capacity must remain unknown: %+v", gpus[1:])
+	if gpus[1].MemoryTotalKnown || gpus[2].MemoryTotalKnown ||
+		!gpus[1].MemoryUsageKnown || !gpus[2].MemoryUsageKnown ||
+		gpus[1].MemoryUsedBytes != 512 || gpus[2].MemoryUsedBytes != 1 {
+		t.Fatalf("usage-only telemetry should survive missing capacity: %+v", gpus[1:])
 	}
 	for _, gpu := range gpus {
 		if gpu.MemoryKnown || gpu.UtilizationKnown {
-			t.Fatalf("contradictory or malformed live metrics must remain unknown: %+v", gpu)
+			t.Fatalf("contradictory or malformed complete metrics must remain unknown: %+v", gpu)
 		}
+	}
+	if gpus[0].MemoryUsageKnown {
+		t.Fatalf("usage above known capacity must remain unknown: %+v", gpus[0])
 	}
 }
 
