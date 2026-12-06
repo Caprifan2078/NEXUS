@@ -165,7 +165,7 @@ def parse_nvidia_smi(text):
             if not name or len(name) > 256 or any(ord(ch) < 32 for ch in name):
                 raise PlanError("Invalid GPU name")
             item = {"vendor":"NVIDIA", "name":name, "driverVersion":row[5].strip(),
-                    "memoryKnown":False, "utilizationKnown":False}
+                    "memoryKnown":False, "memoryTotalKnown":False, "utilizationKnown":False}
             metrics = []
             for raw in row[1:4]:
                 value = raw.strip()
@@ -179,12 +179,13 @@ def parse_nvidia_smi(text):
                     raise PlanError("NVIDIA memory metric overflow")
                 metrics.append(mib * 1024 * 1024)
             total, free, used = metrics
+            if total is not None:
+                item.update(memoryTotalBytes=total, memoryTotalKnown=True)
             if all(value is not None for value in metrics):
                 if total > 0 and (free > total or used > total):
                     raise PlanError("Inconsistent NVIDIA memory metrics")
                 if total > 0:
-                    item.update(memoryTotalBytes=total, memoryFreeBytes=free,
-                                memoryUsedBytes=used, memoryKnown=True)
+                    item.update(memoryFreeBytes=free, memoryUsedBytes=used, memoryKnown=True)
             utilization = row[4].strip()
             if utilization.isascii() and utilization.isdigit() and 0 <= int(utilization) <= 100:
                 item.update(utilizationPercent=int(utilization), utilizationKnown=True)
@@ -210,15 +211,89 @@ def classify_display_adapter(name):
     return "Unknown"
 
 
-def windows_display_adapter_info(name, state_flags=0):
+def _windows_d3dkmt_dedicated_video_memory(device_name):
+    """Return dedicated video-segment capacity only; never infer current usage."""
+    if sys.platform != "win32" or not isinstance(device_name, str):
+        return None
+    if not device_name or len(device_name) > 31 or any(ord(ch) < 32 for ch in device_name):
+        return None
+    try:
+        class LUID(ctypes.Structure):
+            _fields_ = [("LowPart", ctypes.c_uint32), ("HighPart", ctypes.c_int32)]
+
+        class OPENADAPTERFROMGDIDISPLAYNAME(ctypes.Structure):
+            _fields_ = [
+                ("DeviceName", ctypes.c_wchar * 32),
+                ("hAdapter", ctypes.c_uint32),
+                ("AdapterLuid", LUID),
+                ("VidPnSourceId", ctypes.c_uint32),
+            ]
+
+        class SEGMENTSIZEINFO(ctypes.Structure):
+            _fields_ = [
+                ("DedicatedVideoMemorySize", ctypes.c_uint64),
+                ("DedicatedSystemMemorySize", ctypes.c_uint64),
+                ("SharedSystemMemorySize", ctypes.c_uint64),
+            ]
+
+        class QUERYADAPTERINFO(ctypes.Structure):
+            _fields_ = [
+                ("hAdapter", ctypes.c_uint32),
+                ("Type", ctypes.c_uint32),
+                ("pPrivateDriverData", ctypes.c_void_p),
+                ("PrivateDriverDataSize", ctypes.c_uint32),
+            ]
+
+        class CLOSEADAPTER(ctypes.Structure):
+            _fields_ = [("hAdapter", ctypes.c_uint32)]
+
+        gdi32 = ctypes.windll.gdi32
+        open_adapter = gdi32.D3DKMTOpenAdapterFromGdiDisplayName
+        query_adapter = gdi32.D3DKMTQueryAdapterInfo
+        close_adapter = gdi32.D3DKMTCloseAdapter
+        open_adapter.argtypes = [ctypes.POINTER(OPENADAPTERFROMGDIDISPLAYNAME)]
+        open_adapter.restype = ctypes.c_int32
+        query_adapter.argtypes = [ctypes.POINTER(QUERYADAPTERINFO)]
+        query_adapter.restype = ctypes.c_int32
+        close_adapter.argtypes = [ctypes.POINTER(CLOSEADAPTER)]
+        close_adapter.restype = ctypes.c_int32
+
+        opened = OPENADAPTERFROMGDIDISPLAYNAME()
+        opened.DeviceName = device_name
+        if int(open_adapter(ctypes.byref(opened))) != 0 or not opened.hAdapter:
+            return None
+        try:
+            segments = SEGMENTSIZEINFO()
+            query = QUERYADAPTERINFO()
+            query.hAdapter = opened.hAdapter
+            query.Type = 3  # KMTQAITYPE_GETSEGMENTSIZE
+            query.pPrivateDriverData = ctypes.cast(ctypes.byref(segments), ctypes.c_void_p)
+            query.PrivateDriverDataSize = ctypes.sizeof(segments)
+            if int(query_adapter(ctypes.byref(query))) != 0:
+                return None
+            return int(segments.DedicatedVideoMemorySize)
+        finally:
+            closed = CLOSEADAPTER()
+            closed.hAdapter = opened.hAdapter
+            close_adapter(ctypes.byref(closed))
+    except (AttributeError, OSError, TypeError, ValueError, OverflowError, ctypes.ArgumentError):
+        return None
+
+
+def windows_display_adapter_info(name, state_flags=0, device_name=None):
     name = name.strip() if isinstance(name, str) else ""
     if not name or len(name) > 256 or any(ord(ch) < 32 for ch in name) or state_flags & 0x8:
         return None
     lowered = name.lower()
     if any(token in lowered for token in ("remote display", "indirect display", "mirroring", "basic render driver")):
         return None
-    return {"vendor":classify_display_adapter(name), "name":name,
-            "memoryKnown":False, "utilizationKnown":False}
+    item = {"vendor":classify_display_adapter(name), "name":name,
+            "memoryKnown":False, "memoryTotalKnown":False, "utilizationKnown":False}
+    if device_name is not None:
+        total = _windows_d3dkmt_dedicated_video_memory(device_name)
+        if total is not None:
+            item.update(memoryTotalBytes=total, memoryTotalKnown=True)
+    return item
 
 
 def detect_windows_display_adapters():
@@ -240,7 +315,7 @@ def detect_windows_display_adapters():
             device.cb = ctypes.sizeof(device)
             if not enum(None, index, ctypes.byref(device), 0):
                 break
-            item = windows_display_adapter_info(device.DeviceString, int(device.StateFlags))
+            item = windows_display_adapter_info(device.DeviceString, int(device.StateFlags), device.DeviceName)
             if item is None:
                 continue
             key = item["name"].casefold()
@@ -322,12 +397,13 @@ def read_linux_drm_adapters(root="/sys/class/drm"):
                 break
         if not name:
             name = (f"{vendor} GPU" if vendor != "Unknown" else "GPU") + f" (PCI {vendor_id:04x}:{device_id:04x})"
-        item = {"vendor":vendor, "name":name, "memoryKnown":False, "utilizationKnown":False}
+        item = {"vendor":vendor, "name":name, "memoryKnown":False, "memoryTotalKnown":False, "utilizationKnown":False}
         total = _sysfs_uint(os.path.join(device_path, "mem_info_vram_total"))
         used = _sysfs_uint(os.path.join(device_path, "mem_info_vram_used"))
+        if total is not None:
+            item.update(memoryTotalBytes=total, memoryTotalKnown=True)
         if total is not None and used is not None and total > 0 and used <= total:
-            item.update(memoryTotalBytes=total, memoryUsedBytes=used,
-                        memoryFreeBytes=total-used, memoryKnown=True)
+            item.update(memoryUsedBytes=used, memoryFreeBytes=total-used, memoryKnown=True)
         busy = _sysfs_uint(os.path.join(device_path, "gpu_busy_percent"))
         if busy is not None and busy <= 100:
             item.update(utilizationPercent=busy, utilizationKnown=True)
@@ -345,8 +421,14 @@ def detect_platform_display_adapters():
 
 def detect_gpus():
     adapters = detect_platform_display_adapters()
+    has_capacity = any(item.get("memoryTotalKnown") is True for item in adapters)
+    has_additional_capacity = any(item.get("vendor") != "NVIDIA" and item.get("memoryTotalKnown") is True
+                                  for item in adapters)
+    capacity_source = "Windows D3DKMT" if sys.platform == "win32" else "Linux DRM"
     executable = shutil.which("nvidia-smi")
     if not executable:
+        if adapters and has_capacity:
+            return adapters, "detected", f"Для адаптеров, где драйвер поддерживает запрос, размер выделенной видеопамяти получен через {capacity_source}; текущая занятость показана только при наличии метрик драйвера."
         if adapters:
             return adapters, "detected", "Адаптеры обнаружены через системный интерфейс; VRAM и загрузка показаны только при наличии метрик драйвера."
         return [], "unsupported", "Телеметрия NVIDIA недоступна; это не означает, что GPU отсутствует."
@@ -362,12 +444,18 @@ def detect_gpus():
             combined = list(nvidia)
             combined.extend(item for item in adapters if item.get("vendor") != "NVIDIA")
             if len(combined) > len(nvidia):
+                if has_additional_capacity:
+                    return combined, "detected", f"NVIDIA измеряется через nvidia-smi; выделенная память дополнительных адаптеров получена через {capacity_source}, текущая занятость для них неизвестна."
                 return combined, "detected", "NVIDIA измеряется через nvidia-smi; дополнительные адаптеры прочитаны из системного интерфейса."
             return combined, "detected", "Данные GPU получены локально через nvidia-smi."
+        if adapters and has_capacity:
+            return adapters, "detected", f"nvidia-smi недоступен; для адаптеров, где драйвер поддерживает запрос, размер выделенной видеопамяти получен через {capacity_source}, текущая занятость неизвестна."
         if adapters:
             return adapters, "detected", "nvidia-smi недоступен; адаптеры обнаружены через системный интерфейс без догадок о VRAM."
         return [], "unavailable", "nvidia-smi найден, но не смог прочитать GPU."
     except (OSError, subprocess.TimeoutExpired, PlanError):
+        if adapters and has_capacity:
+            return adapters, "detected", f"nvidia-smi недоступен; размер выделенной видеопамяти получен через {capacity_source}, текущая занятость неизвестна."
         if adapters:
             return adapters, "detected", "nvidia-smi недоступен; адаптеры обнаружены через системный интерфейс без догадок о VRAM."
         return [], "unavailable", "Не удалось получить достоверные данные GPU через nvidia-smi."

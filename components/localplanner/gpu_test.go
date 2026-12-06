@@ -17,13 +17,13 @@ func TestParseNvidiaSMI(t *testing.T) {
 	if first.Vendor != "NVIDIA" || first.Name != "NVIDIA GeForce RTX 4070, Laptop GPU" || first.DriverVersion != "560.94" {
 		t.Fatalf("unexpected identity: %+v", first)
 	}
-	if !first.MemoryKnown || first.MemoryTotalBytes != 12282*1024*1024 || first.MemoryFreeBytes != 8192*1024*1024 || first.MemoryUsedBytes != 4090*1024*1024 {
+	if !first.MemoryKnown || !first.MemoryTotalKnown || first.MemoryTotalBytes != 12282*1024*1024 || first.MemoryFreeBytes != 8192*1024*1024 || first.MemoryUsedBytes != 4090*1024*1024 {
 		t.Fatalf("unexpected memory metrics: %+v", first)
 	}
 	if !first.UtilizationKnown || first.UtilizationPercent != 23 {
 		t.Fatalf("unexpected utilization: %+v", first)
 	}
-	if gpus[1].MemoryKnown || gpus[1].UtilizationKnown {
+	if gpus[1].MemoryKnown || gpus[1].MemoryTotalKnown || gpus[1].UtilizationKnown {
 		t.Fatalf("N/A metrics must remain unknown: %+v", gpus[1])
 	}
 }
@@ -49,7 +49,7 @@ func TestParseNvidiaSMIAllowsUnknownOptionalMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(gpus) != 1 || gpus[0].MemoryKnown || gpus[0].UtilizationKnown {
+	if len(gpus) != 1 || gpus[0].MemoryKnown || !gpus[0].MemoryTotalKnown || gpus[0].UtilizationKnown {
 		t.Fatalf("unknown metrics were misreported: %+v", gpus)
 	}
 }
@@ -86,7 +86,7 @@ func TestVirtualDisplayAdapterFilter(t *testing.T) {
 }
 
 func TestMergeGPUAdaptersKeepsMeasuredNVIDIAAndAddsOtherVendors(t *testing.T) {
-	measured := []GPUInfo{{Vendor: "NVIDIA", Name: "GeForce RTX", MemoryKnown: true, MemoryTotalBytes: 8192}}
+	measured := []GPUInfo{{Vendor: "NVIDIA", Name: "GeForce RTX", MemoryKnown: true, MemoryTotalKnown: true, MemoryTotalBytes: 8192}}
 	discovered := []GPUInfo{
 		{Vendor: "NVIDIA", Name: "NVIDIA GPU (PCI 10de:2684)"},
 		{Vendor: "AMD", Name: "AMD GPU (PCI 1002:73bf)"},

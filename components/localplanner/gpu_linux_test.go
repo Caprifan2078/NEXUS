@@ -46,7 +46,7 @@ func TestReadLinuxDRMGPUsAtReportsAMDVRAMAndIntelUnknownMemory(t *testing.T) {
 	if amd.Vendor != "AMD" || amd.Name != "AMD Radeon RX Test" {
 		t.Fatalf("unexpected AMD identity: %+v", amd)
 	}
-	if !amd.MemoryKnown || amd.MemoryTotalBytes != 8*1024*1024*1024 ||
+	if !amd.MemoryKnown || !amd.MemoryTotalKnown || amd.MemoryTotalBytes != 8*1024*1024*1024 ||
 		amd.MemoryUsedBytes != 2*1024*1024*1024 || amd.MemoryFreeBytes != 6*1024*1024*1024 {
 		t.Fatalf("incorrect AMD VRAM: %+v", amd)
 	}
@@ -57,7 +57,7 @@ func TestReadLinuxDRMGPUsAtReportsAMDVRAMAndIntelUnknownMemory(t *testing.T) {
 	if intel.Vendor != "Intel" || intel.Name != "Intel GPU (PCI 8086:56a0)" {
 		t.Fatalf("unexpected Intel identity: %+v", intel)
 	}
-	if intel.MemoryKnown || intel.UtilizationKnown {
+	if intel.MemoryKnown || intel.MemoryTotalKnown || intel.UtilizationKnown {
 		t.Fatalf("missing Intel telemetry must remain unknown: %+v", intel)
 	}
 }
@@ -91,9 +91,15 @@ func TestReadLinuxDRMGPUsAtRejectsContradictoryMetricsAndVirtualEntries(t *testi
 	if len(gpus) != 3 {
 		t.Fatalf("connector or malformed entries were included: %+v", gpus)
 	}
+	if !gpus[0].MemoryTotalKnown || gpus[0].MemoryTotalBytes != 1024 {
+		t.Fatalf("valid capacity should survive contradictory usage: %+v", gpus[0])
+	}
+	if gpus[1].MemoryTotalKnown || gpus[2].MemoryTotalKnown {
+		t.Fatalf("malformed and overflowing capacity must remain unknown: %+v", gpus[1:])
+	}
 	for _, gpu := range gpus {
 		if gpu.MemoryKnown || gpu.UtilizationKnown {
-			t.Fatalf("contradictory or malformed metrics must remain unknown: %+v", gpu)
+			t.Fatalf("contradictory or malformed live metrics must remain unknown: %+v", gpu)
 		}
 	}
 }

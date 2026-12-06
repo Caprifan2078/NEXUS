@@ -59,7 +59,7 @@ class PlannerTests(unittest.TestCase):
     def run_plan(self, task="Найди дубликаты и слово договор", model=MODEL):
         return p.generate_plan(task, model, port=self.server.server_port, timeout=2)
 
-    def test_windows_display_enumeration_is_bounded_and_name_only(self):
+    def test_windows_display_enumeration_is_bounded_and_capacity_only(self):
         adapters = p.detect_windows_display_adapters()
         self.assertIsInstance(adapters, list)
         self.assertLessEqual(len(adapters), 32)
@@ -67,6 +67,11 @@ class PlannerTests(unittest.TestCase):
             self.assertTrue(adapter["name"])
             self.assertLessEqual(len(adapter["name"]), 256)
             self.assertFalse(adapter["memoryKnown"])
+            self.assertFalse(adapter["utilizationKnown"])
+            if adapter["memoryTotalKnown"]:
+                self.assertIn("memoryTotalBytes", adapter)
+            else:
+                self.assertNotIn("memoryTotalBytes", adapter)
 
     def test_linux_drm_sysfs_reports_amd_vram_and_intel_unknown_memory(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -90,12 +95,14 @@ class PlannerTests(unittest.TestCase):
         amd, intel = adapters
         self.assertEqual(amd["vendor"], "AMD")
         self.assertEqual(amd["name"], "AMD Radeon RX Test")
+        self.assertTrue(amd["memoryTotalKnown"])
         self.assertEqual(amd["memoryTotalBytes"], 8 * 1024**3)
         self.assertEqual(amd["memoryUsedBytes"], 2 * 1024**3)
         self.assertEqual(amd["memoryFreeBytes"], 6 * 1024**3)
         self.assertEqual(amd["utilizationPercent"], 37)
         self.assertEqual(intel["vendor"], "Intel")
         self.assertFalse(intel["memoryKnown"])
+        self.assertFalse(intel["memoryTotalKnown"])
         self.assertFalse(intel["utilizationKnown"])
 
     def test_linux_drm_sysfs_caps_adapter_count(self):
@@ -124,6 +131,18 @@ class PlannerTests(unittest.TestCase):
             adapters = p.read_linux_drm_adapters(str(root))
         self.assertEqual(len(adapters), 1)
         self.assertFalse(adapters[0]["memoryKnown"])
+        self.assertFalse(adapters[0]["memoryTotalKnown"])
+
+    def test_detect_gpus_explains_known_capacity_without_live_usage(self):
+        adapters = [{"vendor":"AMD","name":"AMD Radeon","memoryKnown":False,
+                     "memoryTotalKnown":True,"memoryTotalBytes":8 * 1024**3,"utilizationKnown":False}]
+        with patch.object(p, "detect_platform_display_adapters", return_value=adapters), \
+             patch.object(p.shutil, "which", return_value=None):
+            gpus, status, note = p.detect_gpus()
+        self.assertEqual(gpus, adapters)
+        self.assertEqual(status, "detected")
+        self.assertIn("выделенной видеопамяти", note)
+        self.assertIn("текущая занятость", note)
 
     def test_detect_gpus_uses_linux_adapter_fallback_without_nvidia_smi(self):
         adapters = [{"vendor":"AMD","name":"AMD Radeon","memoryKnown":False,"utilizationKnown":False}]
@@ -150,12 +169,13 @@ class PlannerTests(unittest.TestCase):
             adapters = p.read_linux_drm_adapters(str(root))
         self.assertEqual(len(adapters), 1)
         self.assertFalse(adapters[0]["memoryKnown"])
+        self.assertTrue(adapters[0]["memoryTotalKnown"])
         self.assertFalse(adapters[0]["utilizationKnown"])
 
     def test_detect_gpus_combines_nvidia_measurements_with_other_vendors(self):
         adapters = [
             {"vendor":"NVIDIA","name":"NVIDIA PCI adapter","memoryKnown":False,"utilizationKnown":False},
-            {"vendor":"AMD","name":"AMD Radeon","memoryKnown":True,"memoryTotalBytes":4096,
+            {"vendor":"AMD","name":"AMD Radeon","memoryKnown":True,"memoryTotalKnown":True,"memoryTotalBytes":4096,
              "memoryUsedBytes":1024,"memoryFreeBytes":3072,"utilizationKnown":False},
         ]
         output = '"NVIDIA GeForce RTX", 8192, 4096, 4096, 25, 560.94\n'
@@ -168,7 +188,48 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual([gpu["vendor"] for gpu in gpus], ["NVIDIA", "AMD"])
         self.assertTrue(gpus[0]["memoryKnown"])
         self.assertTrue(gpus[1]["memoryKnown"])
-        self.assertIn("дополнительные адаптеры", note)
+        self.assertIn("дополнительных адаптеров", note)
+
+    def test_windows_adapter_info_reports_only_mocked_d3dkmt_capacity(self):
+        with patch.object(p, "_windows_d3dkmt_dedicated_video_memory", return_value=8 * 1024**3) as query:
+            item = p.windows_display_adapter_info("AMD Radeon RX Test", 0, r"\\.\DISPLAY1")
+        query.assert_called_once_with(r"\\.\DISPLAY1")
+        self.assertEqual(item["vendor"], "AMD")
+        self.assertTrue(item["memoryTotalKnown"])
+        self.assertEqual(item["memoryTotalBytes"], 8 * 1024**3)
+        self.assertFalse(item["memoryKnown"])
+        self.assertFalse(item["utilizationKnown"])
+
+    def test_windows_adapter_info_preserves_known_zero_dedicated_memory(self):
+        with patch.object(p, "_windows_d3dkmt_dedicated_video_memory", return_value=0):
+            item = p.windows_display_adapter_info("Intel UHD Graphics", 0, r"\\.\DISPLAY1")
+        self.assertTrue(item["memoryTotalKnown"])
+        self.assertEqual(item["memoryTotalBytes"], 0)
+        self.assertFalse(item["memoryKnown"])
+
+    def test_detect_windows_display_adapters_passes_gdi_device_name_to_d3dkmt(self):
+        class FakeEnum:
+            def __call__(self, _name, index, pointer, _flags):
+                if index:
+                    return 0
+                device = pointer._obj
+                device.DeviceName = r"\\.\DISPLAY1"
+                device.DeviceString = "AMD Radeon RX Test"
+                return 1
+
+        fake_enum = FakeEnum()
+        user32 = type("User32", (), {})()
+        user32.EnumDisplayDevicesW = fake_enum
+        windll = type("WinDLL", (), {})()
+        windll.user32 = user32
+        with patch.object(p.sys, "platform", "win32"), \
+             patch.object(p.ctypes, "windll", windll, create=True), \
+             patch.object(p, "_windows_d3dkmt_dedicated_video_memory", return_value=4 * 1024**3) as query:
+            adapters = p.detect_windows_display_adapters()
+        query.assert_called_once_with(r"\\.\DISPLAY1")
+        self.assertEqual(len(adapters), 1)
+        self.assertTrue(adapters[0]["memoryTotalKnown"])
+        self.assertEqual(adapters[0]["memoryTotalBytes"], 4 * 1024**3)
 
     def test_windows_adapter_names_are_classified_without_guessing_memory(self):
         cases = [
@@ -182,6 +243,7 @@ class PlannerTests(unittest.TestCase):
                 item = p.windows_display_adapter_info(name)
                 self.assertEqual(item["vendor"], vendor)
                 self.assertFalse(item["memoryKnown"])
+                self.assertFalse(item["memoryTotalKnown"])
                 self.assertFalse(item["utilizationKnown"])
         self.assertIsNone(p.windows_display_adapter_info("Microsoft Remote Display Adapter"))
         self.assertIsNone(p.windows_display_adapter_info("Mirroring Adapter", 0x8))
@@ -194,10 +256,12 @@ class PlannerTests(unittest.TestCase):
         )
         self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0]["name"], "NVIDIA GPU, Laptop")
+        self.assertTrue(rows[0]["memoryTotalKnown"])
         self.assertEqual(rows[0]["memoryTotalBytes"], 8192 * 1024 * 1024)
         self.assertEqual(rows[0]["memoryFreeBytes"], 4096 * 1024 * 1024)
         self.assertEqual(rows[0]["utilizationPercent"], 25)
         self.assertFalse(rows[1]["memoryKnown"])
+        self.assertFalse(rows[1]["memoryTotalKnown"])
         self.assertFalse(rows[1]["utilizationKnown"])
         for invalid in ("", "GPU,1,2", "GPU,18446744073709551615,1,1,2,1",
                         "GPU,1024,2048,1,2,1"):
