@@ -179,6 +179,15 @@ func windowsDisplayAdapters(ctx context.Context) []GPUInfo {
 	return adapters
 }
 
+func windowsAdaptersHaveDedicatedMemory(adapters []GPUInfo) bool {
+	for _, adapter := range adapters {
+		if adapter.MemoryTotalKnown {
+			return true
+		}
+	}
+	return false
+}
+
 func windowsAdaptersHaveMemoryUsage(adapters []GPUInfo) bool {
 	for _, adapter := range adapters {
 		if adapter.MemoryUsageKnown {
