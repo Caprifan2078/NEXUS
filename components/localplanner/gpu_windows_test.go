@@ -376,3 +376,42 @@ func TestPDHFormattedCounterValueMatchesWindowsABI(t *testing.T) {
 			unsafe.Sizeof(item), unsafe.Sizeof(item.Value), unsafe.Offsetof(item.Value.Value))
 	}
 }
+
+func TestWindowsGPUResultExplainsSystemWidePDHUsageAndEngineLoad(t *testing.T) {
+	adapters := []GPUInfo{{
+		Vendor: "AMD", Name: "AMD Radeon",
+		MemoryTotalBytes: 8 * 1024 * 1024 * 1024, MemoryTotalKnown: true,
+		MemoryUsedBytes: 2 * 1024 * 1024 * 1024, MemoryFreeBytes: 6 * 1024 * 1024 * 1024,
+		MemoryUsageKnown: true, MemoryKnown: true,
+		UtilizationPercent: 73, UtilizationKnown: true,
+	}}
+	gpus, status, note := windowsGPUResult(nil, adapters, "unsupported", "nvidia-smi unavailable")
+	if status != "detected" || len(gpus) != 1 || !gpus[0].MemoryKnown || !gpus[0].UtilizationKnown {
+		t.Fatalf("complete PDH telemetry was lost: status=%q gpus=%+v", status, gpus)
+	}
+	if !strings.Contains(note, "PDH") || !strings.Contains(note, "системная занятость") ||
+		!strings.Contains(note, "наиболее занятому GPU engine") {
+		t.Fatalf("status should describe system-wide usage and busiest engine: %q", note)
+	}
+}
+
+func TestWindowsGPUResultExplainsPDHForAdditionalAdaptersAlongsideNVIDIA(t *testing.T) {
+	measured := []GPUInfo{{Vendor: "NVIDIA", Name: "GeForce RTX", MemoryKnown: true, MemoryTotalKnown: true, MemoryUsageKnown: true}}
+	adapters := []GPUInfo{{
+		Vendor: "NVIDIA", Name: "NVIDIA display adapter",
+	}, {
+		Vendor: "AMD", Name: "AMD Radeon", adapterLUID: "0x00000000_0x00000002",
+		MemoryTotalBytes: 8 * 1024 * 1024 * 1024, MemoryTotalKnown: true,
+		MemoryUsedBytes: 2 * 1024 * 1024 * 1024, MemoryFreeBytes: 6 * 1024 * 1024 * 1024,
+		MemoryUsageKnown: true, MemoryKnown: true,
+		UtilizationPercent: 40, UtilizationKnown: true,
+	}}
+	gpus, status, note := windowsGPUResult(measured, adapters, "detected", "nvidia-smi")
+	if status != "detected" || len(gpus) != 2 || gpus[1].Vendor != "AMD" {
+		t.Fatalf("hybrid telemetry was not merged: status=%q gpus=%+v", status, gpus)
+	}
+	if !strings.Contains(note, "NVIDIA: nvidia-smi") || !strings.Contains(note, "Windows D3DKMT") ||
+		!strings.Contains(note, "PDH") {
+		t.Fatalf("hybrid status should name each telemetry source: %q", note)
+	}
+}
