@@ -372,7 +372,7 @@ class PlannerTests(unittest.TestCase):
             with self.subTest(task=task, query=query):
                 self.reply["message"]["content"] = json.dumps({
                     "schema": p.SCHEMA, "steps": [
-                        {"tool": "search", "query": query, "caseSensitive": False}
+                        {"tool": "search", "query": query, "caseSensitive": "с учётом регистра" in task or "with case sensitivity" in task}
                     ]
                 })
                 if accepted:
@@ -380,6 +380,28 @@ class PlannerTests(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(p.PlanError, "verbatim"):
                         self.run_plan(task)
+
+    def test_quoted_intent_scope(self):
+        def search(query, sensitive=False):
+            return {"tool":"search", "query":query, "caseSensitive":sensitive}
+        for task, steps, accepted in (
+            ("Find 'API_KEY'", [search("API_KEY")], True),
+            ("Find 'API_KEY'", [search("API_KEY", True)], False),
+            ("Найди «Акт» с учётом регистра.", [search("Акт", True)], True),
+            ("Найди «Акт» с учётом регистра.", [search("Акт")], False),
+            ("Find 'API_KEY' case-insensitive", [search("API_KEY")], True),
+            ("Найди «Акт» без учета регистра", [search("Акт", True)], False),
+            ("Find 'invoice'", [{"tool":"duplicates"}, search("invoice")], False),
+            ("Find 'invoice'", [{"tool":"integrity"}], False),
+            ("Find 'invoice' and exact duplicates", [{"tool":"duplicates"}, search("invoice")], True),
+        ):
+            with self.subTest(task=task, steps=steps):
+                plan = {"schema":p.SCHEMA, "steps":steps}
+                if accepted:
+                    p.validate_task_plan(task, plan)
+                else:
+                    with self.assertRaises(p.PlanError):
+                        p.validate_task_plan(task, plan)
 
     def test_discovery_filters_remote_duplicate_and_invalid_names(self):
         self.tags={"models":[{"name":"z:local"},{"name":MODEL},{"name":"x-cloud"},{"name":"remote","remote_host":"https://example.invalid"},{"name":"dup"},{"name":"dup"},{"name":"bad name"},{"name":None},{}]}
