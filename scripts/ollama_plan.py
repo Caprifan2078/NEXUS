@@ -38,7 +38,7 @@ SYSTEM = (
     "Use duplicates for exact duplicate detection, integrity for SHA-256 manifest generation, "
     "search for literal text search. Include only explicitly requested operations. "
     "For unsupported, destructive, ambiguous or mixed supported/unsupported requests, return empty steps. "
-    "Never invent a search phrase or add paths, commands or tools. Search is case-insensitive unless explicitly requested. "
+    "Copy the literal search phrase verbatim from the task. Never invent a search phrase or add paths, commands or tools. Search is case-insensitive unless explicitly requested. "
     "Return JSON only. Do not execute anything. Schema: " + json.dumps(FORMAT, separators=(",", ":"))
 )
 
@@ -594,7 +594,11 @@ def generate_plan(task, model, *, port=11434, timeout=120):
     message = reply.get("message")
     if not isinstance(message, dict) or message.get("role") != "assistant" or message.get("tool_calls"):
         raise PlanError("Unexpected model response")
-    return normalize_plan(message.get("content"))
+    plan = normalize_plan(message.get("content"))
+    for step in plan["steps"]:
+        if step["tool"] == "search" and step["query"] not in task:
+            raise PlanError("Search phrase must appear verbatim in the task")
+    return plan
 
 
 def benchmark_model(model, *, port=11434, timeout=120):
