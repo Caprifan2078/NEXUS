@@ -314,16 +314,28 @@
   prev.textContent='Назад';next.textContent='Далее';
   prev.setAttribute('aria-label',heading+': предыдущая страница');next.setAttribute('aria-label',heading+': следующая страница');
   prev.setAttribute('aria-controls',root.id);next.setAttribute('aria-controls',root.id);
-  const pages=Math.max(1,Math.ceil(rows.length/auditPreviewLimit));let page=0,rendered=false;
+  const filterLabel=document.createElement('label');filterLabel.textContent='Фильтр по имени файла';
+  const filter=document.createElement('input');filter.type='search';filter.id='auditDetailFilter-'+kind;filter.maxLength=1024;
+  filter.placeholder='Часть имени файла';filter.setAttribute('aria-controls',root.id);filterLabel.append(filter);
+  filterLabel.hidden=rows.length===0;
+  const nameColumn=kind==='duplicates'?2:kind==='integrity'?0:1;
+  let visibleRows=rows,pages=Math.max(1,Math.ceil(rows.length/auditPreviewLimit)),page=0,rendered=false;
   paging.append(prev,next);paging.hidden=pages===1;prev.disabled=true;next.disabled=pages===1;
-  details.append(summary,info,status,paging,root);auditDetails.append(details);
+  details.append(summary,info,filterLabel,status,paging,root);auditDetails.append(details);
   function renderPage(){
    if(!details.isConnected||!details.open)return;
-   const start=page*auditPreviewLimit,end=Math.min(start+auditPreviewLimit,rows.length);
-   table(root.id,columns,rows.slice(start,end));
-   status.textContent=rows.length?'Строки '+(start+1)+'–'+end+' из '+rows.length+' · Страница '+(page+1)+'/'+pages:'Нет доступных строк.';
+   const start=page*auditPreviewLimit,end=Math.min(start+auditPreviewLimit,visibleRows.length);
+   table(root.id,columns,visibleRows.slice(start,end));
+   const filtered=filter.value.trim()?' · По фильтру: '+visibleRows.length+' из '+rows.length:'';
+   status.textContent=(visibleRows.length?'Строки '+(start+1)+'–'+end+' из '+visibleRows.length+' · Страница '+(page+1)+'/'+pages:rows.length?'По фильтру ничего не найдено.':'Нет доступных строк.')+filtered;
+   paging.hidden=pages===1;
    prev.disabled=page===0;next.disabled=page>=pages-1;rendered=true;
   }
+  filter.addEventListener('input',()=>{
+   const q=filter.value.trim().normalize('NFC').toLowerCase();
+   visibleRows=q?rows.filter(row=>String(row[nameColumn]).normalize('NFC').toLowerCase().includes(q)):rows;
+   pages=Math.max(1,Math.ceil(visibleRows.length/auditPreviewLimit));page=0;rendered=false;renderPage();
+  });
   prev.onclick=()=>{if(page>0){page--;renderPage()}};
   next.onclick=()=>{if(page<pages-1){page++;renderPage()}};
   details.addEventListener('toggle',()=>{if(details.open&&!rendered)renderPage()});
