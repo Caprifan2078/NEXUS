@@ -67,7 +67,11 @@ class PlannerTests(unittest.TestCase):
             self.assertTrue(adapter["name"])
             self.assertLessEqual(len(adapter["name"]), 256)
             self.assertFalse(adapter["memoryKnown"])
-            self.assertFalse(adapter["memoryTotalKnown"])
+            self.assertFalse(adapter["utilizationKnown"])
+            if adapter["memoryTotalKnown"]:
+                self.assertIn("memoryTotalBytes", adapter)
+            else:
+                self.assertNotIn("memoryTotalBytes", adapter)
 
     def test_linux_drm_sysfs_reports_amd_vram_and_intel_unknown_memory(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -165,6 +169,7 @@ class PlannerTests(unittest.TestCase):
             adapters = p.read_linux_drm_adapters(str(root))
         self.assertEqual(len(adapters), 1)
         self.assertFalse(adapters[0]["memoryKnown"])
+        self.assertTrue(adapters[0]["memoryTotalKnown"])
         self.assertFalse(adapters[0]["utilizationKnown"])
 
     def test_detect_gpus_combines_nvidia_measurements_with_other_vendors(self):
@@ -238,6 +243,7 @@ class PlannerTests(unittest.TestCase):
                 item = p.windows_display_adapter_info(name)
                 self.assertEqual(item["vendor"], vendor)
                 self.assertFalse(item["memoryKnown"])
+                self.assertFalse(item["memoryTotalKnown"])
                 self.assertFalse(item["utilizationKnown"])
         self.assertIsNone(p.windows_display_adapter_info("Microsoft Remote Display Adapter"))
         self.assertIsNone(p.windows_display_adapter_info("Mirroring Adapter", 0x8))
