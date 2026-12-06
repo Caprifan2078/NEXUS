@@ -371,7 +371,8 @@ func TestPDHFormattedCounterValueMatchesWindowsABI(t *testing.T) {
 	var item pdhFormattedCounterValueItem
 	if unsafe.Offsetof(item.Value) != unsafe.Sizeof(uintptr(0)) ||
 		unsafe.Offsetof(item.Value.Value) != 8 ||
-		unsafe.Sizeof(item.Value) != 16 {
+		unsafe.Sizeof(item.Value) != 16 ||
+		unsafe.Sizeof(item) != 24 {
 		t.Fatalf("unexpected PDH formatted value layout: item=%d value=%d valueOffset=%d",
 			unsafe.Sizeof(item), unsafe.Sizeof(item.Value), unsafe.Offsetof(item.Value.Value))
 	}
