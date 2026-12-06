@@ -8,15 +8,25 @@ from playwright.sync_api import sync_playwright, expect
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from local_planner_workspace import WorkspaceServer
 from ollama_plan import SCHEMA, UnsupportedTask
+from planner_quality import CASES
+
+quality_cases={case[3]:case[4] for case in CASES}
 
 calls=[]
 models=[{"name":"mock:local"},{"name":"second:local"}]
 model_calls=[]
 benchmark_calls=[]
+benchmark_entered=threading.Event()
+benchmark_release=threading.Event()
+benchmark_release.set()
+runtime_available=True
 release=threading.Event()
 entered=threading.Event()
 def benchmark(model, **kwargs):
     benchmark_calls.append(model)
+    benchmark_entered.set()
+    if not benchmark_release.wait(5):
+        raise ValueError("benchmark fixture timeout")
     return {
         "model":model,"totalDurationMs":1200.0,"loadDurationMs":300.0,
         "promptTokens":18,"promptEvalDurationMs":100.0,"outputTokens":96,
@@ -36,14 +46,19 @@ def diagnose(**kwargs):
         "models":[{"name":item["name"],"sizeBytes":1024,"fit":"headroom"} for item in models],
         "runtimeModels":([{"name":"mock:local","sizeBytes":2048,"sizeKnown":True,
                            "vramBytes":1024**3,"vramKnown":True,"contextLength":4096,"contextKnown":True}]
-                         if benchmark_calls else []),
-        "runtimeModelsKnown":True,"runtimeNote":"",
+                         if benchmark_calls and not model_calls else ([{"name":model_calls[-1],"vramBytes":0,"vramKnown":True}] if model_calls else [])),
+        "runtimeModelsKnown":runtime_available,"runtimeNote":"" if runtime_available else "Ollama runtime недоступен",
         "note":"mock",
     }
 
 def generate(task,model,**kwargs):
     calls.append(task)
     model_calls.append(model)
+    if task in quality_cases:
+        steps=quality_cases[task]
+        if steps is None:
+            raise UnsupportedTask("explicit refusal")
+        return {"schema":SCHEMA,"steps":steps}
     if task=="unsupported":
         raise UnsupportedTask("empty")
     if task=="delayed":
@@ -71,18 +86,63 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#localPlannerSystemStatus")).to_contain_text("выделенная VRAM всего 8.0 GiB, текущая занятость неизвестна")
             expect(page.locator("#localPlannerSystemStatus")).to_contain_text("mock")
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("сейчас нет загруженных моделей")
+            expect(page.locator("#localPlannerComparisonExport")).to_be_disabled()
             expect(page.locator("#localPlannerBenchmark")).to_be_enabled()
             page.locator("#localPlannerBenchmark").click()
             expect(page.locator("#localPlannerBenchmarkStatus")).to_contain_text("Скорость генерации: 120.0 токенов/с")
             assert benchmark_calls==["mock:local"]
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("mock:local")
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("VRAM")
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("Фактическое выделение Ollama")
             page.locator("#localPlannerModel").select_option("second:local")
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("Модель сейчас не загружена")
+            benchmark_entered.clear()
+            benchmark_release.clear()
             page.locator("#localPlannerBenchmark").click()
+            try:
+                assert benchmark_entered.wait(3)
+                expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("Выполняется измерение")
+                expect(page.locator("#localPlannerModelFit")).to_contain_text("Состояние загрузки модели неизвестно")
+                expect(page.locator("#localPlannerRuntimeStatus")).not_to_contain_text("Загруженные модели:")
+            finally:
+                benchmark_release.set()
             expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("mock:local")
             expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("second:local")
             assert benchmark_calls==["mock:local","second:local"]
+            comparison=page.locator("#localPlannerComparison")
+            mock_row=comparison.locator("tbody tr").filter(has_text="mock:local")
+            second_row=comparison.locator("tbody tr").filter(has_text="second:local")
+            expect(mock_row.locator("td").nth(0)).to_have_text("120.0 (1 тест.)")
+            expect(second_row.locator("td").nth(0)).to_have_text("120.0 (1 тест.)")
+            expect(second_row.locator("td").nth(1)).to_have_text("Не измерена")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            page.locator("#localPlannerComparison").locator("xpath=ancestor::details").locator("summary").click()
+            with page.expect_download() as downloaded:
+                page.locator("#localPlannerComparisonExport").click()
+            speed_report=json.loads(Path(downloaded.value.path()).read_bytes())
+            assert speed_report["schema"]=="nexus-model-comparison-v1"
+            assert speed_report["modelIdentityStatus"]=="unverified_names"
+            assert speed_report["runtimeObservedAt"]
+            assert len(speed_report["corpusSha256"])==64
+            entries={entry["model"]:entry for entry in speed_report["models"]}
+            assert entries["mock:local"]["speed"]=={"samples":[120.0],"medianTokensPerSecond":120.0}
+            assert entries["mock:local"]["quality"] is None
+            assert entries["mock:local"]["vramBytes"]==1024**3
+            assert entries["second:local"]["runtimeState"]=="unloaded"
+            assert entries["second:local"]["vramBytes"] is None
             page.locator("#localPlannerModel").select_option("mock:local")
+            runtime_available=False
+            page.locator("#localPlannerRefresh").click()
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("Ollama runtime недоступен")
+            expect(mock_row.locator("td").nth(0)).to_have_text("Не измерена")
+            expect(mock_row.locator("td").nth(3)).to_have_text("Неизвестно")
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("Состояние загрузки модели неизвестно")
+            expect(page.locator("#localPlannerModelFit")).not_to_contain_text("Фактическое выделение Ollama")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            runtime_available=True
+            page.locator("#localPlannerRefresh").click()
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("Фактическое выделение Ollama")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
             page.locator("#auditFiles").set_input_files({"name":"private.txt","mimeType":"text/plain","buffer":b"hello"})
             page.locator("#localPlannerTask").fill("find hello")
             page.locator("#localPlannerGenerate").click()
@@ -110,12 +170,41 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#localPlannerStatus")).to_contain_text("не предложила")
             assert page.locator("#auditPlanText").input_value()==old
             assert model_calls[-1]=="second:local"
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("second:local")
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("0.0 GiB VRAM")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
             page.locator("#localPlannerTask").fill("delayed")
             page.locator("#localPlannerGenerate").click()
             assert entered.wait(3)
             page.locator("#auditPlanText").fill("manual edit")
             release.set()
             expect(page.locator("#localPlannerStatus")).to_contain_text("редактор изменился")
+            assert page.locator("#auditPlanText").input_value()=="manual edit"
+            # Cancellation must invalidate previously known runtime telemetry
+            # without changing the user-edited draft or applying a plan.
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("0.0 GiB VRAM")
+            release.clear()
+            entered.clear()
+            page.locator("#localPlannerTask").fill("delayed")
+            page.locator("#localPlannerGenerate").click()
+            assert entered.wait(3)
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("Выполняется генерация")
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("Состояние загрузки модели неизвестно")
+            expect(page.locator("#localPlannerModelFit")).not_to_contain_text("Фактическое выделение Ollama")
+            try:
+                page.locator("#localPlannerCancel").click()
+                expect(page.locator("#localPlannerStatus")).to_contain_text("Ожидание отменено")
+                expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("Состояние Ollama могло измениться")
+                expect(page.locator("#localPlannerModelFit")).to_contain_text("Состояние загрузки модели неизвестно")
+                expect(page.locator("#localPlannerModelFit")).not_to_contain_text("Фактическое выделение Ollama")
+                expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+                assert page.locator("#auditPlanText").input_value()=="manual edit"
+            finally:
+                release.set()
+            page.locator("#localPlannerRefresh").click()
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("0.0 GiB VRAM")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
             assert page.locator("#auditPlanText").input_value()=="manual edit"
             models.clear()
             page.locator("#localPlannerRefresh").click()
@@ -127,11 +216,79 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#localPlannerModel")).to_have_value("")
             page.locator("#localPlannerModel").select_option("second:local")
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            old_plan=page.locator("#auditPlanText").input_value()
+            old_calls=len(calls)
+            page.locator("#localPlannerQuality").locator("xpath=ancestor::details").locator("summary").click()
+            expect(page.locator("#localPlannerQuality")).to_be_enabled()
+            page.locator("#localPlannerQuality").click()
+            expect(page.locator("#localPlannerQualityStatus")).to_contain_text("Точность: 100.0%",timeout=30000)
+            assert calls[old_calls:]==[case[3] for case in CASES]
+            expect(second_row.locator("td").nth(1)).to_have_text("100.0% (18/18; ошибок 0)")
+            expect(second_row.locator("td").nth(3)).to_have_text("0.0 GiB")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            with page.expect_download() as downloaded:
+                page.locator("#localPlannerComparisonExport").click()
+            quality_report=json.loads(Path(downloaded.value.path()).read_bytes())
+            assert quality_report["runtimeObservedAt"]
+            assert len(quality_report["models"])==1
+            entry=quality_report["models"][0]
+            assert entry["model"]=="second:local"
+            assert entry["speed"] is None
+            assert entry["quality"]=={"pass":18,"wrong":0,"refusal":0,"error":0,"total":18,"accuracyPercent":100}
+            assert entry["runtimeState"]=="reported" and entry["vramBytes"]==0
+            assert "manual edit" not in json.dumps(quality_report)
+            assert "private.txt" not in json.dumps(quality_report)
+            page.locator("#localPlannerRefresh").click()
+            expect(second_row.locator("td").nth(1)).to_have_text("Не измерена")
+            expect(page.locator("#localPlannerComparisonExport")).to_be_disabled()
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            # Saved reports are local, read-only and separate from live metrics.
+            saved=page.locator("#localPlannerComparisonImport")
+            saved.locator("xpath=ancestor::details").locator("summary").click()
+            requests_before=len(requests)
+            def import_report(value):
+                saved.set_input_files({"name":"comparison.json","mimeType":"application/json",
+                                       "buffer":json.dumps(value).encode("utf-8")})
+            import_report(quality_report)
+            expect(page.locator("#localPlannerComparisonImportStatus")).to_contain_text("совпадает набор заданий")
+            saved_row=page.locator("#localPlannerSavedComparison tbody tr")
+            expect(saved_row.locator("td").nth(1)).to_have_text("100.0% (18/18; ошибок 0)")
+            expect(saved_row.locator("td").nth(3)).to_have_text("0.0 GiB")
+            expect(second_row.locator("td").nth(1)).to_have_text("Не измерена")
+            expect(page.locator("#localPlannerComparisonExport")).to_be_disabled()
+            other=json.loads(json.dumps(quality_report))
+            other["corpusSha256"]="0"*64
+            import_report(other)
+            expect(page.locator("#localPlannerComparisonImportStatus")).to_contain_text("другой набор заданий")
+            invalid_reports=[]
+            for field,value in (("accuracyPercent",99),("total",19),("pass",-1)):
+                bad=json.loads(json.dumps(quality_report))
+                bad["models"][0]["quality"][field]=value
+                invalid_reports.append(bad)
+            bad=json.loads(json.dumps(quality_report))
+            bad["models"].append(bad["models"][0].copy())
+            invalid_reports.append(bad)
+            bad=json.loads(json.dumps(quality_report))
+            bad["models"][0]["runtimeState"]="unknown"
+            invalid_reports.append(bad)
+            bad=json.loads(json.dumps(speed_report))
+            bad["models"][0]["speed"]["medianTokensPerSecond"]=999
+            invalid_reports.append(bad)
+            for bad in invalid_reports:
+                import_report(bad)
+                expect(page.locator("#localPlannerComparisonImportStatus")).to_contain_text("Не удалось открыть отчёт")
+                expect(saved_row).to_have_count(0)
+            saved.set_input_files({"name":"oversized.json","mimeType":"application/json",
+                                   "buffer":b" "*262145})
+            expect(page.locator("#localPlannerComparisonImportStatus")).to_contain_text("превышает 256 КиБ")
+            assert len(requests)==requests_before
+            assert page.locator("#auditPlanText").input_value()==old_plan
             assert all(u.startswith(server.origin+"/") for u in requests),requests
             assert not errors,errors
             browser.close()
     finally:
         release.set()
+        benchmark_release.set()
         server.shutdown()
         thread.join(timeout=3)
 print("PASS optional local planner workspace: explicit execution, errors, stale draft and same-origin requests")

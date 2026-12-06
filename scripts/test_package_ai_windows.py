@@ -42,6 +42,11 @@ class PackageTests(unittest.TestCase):
             check=subprocess.run([sys.executable,"-E","-s",str(extracted/"scripts/local_planner_workspace.py"),"--help"],
                                  cwd=root,env=env,capture_output=True,timeout=15)
             self.assertEqual(check.returncode,0,check.stderr)
+            quality=subprocess.run([sys.executable,"-E","-s",str(extracted/"scripts/planner_quality.py"),"--help"],
+                                   cwd=root,env=env,capture_output=True,timeout=15)
+            self.assertEqual(quality.returncode,0,quality.stderr)
+            self.assertIn(b"--model",quality.stdout)
+            self.assertIn(b"--timeout",quality.stdout)
             # Construct the served HTML using only the packaged files.
             script=("import sys; sys.path.insert(0,sys.argv[1]); "
                     "from local_planner_workspace import WorkspaceServer; "

@@ -39,7 +39,7 @@ type d3dkmtOpenAdapterFromGDI struct {
 type d3dkmtQueryAdapterInfo struct {
 	Adapter               uint32
 	Type                  uint32
-	PrivateDriverData     uintptr
+	PrivateDriverData     *d3dkmtSegmentSizeInfo
 	PrivateDriverDataSize uint32
 }
 
@@ -55,7 +55,7 @@ type d3dkmtSegmentSizeInfo struct {
 
 type d3dkmtCalls struct {
 	open  func(*d3dkmtOpenAdapterFromGDI) uint32
-	query func(*d3dkmtQueryAdapterInfo, *d3dkmtSegmentSizeInfo) uint32
+	query func(*d3dkmtQueryAdapterInfo) uint32
 	close func(*d3dkmtCloseAdapter) uint32
 }
 
@@ -78,10 +78,10 @@ func windowsD3DKMTCalls() d3dkmtCalls {
 			runtime.KeepAlive(data)
 			return uint32(status)
 		},
-		query: func(data *d3dkmtQueryAdapterInfo, segments *d3dkmtSegmentSizeInfo) uint32 {
+		query: func(data *d3dkmtQueryAdapterInfo) uint32 {
 			status, _, _ := d3dkmtQueryAdapterInfoProc.Call(uintptr(unsafe.Pointer(data)))
 			runtime.KeepAlive(data)
-			runtime.KeepAlive(segments)
+			runtime.KeepAlive(data.PrivateDriverData)
 			return uint32(status)
 		},
 		close: func(data *d3dkmtCloseAdapter) uint32 {
@@ -109,10 +109,10 @@ func queryWindowsDedicatedVideoMemory(deviceName [32]uint16, calls d3dkmtCalls) 
 	query := d3dkmtQueryAdapterInfo{
 		Adapter:               opened.Adapter,
 		Type:                  kmtQueryAdapterInfoGetSegmentSize,
-		PrivateDriverData:     uintptr(unsafe.Pointer(&segments)),
+		PrivateDriverData:     &segments,
 		PrivateDriverDataSize: uint32(unsafe.Sizeof(segments)),
 	}
-	if status := calls.query(&query, &segments); status != 0 {
+	if status := calls.query(&query); status != 0 {
 		runtime.KeepAlive(&segments)
 		return 0, false
 	}

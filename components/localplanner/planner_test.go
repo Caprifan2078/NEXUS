@@ -10,6 +10,7 @@ import (
  "net/http/httptest"
  "reflect"
  "strings"
+ "sync/atomic"
  "testing"
  "time"
 )
@@ -74,6 +75,56 @@ func TestTransportFailureAndCancellation(t *testing.T){
    },time.Second)
    ctx,cancel:=context.WithTimeout(context.Background(),100*time.Millisecond);defer cancel()
    if _,e:=c.Generate(ctx,"test:local","test");e==nil{t.Fatal("expected failure")}
+  })
+ }
+}
+
+func TestGenerateGroundsLiteralSearch(t *testing.T){
+ for _,tc:=range []struct{task,query string;ok bool}{
+  {"Найди «Договор №42»","Договор №42",true},
+  {"Find 🦔","🦔",true},
+  {"Найди договор","счёт",false},
+  {"Найди Договор","договор",false},
+  {"Find café","cafe",false},
+ }{
+  t.Run(tc.task,func(t *testing.T){
+   c:=localClient(t,func(w http.ResponseWriter,r *http.Request){
+    if r.URL.Path=="/api/tags"{fmt.Fprint(w,`{"models":[{"name":"test:local"}]}`);return}
+    raw,e:=json.Marshal(Plan{Schema:Schema,Steps:[]Step{{Tool:"search",Query:tc.query}}});if e!=nil{t.Error(e);return}
+    json.NewEncoder(w).Encode(map[string]any{"done":true,"message":map[string]any{"role":"assistant","content":string(raw)}})
+   },2*time.Second)
+   p,e:=c.Generate(context.Background(),"test:local",tc.task)
+   if tc.ok {if e!=nil||len(p.Steps)!=1||p.Steps[0].Query!=tc.query{t.Fatalf("expected literal search, got %+v %v",p,e)}} else if e==nil{t.Fatal("accepted invented phrase")}
+  })
+ }
+}
+
+func TestGenerateBoundedRepair(t *testing.T){
+ good:=`{"schema":"nexus-audit-plan-v1","steps":[{"tool":"search","query":"hello","caseSensitive":false}]}`
+ invented:=`{"schema":"nexus-audit-plan-v1","steps":[{"tool":"search","query":"invented","caseSensitive":false}]}`
+ refusal:=`{"schema":"nexus-audit-plan-v1","steps":[]}`
+ for _,tc:=range []struct{name,first,second string;wantCalls int;ok,unsupported bool}{
+  {"malformed","{}",good,2,true,false},
+  {"invented",invented,good,2,true,false},
+  {"still invalid","{}",invented,2,false,false},
+  {"explicit refusal",refusal,good,1,false,true},
+  {"repair refusal","{}",refusal,2,false,true},
+  {"valid",good,"{}",1,true,false},
+ }{
+  t.Run(tc.name,func(t *testing.T){
+   var count atomic.Int32
+   c:=localClient(t,func(w http.ResponseWriter,r *http.Request){
+    if r.URL.Path=="/api/tags"{fmt.Fprint(w,`{"models":[{"name":"test:local"}]}`);return}
+    attempt:=count.Add(1)
+    var body struct{Messages []map[string]string `json:"messages"`}
+    if e:=json.NewDecoder(r.Body).Decode(&body);e!=nil{t.Error(e)}
+    want:=systemPrompt;if attempt==2{want+=" "+repairPrompt}
+    if len(body.Messages)!=2||body.Messages[0]["content"]!=want||body.Messages[1]["content"]!="find hello"{t.Error("original task or system prompt changed unexpectedly")}
+    raw:=tc.first;if attempt==2{raw=tc.second}
+    json.NewEncoder(w).Encode(map[string]any{"done":true,"message":map[string]any{"role":"assistant","content":raw}})
+   },2*time.Second)
+   plan,e:=c.Generate(context.Background(),"test:local","find hello")
+   if (e==nil)!=tc.ok||errors.Is(e,ErrUnsupported)!=tc.unsupported||int(count.Load())!=tc.wantCalls{t.Fatalf("plan=%+v error=%v calls=%d",plan,e,count.Load())}
   })
  }
 }

@@ -8,7 +8,7 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
 FILES=(
-    "scripts/ollama_plan.py","scripts/local_planner_workspace.py",
+    "scripts/ollama_plan.py","scripts/local_planner_workspace.py","scripts/planner_quality.py",
     "portal/bundle.py","portal/index.html","portal/local_planner.js",
     "portal/duplicate_core.js","portal/integrity_core.js","portal/text_diff.js",
     "portal/docx_reader.js","portal/document_search.js","portal/notes_core.js",
@@ -59,6 +59,10 @@ This optional workspace is distinct from the standalone offline Windows EXE.
 The model sees task text, not selected files. Restrict Ollama network access
 if needed. Model outputs can be wrong: always review the plan.
 If the browser does not open, use the local URL printed in the console.
+Optional quality benchmark (from the extracted folder, in cmd):
+  py -3 -E -s scripts\\planner_quality.py --model MODEL > quality.json
+Replace MODEL with an exact installed local model. This runs 18 synthetic
+inference tasks; no selected files are read and no plans are executed.
 """
 def build(output,root=ROOT):
     root=Path(root).resolve()
