@@ -298,7 +298,7 @@
    auditResult={...report,plan};
    table('auditRows',['Этап','Статус','Результат'],report.steps.map(s=>{
     const r=s.result;let detail=s.error||'';
-    if(r&&s.kind==='duplicates')detail='Групп: '+r.duplicateGroups+'; лишних копий: '+r.duplicateCopies;
+    if(r&&s.kind==='duplicates')detail='Групп: '+r.duplicateGroups+'; лишних копий: '+r.duplicateCopies+'; пропущено: '+(r.skipped?.length||0)+(r.skipped?.length?' (отчёт неполный)':'');
     if(r&&s.kind==='integrity')detail='Контрольных сумм: '+r.manifest.files.length+'; пропущено: '+(r.skipped?.length||0)+(r.skipped?.length?' (отчёт неполный)':'');
     if(r&&s.kind==='search')detail='Совпадений: '+r.matchedLines+'; пропущено: '+r.skipped.length+'; фрагментов: '+r.shown;
     return [auditLabels[s.kind],auditStates[s.status],detail];
