@@ -123,8 +123,11 @@ func readLinuxDRMGPUsAt(ctx context.Context, root string) []GPUInfo {
 			gpu.MemoryTotalBytes = total
 			gpu.MemoryTotalKnown = true
 		}
-		if totalOK && usedOK && total > 0 && used <= total {
+		if usedOK && (!totalOK || used <= total) {
 			gpu.MemoryUsedBytes = used
+			gpu.MemoryUsageKnown = true
+		}
+		if totalOK && usedOK && used <= total {
 			gpu.MemoryFreeBytes = total - used
 			gpu.MemoryKnown = true
 		}
