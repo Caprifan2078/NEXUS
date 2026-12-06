@@ -204,7 +204,7 @@ func windowsGPUResult(gpus, adapters []GPUInfo, status, note string) ([]GPUInfo,
 	}
 	if len(adapters) > 0 {
 		if hasCapacity {
-			return adapters, "detected", "Размер выделенной видеопамяти получен через Windows D3DKMT; текущая занятость VRAM этим запросом не измеряется."
+			return adapters, "detected", "Для адаптеров, где драйвер поддерживает запрос, размер выделенной видеопамяти получен через Windows D3DKMT; текущая занятость VRAM этим запросом не измеряется."
 		}
 		return adapters, "detected", "Имена графических адаптеров получены через Windows Display Devices; этот источник не измеряет VRAM."
 	}
