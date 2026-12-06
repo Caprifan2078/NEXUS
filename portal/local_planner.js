@@ -5,10 +5,11 @@
  const model=$('localPlannerModel'),refresh=$('localPlannerRefresh'),modelsStatus=$('localPlannerModelsStatus');
  const systemStatus=$('localPlannerSystemStatus'),runtimeStatus=$('localPlannerRuntimeStatus'),modelFit=$('localPlannerModelFit');
  const benchmark=$('localPlannerBenchmark'),benchmarkStatus=$('localPlannerBenchmarkStatus'),benchmarkHistoryStatus=$('localPlannerBenchmarkHistory');
- let active=null,editorRevision=0,discovering=false,inventory=new Map(),runtimeInventory=new Map(),benchmarkHistory=new Map();
+ let active=null,editorRevision=0,discovering=false,inventory=new Map(),runtimeInventory=new Map(),runtimeInventoryKnown=false,benchmarkHistory=new Map();
  function controls(){model.disabled=!!active||discovering;refresh.disabled=!!active||discovering;generate.disabled=!!active||discovering||!model.value;benchmark.disabled=!!active||discovering||!model.value}
  function gib(bytes){return (bytes/1073741824).toFixed(1)+' GiB'}
  function renderSystem(system,loadedModels,runtimeKnown,runtimeNote){
+  runtimeInventory=new Map();runtimeInventoryKnown=false;
   if(!system||typeof system.os!=='string'||typeof system.arch!=='string'||!Number.isInteger(system.cpuThreads)){systemStatus.textContent='Данные об оборудовании недоступны.';runtimeStatus.textContent='Состояние Ollama недоступно.';return}
   const cpu=system.cpuThreads+' потоков CPU';
   const memory=system.memoryKnown&&Number.isFinite(system.memoryTotalBytes)&&Number.isFinite(system.memoryAvailableBytes)
@@ -23,11 +24,11 @@
     ' · NVIDIA GPU: телеметрия не обнаружена; другие GPU могут присутствовать';
   const gpuNote=typeof system.gpuStatusNote==='string'?system.gpuStatusNote.trim():'';
   systemStatus.textContent=system.os+' / '+system.arch+' · '+cpu+memory+gpuText+(gpuNote?' · '+gpuNote:'');
-  runtimeInventory=new Map();
-  if(Array.isArray(loadedModels)){
+  runtimeInventoryKnown=runtimeKnown===true&&Array.isArray(loadedModels);
+  if(runtimeInventoryKnown){
    for(const item of loadedModels)if(item&&typeof item.name==='string')runtimeInventory.set(item.name,item);
   }
-  if(runtimeKnown){
+  if(runtimeInventoryKnown){
    if(!runtimeInventory.size){runtimeStatus.textContent='Ollama: сейчас нет загруженных моделей.';return}
    runtimeStatus.textContent='Загруженные модели: '+Array.from(runtimeInventory.values()).map(item=>{
     const vram=item.vramKnown&&Number.isFinite(item.vramBytes)?'VRAM '+gib(item.vramBytes):'VRAM не сообщена';
@@ -60,7 +61,7 @@
    unknown:'Оценить совместимость по доступной RAM не удалось.'
   };
   const loaded=runtimeInventory.get(model.value);
-  const runtime=loaded?(loaded.vramKnown&&Number.isFinite(loaded.vramBytes)?' Фактическое выделение Ollama: '+gib(loaded.vramBytes)+' VRAM.':'Модель загружена, но Ollama не сообщила объём VRAM.'):' Модель сейчас не загружена: фактическое потребление VRAM ещё не измерено.';
+  const runtime=!runtimeInventoryKnown?' Состояние загрузки модели неизвестно: Ollama не предоставила актуальные сведения.':loaded?(loaded.vramKnown&&Number.isFinite(loaded.vramBytes)?' Фактическое выделение Ollama: '+gib(loaded.vramBytes)+' VRAM.':'Модель загружена, но Ollama не сообщила объём VRAM.'):' Модель сейчас не загружена: фактическое потребление VRAM ещё не измерено.';
   const context=loaded&&loaded.contextKnown&&Number.isFinite(loaded.contextLength)?' Активный контекст: '+loaded.contextLength+'.':'';
   modelFit.textContent=(descriptions[item.fit]||descriptions.unknown)+size+(meta?' '+meta+'.':'')+runtime+context+' RAM-подсказка не гарантирует совместимость: влияют контекст, runtime overhead и другие процессы.';
  }
@@ -72,7 +73,7 @@
  async function discover(preserveBenchmark=false){
   if(active||discovering)return;
   discovering=true;const previous=model.value;controls();modelsStatus.textContent='Проверка локальной Ollama…';if(!preserveBenchmark)benchmarkStatus.textContent='Обновление списка: прежний результат измерения сброшен.';
-  inventory=new Map();runtimeInventory=new Map();
+  inventory=new Map();runtimeInventory=new Map();runtimeInventoryKnown=false;
   try{
    let {response,data}=await post('diagnostics'),rich=response.status!==404;
    if(!rich){({response,data}=await post('models'));systemStatus.textContent='Оборудование не проверяется в этом режиме. Доступен только список моделей.';runtimeStatus.textContent='Этот режим не предоставляет сведения о загруженных моделях.'}
@@ -80,7 +81,7 @@
    let names;
    if(rich){
     if(!data.system||!Array.isArray(data.models)||!data.models.every(x=>x&&typeof x.name==='string'&&x.name.length<=128)|| (data.runtimeModels!==undefined&&(!Array.isArray(data.runtimeModels)||!data.runtimeModels.every(x=>x&&typeof x.name==='string'&&x.name.length<=128))))throw Error('Некорректные данные диагностики.');
-    renderSystem(data.system,data.runtimeModels||[],data.runtimeModelsKnown===true,data.runtimeNote);
+    renderSystem(data.system,data.runtimeModels,data.runtimeModelsKnown===true,data.runtimeNote);
     for(const item of data.models)inventory.set(item.name,item);
     names=data.models.map(x=>x.name);
    }else{
@@ -92,7 +93,7 @@
    model.value=names.includes(previous)?previous:names.includes(data.preferred)?data.preferred:'';
    modelsStatus.textContent=names.length?'Доступно локальных моделей: '+names.length+'.':'Нет доступных локальных моделей. Установите модель в Ollama и обновите список.';
    renderFit();
-  }catch(e){model.replaceChildren(new Option('Выберите модель',''));inventory.clear();runtimeInventory.clear();systemStatus.textContent='Не удалось получить диагностику оборудования.';runtimeStatus.textContent='Состояние загруженных моделей недоступно.';modelsStatus.textContent=String(e.message||e);renderFit()}
+  }catch(e){model.replaceChildren(new Option('Выберите модель',''));inventory.clear();runtimeInventory.clear();runtimeInventoryKnown=false;systemStatus.textContent='Не удалось получить диагностику оборудования.';runtimeStatus.textContent='Состояние загруженных моделей недоступно.';modelsStatus.textContent=String(e.message||e);renderFit()}
   finally{discovering=false;controls()}
  }
  benchmark.onclick=async()=>{
