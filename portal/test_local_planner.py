@@ -86,6 +86,7 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#localPlannerSystemStatus")).to_contain_text("выделенная VRAM всего 8.0 GiB, текущая занятость неизвестна")
             expect(page.locator("#localPlannerSystemStatus")).to_contain_text("mock")
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("сейчас нет загруженных моделей")
+            expect(page.locator("#localPlannerComparisonExport")).to_be_disabled()
             expect(page.locator("#localPlannerBenchmark")).to_be_enabled()
             page.locator("#localPlannerBenchmark").click()
             expect(page.locator("#localPlannerBenchmarkStatus")).to_contain_text("Скорость генерации: 120.0 токенов/с")
@@ -114,6 +115,21 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(mock_row.locator("td").nth(0)).to_have_text("120.0 (1 тест.)")
             expect(second_row.locator("td").nth(0)).to_have_text("120.0 (1 тест.)")
             expect(second_row.locator("td").nth(1)).to_have_text("Не измерена")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            page.locator("#localPlannerComparison").locator("xpath=ancestor::details").locator("summary").click()
+            with page.expect_download() as downloaded:
+                page.locator("#localPlannerComparisonExport").click()
+            speed_report=json.loads(Path(downloaded.value.path()).read_bytes())
+            assert speed_report["schema"]=="nexus-model-comparison-v1"
+            assert speed_report["modelIdentityStatus"]=="unverified_names"
+            assert speed_report["runtimeObservedAt"]
+            assert len(speed_report["corpusSha256"])==64
+            entries={entry["model"]:entry for entry in speed_report["models"]}
+            assert entries["mock:local"]["speed"]=={"samples":[120.0],"medianTokensPerSecond":120.0}
+            assert entries["mock:local"]["quality"] is None
+            assert entries["mock:local"]["vramBytes"]==1024**3
+            assert entries["second:local"]["runtimeState"]=="unloaded"
+            assert entries["second:local"]["vramBytes"] is None
             page.locator("#localPlannerModel").select_option("mock:local")
             runtime_available=False
             page.locator("#localPlannerRefresh").click()
@@ -210,8 +226,21 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(second_row.locator("td").nth(1)).to_have_text("100.0% (18/18; ошибок 0)")
             expect(second_row.locator("td").nth(3)).to_have_text("0.0 GiB")
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            with page.expect_download() as downloaded:
+                page.locator("#localPlannerComparisonExport").click()
+            quality_report=json.loads(Path(downloaded.value.path()).read_bytes())
+            assert quality_report["runtimeObservedAt"]
+            assert len(quality_report["models"])==1
+            entry=quality_report["models"][0]
+            assert entry["model"]=="second:local"
+            assert entry["speed"] is None
+            assert entry["quality"]=={"pass":18,"wrong":0,"refusal":0,"error":0,"total":18,"accuracyPercent":100}
+            assert entry["runtimeState"]=="reported" and entry["vramBytes"]==0
+            assert "manual edit" not in json.dumps(quality_report)
+            assert "private.txt" not in json.dumps(quality_report)
             page.locator("#localPlannerRefresh").click()
             expect(second_row.locator("td").nth(1)).to_have_text("Не измерена")
+            expect(page.locator("#localPlannerComparisonExport")).to_be_disabled()
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
             assert page.locator("#auditPlanText").input_value()==old_plan
             assert all(u.startswith(server.origin+"/") for u in requests),requests
