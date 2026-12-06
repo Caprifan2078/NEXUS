@@ -5,8 +5,9 @@
  const model=$('localPlannerModel'),refresh=$('localPlannerRefresh'),modelsStatus=$('localPlannerModelsStatus');
  const systemStatus=$('localPlannerSystemStatus'),runtimeStatus=$('localPlannerRuntimeStatus'),modelFit=$('localPlannerModelFit');
  const benchmark=$('localPlannerBenchmark'),benchmarkStatus=$('localPlannerBenchmarkStatus'),benchmarkHistoryStatus=$('localPlannerBenchmarkHistory');
+ const quality=$('localPlannerQuality'),qualityStatus=$('localPlannerQualityStatus');
  let active=null,editorRevision=0,discovering=false,inventory=new Map(),runtimeInventory=new Map(),runtimeInventoryKnown=false,benchmarkHistory=new Map();
- function controls(){model.disabled=!!active||discovering;refresh.disabled=!!active||discovering;generate.disabled=!!active||discovering||!model.value;benchmark.disabled=!!active||discovering||!model.value}
+ function controls(){model.disabled=!!active||discovering;refresh.disabled=!!active||discovering;generate.disabled=!!active||discovering||!model.value;benchmark.disabled=!!active||discovering||!model.value;quality.disabled=!!active||discovering||!model.value}
  function gib(bytes){return (bytes/1073741824).toFixed(1)+' GiB'}
  function renderSystem(system,loadedModels,runtimeKnown,runtimeNote){
   runtimeInventory=new Map();runtimeInventoryKnown=false;
@@ -121,7 +122,41 @@
   }catch(e){if(active===controller)benchmarkStatus.textContent=controller.signal.aborted?'Измерение отменено. Модель могла завершать текущий запрос.':String(e.message||e)}
   finally{if(active===controller){active=null;controls();cancel.disabled=true;if(benchmarkSucceeded)await discover(true);else{invalidateRuntime('Состояние Ollama могло измениться. Обновите список для актуальной диагностики.')}}}
  };
- model.onchange=()=>{controls();renderFit();benchmarkStatus.textContent='Выбрана другая модель. Запустите тест для неё. История измерений сохранена для сравнения.';status.textContent='Модель изменена. Существующий черновик не изменён.'};
+ quality.onclick=async()=>{
+  if(active||discovering||!model.value)return;
+  const selected=model.value,controller=new AbortController();active=controller;
+  const cases=NEXUS_QUALITY_CORPUS.cases,counts={pass:0,wrong:0,refusal:0,error:0};
+  let completed=0,finished=false;
+  controls();cancel.disabled=false;
+  invalidateRuntime('Выполняется проверка качества: состояние загруженных моделей может измениться.');
+  function progress(){qualityStatus.textContent=selected+' · выполнено '+completed+'/'+cases.length+' · верно '+counts.pass+' · ошибочных планов '+counts.wrong+' · лишних отказов '+counts.refusal+' · ошибок '+counts.error+'.'}
+  function sameSteps(actual,expected){return actual.length===expected.length&&actual.every((s,i)=>s.tool===expected[i].tool&&(s.tool!=='search'||(s.query===expected[i].query&&s.caseSensitive===expected[i].caseSensitive)))}
+  progress();
+  try{
+   for(const [, , ,sample,expected] of cases){
+    if(controller.signal.aborted)break;
+    const response=await fetch('./plan',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:JSON.stringify({task:sample,model:selected}),credentials:'omit',cache:'no-store',signal:controller.signal});
+    if(controller.signal.aborted)break;
+    if(response.status===422){counts[expected===null?'pass':'refusal']++}
+    else if(!response.ok){counts.error++}
+    else{
+     try{const data=await response.json();const {plan}=validateAuditPlan(data.plan);counts[expected!==null&&sameSteps(plan.steps,expected)?'pass':'wrong']++}
+     catch(_){if(controller.signal.aborted)break;counts.error++}
+    }
+    completed++;progress();
+    if(response.status===429||response.status===403||response.status===404)throw Error('Сервер занят или сеанс недоступен. Повторите проверку позже.');
+   }
+   if(!controller.signal.aborted&&completed===cases.length){finished=true;progress();qualityStatus.textContent+=' Точность: '+(100*counts.pass/cases.length).toFixed(1)+'%. Версия модели не проверена; это не оценка общего интеллекта.'}
+  }catch(e){if(!controller.signal.aborted){progress();qualityStatus.textContent+=' Проверка прервана: '+String(e.message||e)}}
+  finally{
+   if(active===controller){
+    if(controller.signal.aborted){progress();qualityStatus.textContent+=' Проверка отменена; итоговая точность не рассчитана.'}
+    active=null;controls();cancel.disabled=true;
+    if(finished)await discover(true);else invalidateRuntime('Состояние Ollama могло измениться. Обновите список для актуальной диагностики.');
+   }
+  }
+ };
+ model.onchange=()=>{controls();renderFit();benchmarkStatus.textContent='Выбрана другая модель. Запустите тест для неё. История измерений сохранена для сравнения.';qualityStatus.textContent='Выбрана другая модель. Запустите проверку качества.';status.textContent='Модель изменена. Существующий черновик не изменён.'};
  refresh.onclick=()=>{benchmarkHistory.clear();renderBenchmarkHistory();discover()};
  controls();discover();
  editor.addEventListener('input',()=>editorRevision++);
