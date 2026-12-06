@@ -219,6 +219,30 @@
  let auditResult=null,auditBusy=false,auditGeneration=0;
  const auditInputs=['auditFiles','auditDup','auditHash','auditQuery','auditCase'];
  const auditPlanControls=['auditPlanText','auditPlanApply','auditPlanExport'];
+ const draftEditor=$('auditPlanText'),draftApply=$('auditPlanApply');
+ const draftPreview=document.createElement('div');draftPreview.id='auditPlanPreview';draftPreview.setAttribute('role','region');draftPreview.setAttribute('aria-label','Предпросмотр черновика');
+ const draftHeading=document.createElement('h3');draftHeading.textContent='Предпросмотр черновика';
+ const draftMessage=document.createElement('p');draftMessage.id='auditPlanPreviewStatus';draftMessage.setAttribute('role','status');
+ const draftSteps=document.createElement('ol');draftSteps.id='auditPlanPreviewSteps';
+ draftPreview.append(draftHeading,draftMessage,draftSteps);draftEditor.closest('label').after(draftPreview);
+ function refreshDraftPreview(){
+  draftSteps.replaceChildren();
+  draftApply.disabled=true;
+  if(!draftEditor.value.trim()){draftMessage.textContent='Вставьте план или сформируйте его с помощью локальной модели.';return}
+  try{
+   const {plan}=parseAuditPlan(draftEditor.value);
+   for(const step of plan.steps){
+    const item=document.createElement('li');
+    if(step.tool==='duplicates')item.textContent='Найти точные копии файлов (без удаления).';
+    else if(step.tool==='integrity')item.textContent='Рассчитать контрольные суммы SHA-256.';
+    else item.textContent='Найти текст «'+step.query+'» ('+(step.caseSensitive?'с учётом регистра':'без учёта регистра')+').';
+    draftSteps.append(item);
+   }
+   draftMessage.textContent='Черновик: '+plan.steps.length+' этап(а). Примените план, затем отдельно запустите сценарий.';
+   draftApply.disabled=auditBusy;
+  }catch(e){draftMessage.textContent='Черновик недопустим: '+e.message}
+ }
+ refreshDraftPreview();
  function currentAuditPlan(){return makeAuditPlan({duplicates:$('auditDup').checked,integrity:$('auditHash').checked,query:$('auditQuery').value,caseSensitive:$('auditCase').checked})}
  $('auditPlanExport').onclick=()=>{
   if(auditBusy)return;
@@ -232,11 +256,11 @@
    $('auditDup').checked=options.duplicates;$('auditHash').checked=options.integrity;
    $('auditQuery').value=options.query;$('auditCase').checked=options.caseSensitive;
    auditGeneration++;clearAudit();$('auditStatus').textContent='План применён. Для выполнения нажмите «Запустить сценарий».';
-   $('auditPlanText').value=JSON.stringify(plan,null,2);
+   $('auditPlanText').value=JSON.stringify(plan,null,2);refreshDraftPreview();
    $('auditPlanStatus').textContent='Проверено этапов: '+plan.steps.length+'. Порядок нормализован. Выполнение не начато.';
   }catch(e){$('auditPlanStatus').textContent='План отклонён: '+e.message}
  };
- $('auditPlanText').addEventListener('input',()=>{$('auditPlanStatus').textContent='План не проверен.'});
+ $('auditPlanText').addEventListener('input',()=>{$('auditPlanStatus').textContent='Черновик не применён.';refreshDraftPreview()});
  const auditLabels={duplicates:'Дубликаты',integrity:'SHA-256',search:'Поиск'};
  const auditStates={success:'Готово',partial:'Частично',error:'Ошибка'};
  function clearAudit(){auditResult=null;$('auditSave').disabled=true;$('auditRows').replaceChildren()}
@@ -264,7 +288,7 @@
    $('auditStatus').textContent='Сценарий: '+auditStates[report.status]+'. Файлов: '+report.selection.length+'; прочитано: '+report.capture.readFiles+'; ошибок чтения: '+report.capture.readFailures+'. Подробности в JSON.';
    $('auditSave').disabled=false;
   }catch(e){if(current())$('auditStatus').textContent=e.message}
-  finally{auditBusy=false;for(const id of [...auditInputs,...auditPlanControls,'auditRun'])$(id).disabled=false;$('auditCancel').disabled=true;if(!current())$('auditStatus').textContent='Сценарий отменён.'}
+  finally{auditBusy=false;for(const id of [...auditInputs,...auditPlanControls,'auditRun'])$(id).disabled=false;refreshDraftPreview();$('auditCancel').disabled=true;if(!current())$('auditStatus').textContent='Сценарий отменён.'}
  };
  $('auditSave').onclick=()=>{if(auditResult)download(new Blob([JSON.stringify(auditResult,null,2)],{type:'application/json'}),'nexus-local-audit.json')};
 })();
