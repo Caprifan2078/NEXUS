@@ -419,8 +419,11 @@ def detect_platform_display_adapters():
 
 def detect_gpus():
     adapters = detect_platform_display_adapters()
+    has_capacity = any(item.get("memoryTotalKnown") is True for item in adapters)
     executable = shutil.which("nvidia-smi")
     if not executable:
+        if adapters and has_capacity:
+            return adapters, "detected", "Размер выделенной видеопамяти получен через Windows D3DKMT или Linux DRM; текущая занятость показана только при наличии метрик драйвера."
         if adapters:
             return adapters, "detected", "Адаптеры обнаружены через системный интерфейс; VRAM и загрузка показаны только при наличии метрик драйвера."
         return [], "unsupported", "Телеметрия NVIDIA недоступна; это не означает, что GPU отсутствует."
@@ -436,8 +439,14 @@ def detect_gpus():
             combined = list(nvidia)
             combined.extend(item for item in adapters if item.get("vendor") != "NVIDIA")
             if len(combined) > len(nvidia):
+                if has_capacity:
+                    return combined, "detected", "NVIDIA измеряется через nvidia-smi; выделенная память дополнительных адаптеров получена через Windows D3DKMT или Linux DRM, текущая занятость для них неизвестна."
                 return combined, "detected", "NVIDIA измеряется через nvidia-smi; дополнительные адаптеры прочитаны из системного интерфейса."
             return combined, "detected", "Данные GPU получены локально через nvidia-smi."
+        if adapters and has_capacity:
+            return adapters, "detected", "nvidia-smi недоступен; размер выделенной видеопамяти получен через Windows D3DKMT или Linux DRM, текущая занятость неизвестна."
+        if adapters and has_capacity:
+            return adapters, "detected", "nvidia-smi недоступен; размер выделенной видеопамяти получен через Windows D3DKMT или Linux DRM, текущая занятость неизвестна."
         if adapters:
             return adapters, "detected", "nvidia-smi недоступен; адаптеры обнаружены через системный интерфейс без догадок о VRAM."
         return [], "unavailable", "nvidia-smi найден, но не смог прочитать GPU."
