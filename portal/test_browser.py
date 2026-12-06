@@ -389,6 +389,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert len(audit["steps"][1]["result"]["manifest"]["files"])==3
     assert audit["steps"][2]["result"]["matchedLines"]==2
     assert audit["capture"]=={"mode":"lazy-per-file","readFiles":3,"readFailures":0,"bytes":15}
+    expect(page.locator("#auditIssues")).to_be_hidden()
     # A full audit must hash each captured file once, including duplicate verification.
     perf=page.evaluate("""async()=>{
       const subtle=crypto.subtle, original=subtle.digest, real=original.bind(subtle);
@@ -522,6 +523,26 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     audit=json.loads(Path(d.value.path()).read_bytes())
     assert audit["status"]=="partial"
     assert [s["status"] for s in audit["steps"]]==["success","error","success"]
+    expect(page.locator("#auditIssues")).to_be_visible()
+    expect(page.locator("#auditIssueRows tbody tr")).to_have_count(1)
+    expect(page.locator("#auditIssueRows tbody tr").first).to_contain_text("уникальными")
+    # Real binary input: skipped search file appears with its original index.
+    page.locator("#auditFiles").set_input_files([
+        {"name":"good.txt","mimeType":"text/plain","buffer":b"hello"},
+        {"name":"binary.txt","mimeType":"text/plain","buffer":b"hello\x00"}])
+    expect(page.locator("#auditIssues")).to_be_hidden()
+    page.locator("#auditRun").click()
+    expect(page.locator("#auditSave")).to_be_enabled()
+    expect(page.locator("#auditIssuesSummary")).to_have_text("Ошибки и пропуски: 1")
+    issue=page.locator("#auditIssueRows tbody tr").first
+    expect(issue.locator("td")).to_have_text(["Поиск","2","binary.txt","Двоичные данные не поддерживаются."])
+    assert page.locator("#auditIssues").evaluate("(e)=>e.open")
+    # Clear previous failures before the subsequent plan import tests.
+    page.locator("#auditFiles").set_input_files([
+        {"name":"same.txt","mimeType":"text/plain","buffer":b"hello"},
+        {"name":"same.txt","mimeType":"text/plain","buffer":b"hello"}])
+    expect(page.locator("#auditIssues")).to_be_hidden()
+    expect(page.locator("#auditIssueRows tbody tr")).to_have_count(0)
     page.locator("#auditQuery").fill("")
     page.locator("#auditDup").uncheck()
     page.locator("#auditHash").uncheck()
