@@ -196,6 +196,14 @@ class PlannerTests(unittest.TestCase):
         self.assertTrue(gpus[1]["memoryKnown"])
         self.assertIn("дополнительных адаптеров", note)
 
+    def test_nvidia_smi_reports_usage_when_free_counter_is_unavailable(self):
+        rows = p.parse_nvidia_smi('"NVIDIA GPU", 8192, N/A, 1024, N/A, 550.1\n')
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]["memoryTotalKnown"])
+        self.assertTrue(rows[0]["memoryUsageKnown"])
+        self.assertFalse(rows[0]["memoryKnown"])
+        self.assertEqual(rows[0]["memoryUsedBytes"], 1024 * 1024**2)
+
     def test_windows_adapter_info_reports_only_mocked_d3dkmt_capacity(self):
         with patch.object(p, "_windows_d3dkmt_dedicated_video_memory", return_value=8 * 1024**3) as query:
             item = p.windows_display_adapter_info("AMD Radeon RX Test", 0, r"\\.\DISPLAY1")
