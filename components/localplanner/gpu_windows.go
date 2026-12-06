@@ -4,6 +4,7 @@ package localplanner
 
 import (
 	"context"
+	"fmt"
 	"runtime"
 	"strings"
 	"syscall"
@@ -94,14 +95,15 @@ func windowsD3DKMTCalls() d3dkmtCalls {
 
 // queryWindowsDedicatedVideoMemory reads the adapter's dedicated-video segment
 // size. It does not report current usage or shared system memory as VRAM.
-func queryWindowsDedicatedVideoMemory(deviceName [32]uint16, calls d3dkmtCalls) (uint64, bool) {
+func queryWindowsDedicatedVideoMemory(deviceName [32]uint16, calls d3dkmtCalls) (uint64, bool, string) {
 	if deviceName[0] == 0 || calls.open == nil || calls.query == nil || calls.close == nil {
-		return 0, false
+		return 0, false, ""
 	}
 	opened := d3dkmtOpenAdapterFromGDI{DeviceName: deviceName}
 	if status := calls.open(&opened); status != 0 || opened.Adapter == 0 {
-		return 0, false
+		return 0, false, ""
 	}
+	luidKey := fmt.Sprintf("0x%08x_0x%08x", uint32(opened.AdapterLUID.HighPart), opened.AdapterLUID.LowPart)
 	closed := d3dkmtCloseAdapter{Adapter: opened.Adapter}
 	defer calls.close(&closed)
 
@@ -114,10 +116,10 @@ func queryWindowsDedicatedVideoMemory(deviceName [32]uint16, calls d3dkmtCalls) 
 	}
 	if status := calls.query(&query, &segments); status != 0 {
 		runtime.KeepAlive(&segments)
-		return 0, false
+		return 0, false, luidKey
 	}
 	runtime.KeepAlive(&segments)
-	return segments.DedicatedVideoMemorySize, true
+	return segments.DedicatedVideoMemorySize, true, luidKey
 }
 
 func windowsDisplayAdapters(ctx context.Context) []GPUInfo {
@@ -166,7 +168,9 @@ func windowsDisplayAdapters(ctx context.Context) []GPUInfo {
 			Vendor: classifyAdapterVendor(name),
 			Name:   name,
 		}
-		if total, ok := queryWindowsDedicatedVideoMemory(device.DeviceName, calls); ok {
+		total, known, luid := queryWindowsDedicatedVideoMemory(device.DeviceName, calls)
+		adapter.adapterLUID = luid
+		if known {
 			adapter.MemoryTotalBytes = total
 			adapter.MemoryTotalKnown = true
 		}
