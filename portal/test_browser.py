@@ -390,6 +390,19 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert audit["steps"][2]["result"]["matchedLines"]==2
     assert audit["capture"]=={"mode":"lazy-per-file","readFiles":3,"readFailures":0,"bytes":15}
     expect(page.locator("#auditIssues")).to_be_hidden()
+    expect(page.locator("#auditResultDetails details")).to_have_count(3)
+    # Detail tables are lazy, preserve original file indices and render as text.
+    expect(page.locator("#auditDetailRows-duplicates tbody tr")).to_have_count(0)
+    page.locator("#auditDetail-duplicates summary").click()
+    expect(page.locator("#auditDetailRows-duplicates tbody tr")).to_have_count(2)
+    expect(page.locator("#auditDetailRows-duplicates tbody tr").first.locator("td")).to_have_text(["1","1","a.txt","5"])
+    expect(page.locator("#auditDetailRows-duplicates tbody tr").nth(1).locator("td")).to_have_text(["1","2","b.txt","5"])
+    page.locator("#auditDetail-integrity summary").click()
+    expect(page.locator("#auditDetailRows-integrity tbody tr")).to_have_count(3)
+    expect(page.locator("#auditDetailRows-integrity tbody tr").first.locator("td")).to_have_text(["a.txt","5",hashlib.sha256(b"hello").hexdigest()])
+    page.locator("#auditDetail-search summary").click()
+    expect(page.locator("#auditDetailRows-search tbody tr")).to_have_count(2)
+    expect(page.locator("#auditDetailRows-search tbody tr").first.locator("td")).to_have_text(["1","a.txt","1","1","hello"])
     # A full audit must hash each captured file once, including duplicate verification.
     perf=page.evaluate("""async()=>{
       const subtle=crypto.subtle, original=subtle.digest, real=original.bind(subtle);
@@ -526,6 +539,18 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     expect(page.locator("#auditIssues")).to_be_visible()
     expect(page.locator("#auditIssueRows tbody tr")).to_have_count(1)
     expect(page.locator("#auditIssueRows tbody tr").first).to_contain_text("уникальными")
+    # Limit previews to 100 rows without truncating exported report data.
+    page.locator("#auditFiles").set_input_files([
+        {"name":"many.txt","mimeType":"text/plain","buffer":b"hello\n"*130}])
+    expect(page.locator("#auditResultDetails details")).to_have_count(0)
+    page.locator("#auditRun").click()
+    expect(page.locator("#auditSave")).to_be_enabled()
+    page.locator("#auditDetail-search summary").click()
+    expect(page.locator("#auditDetailRows-search tbody tr")).to_have_count(100)
+    expect(page.locator("#auditDetail-search")).to_contain_text("Первые 100 из 130 строк")
+    with page.expect_download() as d:page.locator("#auditSave").click()
+    many=json.loads(Path(d.value.path()).read_bytes())
+    assert len(many["steps"][2]["result"]["rows"])==130
     # Real binary input: skipped search file appears with its original index.
     page.locator("#auditFiles").set_input_files([
         {"name":"good.txt","mimeType":"text/plain","buffer":b"hello"},
