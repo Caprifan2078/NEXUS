@@ -647,6 +647,44 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert audit["status"]=="success" and audit["plan"]==exported
     assert [s["kind"] for s in audit["steps"]]==["duplicates","search"]
     assert audit["steps"][1]["result"]["matchedLines"]==2
+    # Offline templates never read files or apply a plan implicitly.
+    page.locator("#auditPresets summary").click()
+    preset=page.locator("#auditPresetSelect")
+    create=page.locator("#auditPresetCreate")
+    query=page.locator("#auditPresetQuery")
+    for kind,tools in (("duplicates",["duplicates"]),("integrity",["integrity"]),("audit",["duplicates","integrity"])):
+        preset.select_option(kind)
+        expect(query).to_be_hidden()
+        create.click()
+        expect(page.locator("#auditRun")).to_be_disabled()
+        expect(create).to_be_disabled()
+        assert [s["tool"] for s in json.loads(plan_text.input_value())["steps"]]==tools
+        expect(page.locator("#auditQuery")).to_have_value("hello")
+        expect(page.locator("#auditSave")).to_be_enabled()
+        page.locator("#auditPlanDiscard").click()
+        expect(create).to_be_enabled()
+        expect(page.locator("#auditRun")).to_be_enabled()
+    preset.select_option("search")
+    expect(query).to_be_visible()
+    create.click()
+    expect(page.locator("#auditPresetStatus")).to_contain_text("Введите поисковую фразу")
+    expect(page.locator("#auditRun")).to_be_enabled()
+    query.fill("Мир.*")
+    page.locator("#auditPresetCase").check()
+    create.click()
+    assert json.loads(plan_text.input_value())["steps"]==[{"tool":"search","query":"Мир.*","caseSensitive":True}]
+    page.locator("#auditPlanDiscard").click()
+    preset.select_option("all")
+    query.fill("hello")
+    page.locator("#auditPresetCase").uncheck()
+    create.click()
+    assert [s["tool"] for s in json.loads(plan_text.input_value())["steps"]]==["duplicates","integrity","search"]
+    page.locator("#auditPlanApply").click()
+    expect(page.locator("#auditRun")).to_be_enabled()
+    expect(page.locator("#auditHash")).to_be_checked()
+    expect(page.locator("#auditSave")).to_be_disabled()
+    assert page.locator("#auditFiles").evaluate("(e)=>e.files.length")==2
+    page.locator("#auditPresets summary").click()
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
         for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","audit"):
