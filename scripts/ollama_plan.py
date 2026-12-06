@@ -583,21 +583,27 @@ def check_local_model(model, *, port=11434, timeout=120):
 
 # Match only simple quoted commands; preserve ordinary substring grounding for complex tasks.
 QUOTED_SEARCH = re.compile(
-    r"""[ \t]*(?:найди(?:[ \t]+(?:буквальную[ \t]+фразу|буквальный[ \t]+текст|фразу|слово|текст))?|find|search(?:[ \t]+(?:for(?:[ \t]+the[ \t]+literal[ \t]+phrase)?|literally(?:[ \t]+for)?))?)[ \t]+(?:«([^«»\r\n]+)»|“([^“”\r\n]+)”|"([^"\r\n]+)"|'([^'\r\n]+)'|‘([^‘’\r\n]+)’)(?:[ \t]+(?:с[ \t]+уч[её]том[ \t]+регистра|with[ \t]+case[ \t]+sensitivity))?[ \t]*[.!?]?[ \t]*""",
+    r"""[ \t]*(?:найди(?:[ \t]+(?:буквальную[ \t]+фразу|буквальный[ \t]+текст|фразу|слово|текст))?|find|search(?:[ \t]+(?:for(?:[ \t]+the[ \t]+literal[ \t]+phrase)?|literally(?:[ \t]+for)?))?)[ \t]+(?:«([^«»\r\n]+)»|“([^“”\r\n]+)”|"([^"\r\n]+)"|'([^'\r\n]+)'|‘([^‘’\r\n]+)’)(?:[ \t]+(?:(с[ \t]+уч[её]том[ \t]+регистра|with[ \t]+case[ \t]+sensitivity|case-sensitive)|без[ \t]+уч[её]та[ \t]+регистра|case-insensitive))?[ \t]*[.!?]?[ \t]*""",
     re.IGNORECASE,
 )
 
-def grounded_search(task, query):
-    if query not in task:
-        return False
+def validate_task_plan(task, plan):
+    # Enforce exact intent only for commands matching the narrow whole-task grammar.
     match = QUOTED_SEARCH.fullmatch(task)
     if match:
-        return query == next(phrase for phrase in match.groups() if phrase is not None)
-    return True
+        phrase = next(value for value in match.groups()[:5] if value is not None)
+        steps = plan["steps"]
+        if len(steps) != 1 or steps[0]["tool"] != "search" or steps[0]["query"] != phrase:
+            raise PlanError("Search phrase must appear verbatim in the task and be the only requested operation")
+        if steps[0]["caseSensitive"] != (match.group(6) is not None):
+            raise PlanError("Search case sensitivity does not match the task")
+    for step in plan["steps"]:
+        if step["tool"] == "search" and step["query"] not in task:
+            raise PlanError("Search phrase must appear verbatim in the task")
 
 REPAIR_PROMPT = (
     "The previous reply did not satisfy the plan schema or literal search grounding. "
-    "Try once more using only the original task. Copy the complete search text exactly, excluding surrounding quotation marks. "
+    "Try once more using only the original task. Copy the complete search text exactly, excluding surrounding quotation marks. Match the requested case sensitivity and do not add unrequested steps. "
     "Return an empty steps array if the task is unsupported or ambiguous. Return only the required JSON."
 )
 
@@ -629,9 +635,7 @@ def generate_plan(task, model, *, port=11434, timeout=120):
             raise PlanError("Missing plan text")
         try:
             plan = normalize_plan(text)
-            for step in plan["steps"]:
-                if step["tool"] == "search" and not grounded_search(task, step["query"]):
-                    raise PlanError("Search phrase must appear verbatim in the task")
+            validate_task_plan(task, plan)
             return plan
         except UnsupportedTask:
             raise
