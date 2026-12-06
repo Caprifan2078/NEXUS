@@ -231,3 +231,145 @@ func TestD3DKMTStructuresMatchWindowsABI(t *testing.T) {
 		t.Fatalf("unexpected D3DKMT_SEGMENTSIZEINFO layout: %+v size=%d", segments, unsafe.Sizeof(segments))
 	}
 }
+
+func TestParseWindowsPDHLUIDAndEngineInstance(t *testing.T) {
+	luid, ok := parseWindowsPDHLUID("pid_1234_luid_0x00000001_0x0000000B_phys_0_eng_0_engtype_3D")
+	if !ok || luid != "0x00000001_0x0000000b" {
+		t.Fatalf("unexpected normalized LUID: %q ok=%v", luid, ok)
+	}
+	engineLUID, engine, ok := parseWindowsPDHEngineInstance(
+		"pid_1234_luid_0x00000001_0x0000000B_phys_2_eng_7_engtype_Compute",
+	)
+	if !ok || engineLUID != luid || engine != "phys_2_eng_7" {
+		t.Fatalf("unexpected engine identity: luid=%q engine=%q ok=%v", engineLUID, engine, ok)
+	}
+	for _, invalid := range []string{"", "luid_0xZZ_0x0000000b_phys_0", "gpu_0"} {
+		if _, ok := parseWindowsPDHLUID(invalid); ok {
+			t.Fatalf("invalid LUID accepted: %q", invalid)
+		}
+	}
+	if _, _, ok := parseWindowsPDHEngineInstance("pid_1_luid_0x0_0x1_phys_x_eng_0_engtype_3D"); ok {
+		t.Fatal("invalid physical engine index accepted")
+	}
+}
+
+func TestApplyWindowsPDHValuesMapsSystemUsageAndBusiestEngineByLUID(t *testing.T) {
+	const gib = uint64(1024 * 1024 * 1024)
+	adapters := []GPUInfo{
+		{Vendor: "AMD", Name: "AMD Radeon", adapterLUID: "0x00000000_0x0000d3a0", MemoryTotalBytes: 8 * gib, MemoryTotalKnown: true},
+		{Vendor: "Intel", Name: "Intel UHD", adapterLUID: "0x00000001_0x0000000b", MemoryTotalKnown: true},
+	}
+	memory := []pdhCounterValue{
+		{Name: "luid_0x00000000_0x0000d3a0_phys_0", LargeValue: int64(gib)},
+		{Name: "luid_0x00000000_0x0000d3a0_phys_1", LargeValue: int64(gib)},
+		{Name: "luid_0x00000001_0x0000000b_phys_0", LargeValue: 0},
+		{Name: "luid_0x00000009_0x00000009_phys_0", LargeValue: int64(gib)},
+		{Name: "luid_0x00000000_0x0000d3a0_phys_2", LargeValue: -1},
+	}
+	engines := []pdhCounterValue{
+		{Name: "pid_10_luid_0x00000000_0x0000d3a0_phys_0_eng_0_engtype_3D", DoubleValue: 45},
+		{Name: "pid_20_luid_0x00000000_0x0000d3a0_phys_0_eng_0_engtype_3D", DoubleValue: 30},
+		{Name: "pid_10_luid_0x00000000_0x0000d3a0_phys_0_eng_1_engtype_Compute", DoubleValue: 50},
+		{Name: "pid_30_luid_0x00000001_0x0000000b_phys_0_eng_0_engtype_3D", DoubleValue: 12},
+		{Name: "pid_40_luid_0x00000001_0x0000000b_phys_0_eng_1_engtype_Copy", DoubleValue: 101},
+	}
+	applyWindowsPDHValues(adapters, memory, engines)
+
+	amd := adapters[0]
+	if !amd.MemoryKnown || !amd.MemoryTotalKnown || !amd.MemoryUsageKnown ||
+		amd.MemoryUsedBytes != 2*gib || amd.MemoryFreeBytes != 6*gib {
+		t.Fatalf("AMD dedicated usage was not mapped and summed correctly: %+v", amd)
+	}
+	if !amd.UtilizationKnown || amd.UtilizationPercent != 75 {
+		t.Fatalf("AMD busiest-engine utilization should sum PIDs per engine then take max: %+v", amd)
+	}
+	intel := adapters[1]
+	if !intel.MemoryKnown || !intel.MemoryUsageKnown || intel.MemoryUsedBytes != 0 ||
+		intel.MemoryFreeBytes != 0 || !intel.UtilizationKnown || intel.UtilizationPercent != 12 {
+		t.Fatalf("known-zero Intel dedicated memory or engine usage was lost: %+v", intel)
+	}
+}
+
+func TestApplyWindowsPDHValuesRejectsUsageAboveCapacity(t *testing.T) {
+	adapters := []GPUInfo{{
+		Vendor: "AMD", Name: "AMD Radeon", adapterLUID: "0x00000000_0x00000001",
+		MemoryTotalBytes: 1024, MemoryTotalKnown: true,
+	}}
+	memory := []pdhCounterValue{{Name: "luid_0x00000000_0x00000001_phys_0", LargeValue: 2048}}
+	applyWindowsPDHValues(adapters, memory, nil)
+	if adapters[0].MemoryUsageKnown || adapters[0].MemoryKnown || adapters[0].MemoryUsedBytes != 0 {
+		t.Fatalf("usage above the dedicated capacity must remain unknown: %+v", adapters[0])
+	}
+}
+
+func TestApplyWindowsPDHValuesCanReportUsageWithoutKnownCapacity(t *testing.T) {
+	adapters := []GPUInfo{{Vendor: "Intel", Name: "Intel Arc", adapterLUID: "0x00000000_0x00000002"}}
+	memory := []pdhCounterValue{{Name: "luid_0x00000000_0x00000002_phys_0", LargeValue: 512 * 1024 * 1024}}
+	applyWindowsPDHValues(adapters, memory, nil)
+	if !adapters[0].MemoryUsageKnown || adapters[0].MemoryKnown ||
+		adapters[0].MemoryUsedBytes != 512*1024*1024 || adapters[0].MemoryTotalKnown {
+		t.Fatalf("valid usage without capacity should remain separately available: %+v", adapters[0])
+	}
+}
+
+func TestApplyWindowsPDHValuesRejectsMalformedAndNonFiniteCounters(t *testing.T) {
+	adapters := []GPUInfo{{
+		Vendor: "AMD", Name: "AMD Radeon", adapterLUID: "0x00000000_0x00000003",
+		MemoryTotalBytes: 8 * 1024 * 1024 * 1024, MemoryTotalKnown: true,
+	}}
+	memory := []pdhCounterValue{
+		{Name: "luid_0x00000000_0x00000003_phys_0", LargeValue: -1},
+		{Name: "not-a-luid", LargeValue: 4096},
+	}
+	engines := []pdhCounterValue{
+		{Name: "pid_1_luid_0x00000000_0x00000003_phys_0_eng_0_engtype_3D", DoubleValue: math.NaN()},
+		{Name: "pid_2_luid_0x00000000_0x00000003_phys_0_eng_1_engtype_3D", DoubleValue: math.Inf(1)},
+		{Name: "pid_3_luid_0x00000000_0x00000003_phys_0_eng_2_engtype_3D", DoubleValue: 101},
+		{Name: "pid_4_luid_0x00000000_0x00000003_phys_0_eng_3_engtype_3D", DoubleValue: -1},
+		{Name: "bad-engine-instance", DoubleValue: 50},
+	}
+	applyWindowsPDHValues(adapters, memory, engines)
+	if adapters[0].MemoryUsageKnown || adapters[0].UtilizationKnown {
+		t.Fatalf("malformed PDH counters must not become telemetry: %+v", adapters[0])
+	}
+}
+
+func TestReadWindowsPDHCounterArrayDecodesFormattedValue(t *testing.T) {
+	name, err := syscall.StringToUTF16("luid_0x00000000_0x0000d3a0_phys_0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	fake := pdhCalls{
+		getArray: func(_ uintptr, format uint32, bufferSize, itemCount *uint32, buffer unsafe.Pointer) uint32 {
+			calls++
+			if format != pdhFormatLarge {
+				t.Fatalf("unexpected PDH format: %#x", format)
+			}
+			*bufferSize = uint32(unsafe.Sizeof(pdhFormattedCounterValueItem{}))
+			*itemCount = 1
+			if buffer == nil {
+				return pdhStatusMoreData
+			}
+			items := unsafe.Slice((*pdhFormattedCounterValueItem)(buffer), 1)
+			items[0].Name = &name[0]
+			items[0].Value.Status = pdhStatusValidData
+			binary.LittleEndian.PutUint64(items[0].Value.Value[:], 4096)
+			return 0
+		},
+	}
+	values := readWindowsPDHCounterArray(fake, 1, pdhFormatLarge)
+	if calls != 2 || len(values) != 1 || values[0].Name != syscall.UTF16ToString(name) || values[0].LargeValue != 4096 {
+		t.Fatalf("formatted PDH value decoded incorrectly: calls=%d values=%+v", calls, values)
+	}
+}
+
+func TestPDHFormattedCounterValueMatchesWindowsABI(t *testing.T) {
+	var item pdhFormattedCounterValueItem
+	if unsafe.Offsetof(item.Value) != unsafe.Sizeof(uintptr(0)) ||
+		unsafe.Offsetof(item.Value.Value) != 8 ||
+		unsafe.Sizeof(item.Value) != 16 {
+		t.Fatalf("unexpected PDH formatted value layout: item=%d value=%d valueOffset=%d",
+			unsafe.Sizeof(item), unsafe.Sizeof(item.Value), unsafe.Offsetof(item.Value.Value))
+	}
+}
