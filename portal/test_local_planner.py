@@ -29,9 +29,11 @@ def diagnose(**kwargs):
                  "memoryAvailableBytes":8*1024**3,"memoryKnown":True,
                  "gpus":[{"vendor":"NVIDIA","name":"Mock RTX","memoryTotalBytes":8*1024**3,
                           "memoryFreeBytes":6*1024**3,"memoryUsedBytes":2*1024**3,
-                          "memoryKnown":True,"memoryTotalKnown":True,"utilizationKnown":True,"utilizationPercent":20},
+                          "memoryKnown":True,"memoryTotalKnown":True,"memoryUsageKnown":True,"utilizationKnown":True,"utilizationPercent":20},
                          {"vendor":"AMD","name":"Mock Radeon","memoryTotalBytes":8*1024**3,
-                          "memoryKnown":False,"memoryTotalKnown":True,"utilizationKnown":False}],
+                          "memoryKnown":False,"memoryTotalKnown":True,"memoryUsageKnown":False,"utilizationKnown":False},
+                         {"vendor":"Intel","name":"Mock Arc","memoryUsedBytes":2*1024**3,
+                          "memoryKnown":False,"memoryTotalKnown":False,"memoryUsageKnown":True,"utilizationKnown":False}],
                  "gpuStatus":"detected","gpuStatusNote":"mock"},
         "models":[{"name":item["name"],"sizeBytes":1024,"fit":"headroom"} for item in models],
         "runtimeModels":([{"name":"mock:local","sizeBytes":2048,"sizeKnown":True,
@@ -69,6 +71,7 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
             expect(page.locator("#localPlannerSystemStatus")).to_contain_text("Mock RTX")
             expect(page.locator("#localPlannerSystemStatus")).to_contain_text("выделенная VRAM всего 8.0 GiB, текущая занятость неизвестна")
+            expect(page.locator("#localPlannerSystemStatus")).to_contain_text("VRAM занято 2.0 GiB, общий объём неизвестен")
             expect(page.locator("#localPlannerSystemStatus")).to_contain_text("mock")
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("сейчас нет загруженных моделей")
             expect(page.locator("#localPlannerBenchmark")).to_be_enabled()
