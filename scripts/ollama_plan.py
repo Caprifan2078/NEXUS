@@ -420,10 +420,13 @@ def detect_platform_display_adapters():
 def detect_gpus():
     adapters = detect_platform_display_adapters()
     has_capacity = any(item.get("memoryTotalKnown") is True for item in adapters)
+    has_additional_capacity = any(item.get("vendor") != "NVIDIA" and item.get("memoryTotalKnown") is True
+                                  for item in adapters)
+    capacity_source = "Windows D3DKMT" if sys.platform == "win32" else "Linux DRM"
     executable = shutil.which("nvidia-smi")
     if not executable:
         if adapters and has_capacity:
-            return adapters, "detected", "Размер выделенной видеопамяти получен через Windows D3DKMT или Linux DRM; текущая занятость показана только при наличии метрик драйвера."
+            return adapters, "detected", f"Размер выделенной видеопамяти получен через {capacity_source}; текущая занятость показана только при наличии метрик драйвера."
         if adapters:
             return adapters, "detected", "Адаптеры обнаружены через системный интерфейс; VRAM и загрузка показаны только при наличии метрик драйвера."
         return [], "unsupported", "Телеметрия NVIDIA недоступна; это не означает, что GPU отсутствует."
@@ -439,8 +442,8 @@ def detect_gpus():
             combined = list(nvidia)
             combined.extend(item for item in adapters if item.get("vendor") != "NVIDIA")
             if len(combined) > len(nvidia):
-                if has_capacity:
-                    return combined, "detected", "NVIDIA измеряется через nvidia-smi; выделенная память дополнительных адаптеров получена через Windows D3DKMT или Linux DRM, текущая занятость для них неизвестна."
+                if has_additional_capacity:
+                    return combined, "detected", f"NVIDIA измеряется через nvidia-smi; выделенная память дополнительных адаптеров получена через {capacity_source}, текущая занятость для них неизвестна."
                 return combined, "detected", "NVIDIA измеряется через nvidia-smi; дополнительные адаптеры прочитаны из системного интерфейса."
             return combined, "detected", "Данные GPU получены локально через nvidia-smi."
         if adapters and has_capacity:
