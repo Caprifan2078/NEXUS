@@ -362,6 +362,9 @@ func applyWindowsPDHTelemetry(ctx context.Context, adapters []GPUInfo) {
 		applyWindowsPDHValues(adapters, memoryItems, nil)
 		return
 	}
+	if memoryCounter != 0 && len(memoryItems) == 0 {
+		memoryItems = readWindowsPDHCounterArray(calls, memoryCounter, pdhFormatLarge)
+	}
 	engineItems := readWindowsPDHCounterArray(calls, engineCounter, pdhFormatDouble)
 	applyWindowsPDHValues(adapters, memoryItems, engineItems)
 }
