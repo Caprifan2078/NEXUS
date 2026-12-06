@@ -101,7 +101,7 @@ func TestGenerateGroundsLiteralSearch(t *testing.T){
   t.Run(tc.task,func(t *testing.T){
    c:=localClient(t,func(w http.ResponseWriter,r *http.Request){
     if r.URL.Path=="/api/tags"{fmt.Fprint(w,`{"models":[{"name":"test:local"}]}`);return}
-    raw,e:=json.Marshal(Plan{Schema:Schema,Steps:[]Step{{Tool:"search",Query:tc.query}}});if e!=nil{t.Error(e);return}
+    raw,e:=json.Marshal(Plan{Schema:Schema,Steps:[]Step{{Tool:"search",Query:tc.query,CaseSensitive:strings.Contains(tc.task,"с учётом регистра")||strings.Contains(tc.task,"with case sensitivity")}}});if e!=nil{t.Error(e);return}
     json.NewEncoder(w).Encode(map[string]any{"done":true,"message":map[string]any{"role":"assistant","content":string(raw)}})
    },2*time.Second)
    p,e:=c.Generate(context.Background(),"test:local",tc.task)
@@ -136,6 +136,25 @@ func TestGenerateBoundedRepair(t *testing.T){
    },2*time.Second)
    plan,e:=c.Generate(context.Background(),"test:local","find hello")
    if (e==nil)!=tc.ok||errors.Is(e,ErrUnsupported)!=tc.unsupported||int(count.Load())!=tc.wantCalls{t.Fatalf("plan=%+v error=%v calls=%d",plan,e,count.Load())}
+  })
+ }
+}
+
+func TestQuotedIntentScope(t *testing.T){
+ for _,tc:=range []struct{name,task string;steps []Step;ok bool}{
+  {"default","Find 'API_KEY'",[]Step{{Tool:"search",Query:"API_KEY"}},true},
+  {"unexpected case","Find 'API_KEY'",[]Step{{Tool:"search",Query:"API_KEY",CaseSensitive:true}},false},
+  {"explicit case","Найди «Акт» с учётом регистра.",[]Step{{Tool:"search",Query:"Акт",CaseSensitive:true}},true},
+  {"missing case","Найди «Акт» с учётом регистра.",[]Step{{Tool:"search",Query:"Акт"}},false},
+  {"explicit insensitive","Find 'API_KEY' case-insensitive",[]Step{{Tool:"search",Query:"API_KEY"}},true},
+  {"wrong insensitive","Найди «Акт» без учета регистра",[]Step{{Tool:"search",Query:"Акт",CaseSensitive:true}},false},
+  {"extra operation","Find 'invoice'",[]Step{{Tool:"duplicates"},{Tool:"search",Query:"invoice"}},false},
+  {"wrong operation","Find 'invoice'",[]Step{{Tool:"integrity"}},false},
+  {"combined preserved","Find 'invoice' and exact duplicates",[]Step{{Tool:"duplicates"},{Tool:"search",Query:"invoice"}},true},
+ }{
+  t.Run(tc.name,func(t *testing.T){
+   err:=validateTaskPlan(tc.task,Plan{Schema:Schema,Steps:tc.steps})
+   if (err==nil)!=tc.ok{t.Fatalf("unexpected result: %v",err)}
   })
  }
 }
