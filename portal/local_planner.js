@@ -6,32 +6,57 @@
  const systemStatus=$('localPlannerSystemStatus'),runtimeStatus=$('localPlannerRuntimeStatus'),modelFit=$('localPlannerModelFit');
  const benchmark=$('localPlannerBenchmark'),benchmarkStatus=$('localPlannerBenchmarkStatus'),benchmarkHistoryStatus=$('localPlannerBenchmarkHistory');
  const quality=$('localPlannerQuality'),qualityStatus=$('localPlannerQualityStatus');
- let active=null,editorRevision=0,discovering=false,inventory=new Map(),runtimeInventory=new Map(),runtimeInventoryKnown=false,benchmarkHistory=new Map(),qualityHistory=new Map();
+ let active=null,editorRevision=0,discovering=false,inventory=new Map(),runtimeInventory=new Map(),runtimeInventoryKnown=false,benchmarkHistory=new Map(),qualityHistory=new Map(),runtimeObservedAt=null;
  const comparison=document.createElement('details');
  const comparisonTitle=document.createElement('summary');comparisonTitle.textContent='Сравнение локальных моделей';
- const comparisonHelp=document.createElement('p');comparisonHelp.className='help';comparisonHelp.textContent='Скорость — медиана до 3 запусков; точность — последний завершённый тест. VRAM — снимок текущей загрузки, не пиковый расход. Версии моделей не проверены. Обновление списка сбрасывает историю.';
+ const comparisonHelp=document.createElement('p');comparisonHelp.className='help';comparisonHelp.textContent='Скорость — медиана до 3 запусков; точность — последний завершённый тест. VRAM — снимок текущей загрузки, не пиковый расход. Версии моделей не проверены. Обновление списка сбрасывает историю; перед этим можно скачать JSON. Отчёт не включает ваши задачи и файлы.';
  const comparisonWrap=document.createElement('div');comparisonWrap.className='table';comparisonWrap.tabIndex=0;comparisonWrap.setAttribute('role','region');comparisonWrap.setAttribute('aria-label','Таблица сравнения моделей');
  const comparisonTable=document.createElement('table');comparisonTable.id='localPlannerComparison';
  const comparisonHead=comparisonTable.createTHead().insertRow();
  for(const label of ['Модель','Скорость, ток/с','Точность','Размер файла','VRAM (снимок)']){const th=document.createElement('th');th.scope='col';th.textContent=label;comparisonHead.append(th)}
- const comparisonBody=comparisonTable.createTBody();comparisonWrap.append(comparisonTable);comparison.append(comparisonTitle,comparisonHelp,comparisonWrap);quality.closest('details').after(comparison);
+ const comparisonBody=comparisonTable.createTBody();comparisonWrap.append(comparisonTable);
+ const comparisonExport=document.createElement('button');comparisonExport.id='localPlannerComparisonExport';comparisonExport.className='secondary';comparisonExport.type='button';comparisonExport.textContent='Скачать сравнение JSON';comparisonExport.disabled=true;
+ comparison.append(comparisonTitle,comparisonHelp,comparisonWrap,comparisonExport);quality.closest('details').after(comparison);
  function medianSpeed(samples){const values=samples.map(x=>x.tokensPerSecond).sort((a,b)=>a-b),mid=Math.floor(values.length/2);return values.length%2?values[mid]:(values[mid-1]+values[mid])/2}
+ function comparisonRows(){
+  const names=Array.from(new Set(Array.from(model.options,o=>o.value).filter(Boolean))).sort((a,b)=>a.localeCompare(b));
+  return names.map(name=>{
+   const samples=benchmarkHistory.get(name)||[],result=qualityHistory.get(name),item=inventory.get(name),loaded=runtimeInventory.get(name);
+   const vramKnown=runtimeInventoryKnown&&loaded&&loaded.vramKnown===true&&Number.isSafeInteger(loaded.vramBytes)&&loaded.vramBytes>=0;
+   const runtimeState=!runtimeInventoryKnown?'unknown':!loaded?'unloaded':vramKnown?'reported':'unreported';
+   return {model:name,speed:samples.length?{samples:samples.map(s=>s.tokensPerSecond),medianTokensPerSecond:medianSpeed(samples)}:null,
+    quality:result?{...result,accuracyPercent:100*result.pass/result.total}:null,
+    sizeBytes:item&&Number.isSafeInteger(item.sizeBytes)&&item.sizeBytes>0?item.sizeBytes:null,
+    runtimeState,vramBytes:vramKnown?loaded.vramBytes:null};
+  });
+ }
  function renderComparison(){
   comparisonBody.replaceChildren();
-  const names=Array.from(new Set(Array.from(model.options,o=>o.value).filter(Boolean))).sort((a,b)=>a.localeCompare(b));
-  if(!names.length){const cell=comparisonBody.insertRow().insertCell();cell.colSpan=5;cell.textContent='Нет доступных моделей.';return}
-  for(const name of names){
-   const samples=benchmarkHistory.get(name)||[],result=qualityHistory.get(name),item=inventory.get(name),loaded=runtimeInventory.get(name);
-   const vram=!runtimeInventoryKnown?'Неизвестно':!loaded?'Не загружена':loaded.vramKnown===true&&Number.isFinite(loaded.vramBytes)&&loaded.vramBytes>=0?gib(loaded.vramBytes):'Не сообщена';
+  const rows=comparisonRows();
+  comparisonExport.disabled=!!active||discovering||!rows.some(r=>r.speed||r.quality);
+  if(!rows.length){const cell=comparisonBody.insertRow().insertCell();cell.colSpan=5;cell.textContent='Нет доступных моделей.';return}
+  for(const entry of rows){
+   const {model:name,speed,quality:result,sizeBytes,runtimeState,vramBytes}=entry;
+   const vram=runtimeState==='reported'?gib(vramBytes):({unknown:'Неизвестно',unloaded:'Не загружена',unreported:'Не сообщена'})[runtimeState];
    const row=comparisonBody.insertRow(),head=document.createElement('th');head.scope='row';head.textContent=name;row.append(head);
-   const accuracy=result?(100*result.pass/result.total).toFixed(1)+'% ('+result.pass+'/'+result.total+'; ошибок '+result.error+')':'Не измерена';
-   for(const value of [samples.length?medianSpeed(samples).toFixed(1)+' ('+samples.length+' тест.)':'Не измерена',accuracy,item&&Number.isFinite(item.sizeBytes)&&item.sizeBytes>0?gib(item.sizeBytes):'Не указан',vram])row.insertCell().textContent=value;
+   const accuracy=result?result.accuracyPercent.toFixed(1)+'% ('+result.pass+'/'+result.total+'; ошибок '+result.error+')':'Не измерена';
+   for(const value of [speed?speed.medianTokensPerSecond.toFixed(1)+' ('+speed.samples.length+' тест.)':'Не измерена',accuracy,sizeBytes!==null?gib(sizeBytes):'Не указан',vram])row.insertCell().textContent=value;
   }
  }
- function controls(){model.disabled=!!active||discovering;refresh.disabled=!!active||discovering;generate.disabled=!!active||discovering||!model.value;benchmark.disabled=!!active||discovering||!model.value;quality.disabled=!!active||discovering||!model.value}
+ comparisonExport.onclick=()=>{
+  if(comparisonExport.disabled||active||discovering)return;
+  const rows=comparisonRows();if(!rows.some(r=>r.speed||r.quality))return;
+  const report={schema:'nexus-model-comparison-v1',exportedAt:new Date().toISOString(),corpusSha256:NEXUS_QUALITY_CORPUS.corpusSha256,
+   modelIdentityStatus:'unverified_names',runtimeObservedAt,models:rows,
+   note:'Session only; runtime VRAM snapshot, not peak memory. Model identities and saved file are not verified.'};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'}));
+  const anchor=document.createElement('a');anchor.href=url;anchor.download='NEXUS-model-comparison.json';document.body.append(anchor);
+  try{anchor.click()}finally{anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
+ };
+ function controls(){model.disabled=!!active||discovering;refresh.disabled=!!active||discovering;generate.disabled=!!active||discovering||!model.value;benchmark.disabled=!!active||discovering||!model.value;quality.disabled=!!active||discovering||!model.value;comparisonExport.disabled=!!active||discovering||!comparisonRows().some(r=>r.speed||r.quality)}
  function gib(bytes){return (bytes/1073741824).toFixed(1)+' GiB'}
  function renderSystem(system,loadedModels,runtimeKnown,runtimeNote){
-  runtimeInventory=new Map();runtimeInventoryKnown=false;
+  runtimeInventory=new Map();runtimeInventoryKnown=false;runtimeObservedAt=null;
   if(!system||typeof system.os!=='string'||typeof system.arch!=='string'||!Number.isInteger(system.cpuThreads)){systemStatus.textContent='Данные об оборудовании недоступны.';runtimeStatus.textContent='Состояние Ollama недоступно.';return}
   const cpu=system.cpuThreads+' потоков CPU';
   const memory=system.memoryKnown&&Number.isFinite(system.memoryTotalBytes)&&Number.isFinite(system.memoryAvailableBytes)
@@ -48,6 +73,7 @@
   systemStatus.textContent=system.os+' / '+system.arch+' · '+cpu+memory+gpuText+(gpuNote?' · '+gpuNote:'');
   runtimeInventoryKnown=runtimeKnown===true&&Array.isArray(loadedModels);
   if(runtimeInventoryKnown){
+   runtimeObservedAt=new Date().toISOString();
    for(const item of loadedModels)if(item&&typeof item.name==='string')runtimeInventory.set(item.name,item);
   }
   if(runtimeInventoryKnown){
@@ -86,7 +112,7 @@
   modelFit.textContent=(descriptions[item.fit]||descriptions.unknown)+size+(meta?' '+meta+'.':'')+runtime+context+' RAM-подсказка не гарантирует совместимость: влияют контекст, runtime overhead и другие процессы.';
  }
  function invalidateRuntime(message){
-  runtimeInventory.clear();runtimeInventoryKnown=false;
+  runtimeInventory.clear();runtimeInventoryKnown=false;runtimeObservedAt=null;
   runtimeStatus.textContent=message;renderFit();renderComparison();
  }
  async function post(path){
@@ -97,7 +123,7 @@
  async function discover(preserveBenchmark=false){
   if(active||discovering)return;
   discovering=true;const previous=model.value;controls();modelsStatus.textContent='Проверка локальной Ollama…';if(!preserveBenchmark)benchmarkStatus.textContent='Обновление списка: прежний результат измерения сброшен.';
-  inventory=new Map();runtimeInventory=new Map();runtimeInventoryKnown=false;
+  inventory=new Map();runtimeInventory=new Map();runtimeInventoryKnown=false;runtimeObservedAt=null;
   runtimeStatus.textContent='Обновление состояния Ollama…';modelFit.textContent='Обновление диагностики…';renderComparison();
   try{
    let {response,data}=await post('diagnostics'),rich=response.status!==404;
@@ -118,7 +144,7 @@
    model.value=names.includes(previous)?previous:names.includes(data.preferred)?data.preferred:'';
    modelsStatus.textContent=names.length?'Доступно локальных моделей: '+names.length+'.':'Нет доступных локальных моделей. Установите модель в Ollama и обновите список.';
    renderFit();
-  }catch(e){model.replaceChildren(new Option('Выберите модель',''));inventory.clear();runtimeInventory.clear();runtimeInventoryKnown=false;systemStatus.textContent='Не удалось получить диагностику оборудования.';runtimeStatus.textContent='Состояние загруженных моделей недоступно.';modelsStatus.textContent=String(e.message||e);renderFit()}
+  }catch(e){model.replaceChildren(new Option('Выберите модель',''));inventory.clear();runtimeInventory.clear();runtimeInventoryKnown=false;runtimeObservedAt=null;systemStatus.textContent='Не удалось получить диагностику оборудования.';runtimeStatus.textContent='Состояние загруженных моделей недоступно.';modelsStatus.textContent=String(e.message||e);renderFit()}
   finally{discovering=false;controls();renderComparison()}
  }
  benchmark.onclick=async()=>{
