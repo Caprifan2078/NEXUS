@@ -23,7 +23,7 @@ const (
 	pdhStatusNewData     = 1
 	pdhMaxBufferBytes    = 1 << 20
 	pdhMaxCounterItems   = 4096
-	gpuPDHSampleInterval = 100 * time.Millisecond
+	gpuPDHSampleInterval = time.Second
 )
 
 type pdhFormattedCounterValue struct {
@@ -322,6 +322,18 @@ func applyWindowsPDHTelemetry(ctx context.Context, adapters []GPUInfo) {
 	if calls.collect(query) != 0 {
 		return
 	}
+	var memoryItems []pdhCounterValue
+	if memoryCounter != 0 {
+		memoryItems = readWindowsPDHCounterArray(calls, memoryCounter, pdhFormatLarge)
+	}
+	if engineCounter == 0 {
+		applyWindowsPDHValues(adapters, memoryItems, nil)
+		return
+	}
+
+	// GPU Engine utilization is a rate counter; Windows requires two samples
+	// at least one second apart. Adapter-memory usage is a gauge and is kept
+	// even if the caller cancels before the second sample.
 	timer := time.NewTimer(gpuPDHSampleInterval)
 	select {
 	case <-ctx.Done():
@@ -331,19 +343,14 @@ func applyWindowsPDHTelemetry(ctx context.Context, adapters []GPUInfo) {
 			default:
 			}
 		}
+		applyWindowsPDHValues(adapters, memoryItems, nil)
 		return
 	case <-timer.C:
 	}
 	if ctx.Err() != nil || calls.collect(query) != 0 {
+		applyWindowsPDHValues(adapters, memoryItems, nil)
 		return
 	}
-
-	var memoryItems, engineItems []pdhCounterValue
-	if memoryCounter != 0 {
-		memoryItems = readWindowsPDHCounterArray(calls, memoryCounter, pdhFormatLarge)
-	}
-	if engineCounter != 0 {
-		engineItems = readWindowsPDHCounterArray(calls, engineCounter, pdhFormatDouble)
-	}
+	engineItems := readWindowsPDHCounterArray(calls, engineCounter, pdhFormatDouble)
 	applyWindowsPDHValues(adapters, memoryItems, engineItems)
 }
