@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"unsafe"
 )
 
 func TestWindowsDisplayAdapterEnumerationIsBoundedAndNameOnly(t *testing.T) {
@@ -46,5 +47,144 @@ func TestWindowsGPUResultExplainsMixedMeasuredAndNameOnlyAdapters(t *testing.T) 
 	}
 	if !strings.Contains(note, "NVIDIA VRAM измеряется") {
 		t.Fatalf("mixed result should identify measured NVIDIA data: %q", note)
+	}
+}
+
+func TestQueryWindowsDedicatedVideoMemoryUsesD3DKMTAndClosesHandle(t *testing.T) {
+	var deviceName [32]uint16
+	deviceName[0] = '\\'
+	deviceName[1] = '\\'
+	deviceName[2] = '.'
+	deviceName[3] = '\\'
+	deviceName[4] = 'D'
+	deviceName[5] = 'I'
+	deviceName[6] = 'S'
+	deviceName[7] = 'P'
+	deviceName[8] = 'L'
+	deviceName[9] = 'A'
+	deviceName[10] = 'Y'
+	deviceName[11] = '1'
+
+	opened, queried, closed := false, false, false
+	calls := d3dkmtCalls{
+		open: func(data *d3dkmtOpenAdapterFromGDI) uint32 {
+			opened = true
+			if data.DeviceName != deviceName {
+				t.Fatalf("unexpected GDI display name: %+v", data.DeviceName)
+			}
+			data.Adapter = 77
+			return 0
+		},
+		query: func(data *d3dkmtQueryAdapterInfo) uint32 {
+			queried = true
+			if data.Adapter != 77 || data.Type != kmtQueryAdapterInfoGetSegmentSize {
+				t.Fatalf("unexpected adapter query: %+v", data)
+			}
+			if data.PrivateDriverDataSize != uint32(unsafe.Sizeof(d3dkmtSegmentSizeInfo{})) {
+				t.Fatalf("wrong segment buffer size: %d", data.PrivateDriverDataSize)
+			}
+			segments := (*d3dkmtSegmentSizeInfo)(unsafe.Pointer(data.PrivateDriverData))
+			segments.DedicatedVideoMemorySize = 8 * 1024 * 1024 * 1024
+			segments.SharedSystemMemorySize = 32 * 1024 * 1024 * 1024
+			return 0
+		},
+		close: func(data *d3dkmtCloseAdapter) uint32 {
+			closed = true
+			if data.Adapter != 77 {
+				t.Fatalf("closed unexpected adapter handle: %+v", data)
+			}
+			return 0
+		},
+	}
+
+	total, known := queryWindowsDedicatedVideoMemory(deviceName, calls)
+	if !opened || !queried || !closed {
+		t.Fatalf("D3DKMT lifecycle incomplete: opened=%v queried=%v closed=%v", opened, queried, closed)
+	}
+	if !known || total != 8*1024*1024*1024 {
+		t.Fatalf("unexpected dedicated video memory: total=%d known=%v", total, known)
+	}
+}
+
+func TestQueryWindowsDedicatedVideoMemoryClosesAdapterWhenQueryFails(t *testing.T) {
+	var deviceName [32]uint16
+	deviceName[0] = 'D'
+	closed := false
+	calls := d3dkmtCalls{
+		open: func(data *d3dkmtOpenAdapterFromGDI) uint32 {
+			data.Adapter = 9
+			return 0
+		},
+		query: func(data *d3dkmtQueryAdapterInfo) uint32 { return 0xC000000D },
+		close: func(data *d3dkmtCloseAdapter) uint32 {
+			closed = true
+			if data.Adapter != 9 {
+				t.Fatalf("unexpected adapter close: %+v", data)
+			}
+			return 0
+		},
+	}
+	if total, known := queryWindowsDedicatedVideoMemory(deviceName, calls); known || total != 0 {
+		t.Fatalf("failed query must not report memory: total=%d known=%v", total, known)
+	}
+	if !closed {
+		t.Fatal("adapter handle leaked after failed query")
+	}
+}
+
+func TestQueryWindowsDedicatedVideoMemoryRejectsOpenFailureAndEmptyName(t *testing.T) {
+	var deviceName [32]uint16
+	called := false
+	calls := d3dkmtCalls{
+		open: func(data *d3dkmtOpenAdapterFromGDI) uint32 {
+			called = true
+			return 0xC000000D
+		},
+		query: func(data *d3dkmtQueryAdapterInfo) uint32 {
+			t.Fatal("query must not run after open failure")
+			return 0
+		},
+		close: func(data *d3dkmtCloseAdapter) uint32 {
+			t.Fatal("close must not run without an opened adapter")
+			return 0
+		},
+	}
+	if total, known := queryWindowsDedicatedVideoMemory(deviceName, calls); known || total != 0 {
+		t.Fatalf("empty GDI name must remain unknown: total=%d known=%v", total, known)
+	}
+	if called {
+		t.Fatal("empty GDI name should not call D3DKMT")
+	}
+	deviceName[0] = 'D'
+	if total, known := queryWindowsDedicatedVideoMemory(deviceName, calls); known || total != 0 {
+		t.Fatalf("failed adapter open must remain unknown: total=%d known=%v", total, known)
+	}
+}
+
+func TestQueryWindowsDedicatedVideoMemoryPreservesKnownZeroForIntegratedGPU(t *testing.T) {
+	var deviceName [32]uint16
+	deviceName[0] = 'D'
+	calls := d3dkmtCalls{
+		open: func(data *d3dkmtOpenAdapterFromGDI) uint32 {
+			data.Adapter = 11
+			return 0
+		},
+		query: func(data *d3dkmtQueryAdapterInfo) uint32 { return 0 },
+		close: func(data *d3dkmtCloseAdapter) uint32 { return 0 },
+	}
+	total, known := queryWindowsDedicatedVideoMemory(deviceName, calls)
+	if !known || total != 0 {
+		t.Fatalf("successful zero dedicated VRAM query should be known: total=%d known=%v", total, known)
+	}
+}
+
+func TestWindowsGPUResultExplainsD3DKMTCapacityWithoutLiveUsage(t *testing.T) {
+	adapters := []GPUInfo{{Vendor: "AMD", Name: "AMD Radeon", MemoryTotalBytes: 8 * 1024 * 1024 * 1024, MemoryTotalKnown: true}}
+	gpus, status, note := windowsGPUResult(nil, adapters, "unsupported", "nvidia-smi unavailable")
+	if status != "detected" || len(gpus) != 1 || !gpus[0].MemoryTotalKnown {
+		t.Fatalf("dedicated capacity was lost: status=%q gpus=%+v", status, gpus)
+	}
+	if !strings.Contains(note, "Windows D3DKMT") || !strings.Contains(note, "текущая занятость") {
+		t.Fatalf("status must distinguish capacity from live usage: %q", note)
 	}
 }
