@@ -111,7 +111,11 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             assert calls[0]["messages"][-1]["content"]=="find hello"
             assert "private.txt" not in json.dumps(calls)
             expect(page.locator("#auditSave")).to_be_disabled()
+            expect(page.locator("#auditRun")).to_be_disabled()
+            expect(page.locator("#auditCurrentPlanStatus")).to_contain_text("Запуск заблокирован")
             page.locator("#auditPlanApply").click()
+            expect(page.locator("#auditRun")).to_be_enabled()
+            expect(page.locator("#auditCurrentPlanStatus")).to_contain_text("поиск «hello»")
             expect(page.locator("#auditSave")).to_be_disabled()
             page.locator("#auditRun").click()
             expect(page.locator("#auditSave")).to_be_enabled()
