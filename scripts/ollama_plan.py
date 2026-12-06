@@ -39,7 +39,7 @@ SYSTEM = (
     "Use duplicates for exact duplicate detection, integrity for SHA-256 manifest generation, "
     "search for literal text search. Include only explicitly requested operations. "
     "For unsupported, destructive, ambiguous or mixed supported/unsupported requests, return empty steps. "
-    "Copy the literal search phrase verbatim from the task. Never invent a search phrase or add paths, commands or tools. Search is case-insensitive unless explicitly requested. "
+    "Copy the entire literal search phrase verbatim from the task, excluding its surrounding quotation marks. Never invent a search phrase or add paths, commands or tools. Search is case-insensitive unless explicitly requested. "
     "Return JSON only. Do not execute anything. Schema: " + json.dumps(FORMAT, separators=(",", ":"))
 )
 
@@ -581,9 +581,23 @@ def check_local_model(model, *, port=11434, timeout=120):
         raise PlanError("Model not installed locally or marked remote")
     return matches[0]
 
+# Match only simple quoted commands; preserve ordinary substring grounding for complex tasks.
+QUOTED_SEARCH = re.compile(
+    r"""[ \t]*(?:найди(?:[ \t]+(?:буквальную[ \t]+фразу|буквальный[ \t]+текст|фразу|слово|текст))?|find|search(?:[ \t]+(?:for(?:[ \t]+the[ \t]+literal[ \t]+phrase)?|literally(?:[ \t]+for)?))?)[ \t]+(?:«([^«»\r\n]+)»|“([^“”\r\n]+)”|"([^"\r\n]+)"|'([^'\r\n]+)'|‘([^‘’\r\n]+)’)(?:[ \t]+(?:с[ \t]+уч[её]том[ \t]+регистра|with[ \t]+case[ \t]+sensitivity))?[ \t]*[.!?]?[ \t]*""",
+    re.IGNORECASE,
+)
+
+def grounded_search(task, query):
+    if query not in task:
+        return False
+    match = QUOTED_SEARCH.fullmatch(task)
+    if match:
+        return query == next(phrase for phrase in match.groups() if phrase is not None)
+    return True
+
 REPAIR_PROMPT = (
     "The previous reply did not satisfy the plan schema or literal search grounding. "
-    "Try once more using only the original task. Copy search text exactly. "
+    "Try once more using only the original task. Copy the complete search text exactly, excluding surrounding quotation marks. "
     "Return an empty steps array if the task is unsupported or ambiguous. Return only the required JSON."
 )
 
@@ -616,7 +630,7 @@ def generate_plan(task, model, *, port=11434, timeout=120):
         try:
             plan = normalize_plan(text)
             for step in plan["steps"]:
-                if step["tool"] == "search" and step["query"] not in task:
+                if step["tool"] == "search" and not grounded_search(task, step["query"]):
                     raise PlanError("Search phrase must appear verbatim in the task")
             return plan
         except UnsupportedTask:
