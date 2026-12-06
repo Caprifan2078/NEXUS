@@ -74,6 +74,7 @@
   if(active||discovering)return;
   discovering=true;const previous=model.value;controls();modelsStatus.textContent='Проверка локальной Ollama…';if(!preserveBenchmark)benchmarkStatus.textContent='Обновление списка: прежний результат измерения сброшен.';
   inventory=new Map();runtimeInventory=new Map();runtimeInventoryKnown=false;
+  runtimeStatus.textContent='Обновление состояния Ollama…';modelFit.textContent='Обновление диагностики…';
   try{
    let {response,data}=await post('diagnostics'),rich=response.status!==404;
    if(!rich){({response,data}=await post('models'));systemStatus.textContent='Оборудование не проверяется в этом режиме. Доступен только список моделей.';runtimeStatus.textContent='Этот режим не предоставляет сведения о загруженных моделях.'}
@@ -113,7 +114,7 @@
    const samples=benchmarkHistory.get(selected)||[];samples.push({tokensPerSecond:data.tokensPerSecond});if(samples.length>3)samples.shift();benchmarkHistory.set(selected,samples);renderBenchmarkHistory();
    benchmarkSucceeded=true;
   }catch(e){if(active===controller)benchmarkStatus.textContent=controller.signal.aborted?'Измерение отменено. Модель могла завершать текущий запрос.':String(e.message||e)}
-  finally{if(active===controller){active=null;controls();cancel.disabled=true;if(benchmarkSucceeded)await discover(true)}}
+  finally{if(active===controller){active=null;controls();cancel.disabled=true;if(benchmarkSucceeded)await discover(true);else{runtimeInventory.clear();runtimeInventoryKnown=false;runtimeStatus.textContent='Состояние Ollama могло измениться. Обновите список для актуальной диагностики.';renderFit()}}}
  };
  model.onchange=()=>{controls();renderFit();benchmarkStatus.textContent='Выбрана другая модель. Запустите тест для неё. История измерений сохранена для сравнения.';status.textContent='Модель изменена. Существующий черновик не изменён.'};
  refresh.onclick=()=>{benchmarkHistory.clear();renderBenchmarkHistory();discover()};
@@ -124,12 +125,13 @@
   if(active||discovering||!model.value)return;
   const text=task.value,revision=editorRevision,selectedModel=model.value;
   if(!text.trim()||new TextEncoder().encode(text).length>8192){status.textContent='Введите задачу до 8192 байт.';return}
-  const controller=new AbortController();active=controller;
+  const controller=new AbortController();active=controller;let receivedResponse=false;
   task.disabled=true;controls();cancel.disabled=false;status.textContent='Локальная модель формирует план…';
   try{
    const response=await fetch('./plan',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:JSON.stringify({task:text,model:selectedModel}),credentials:'omit',cache:'no-store',signal:controller.signal});
    const data=await response.json();
    if(active!==controller)return;
+   receivedResponse=true;
    if(!response.ok)throw Error(data.error||'Ошибка планировщика.');
    const {plan}=validateAuditPlan(data.plan);
    if(editorRevision!==revision||editor.disabled){status.textContent='План получен, но редактор изменился или занят. Запустите генерацию повторно.';return}
@@ -137,7 +139,7 @@
    editor.closest('details').open=true;editor.focus();
    status.textContent='Черновик готов ('+selectedModel+'). Проверьте и примените план, затем отдельно запустите сценарий.';
   }catch(e){if(active===controller)status.textContent=controller.signal.aborted?'Ожидание отменено. Модель может завершать запрос на сервере.':String(e.message||e)}
-  finally{if(active===controller){active=null;task.disabled=false;controls();cancel.disabled=true}}
+  finally{if(active===controller){active=null;task.disabled=false;controls();cancel.disabled=true;if(receivedResponse&&!controller.signal.aborted)await discover(true);else{runtimeInventory.clear();runtimeInventoryKnown=false;runtimeStatus.textContent='Состояние Ollama могло измениться. Обновите список для актуальной диагностики.';renderFit()}}}
  };
  cancel.onclick=()=>{if(active)active.abort()};
 })();
