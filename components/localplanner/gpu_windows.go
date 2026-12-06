@@ -259,6 +259,15 @@ func windowsGPUResult(gpus, adapters []GPUInfo, status, note string) ([]GPUInfo,
 func detectGPUs(ctx context.Context) ([]GPUInfo, string, string) {
 	gpus, status, note := detectNvidiaGPUs(ctx)
 	adapters := windowsDisplayAdapters(ctx)
-	applyWindowsPDHTelemetry(ctx, adapters)
+	needsPDH := len(gpus) == 0
+	for _, adapter := range adapters {
+		if adapter.Vendor != "NVIDIA" {
+			needsPDH = true
+			break
+		}
+	}
+	if needsPDH {
+		applyWindowsPDHTelemetry(ctx, adapters)
+	}
 	return windowsGPUResult(gpus, adapters, status, note)
 }
