@@ -8,6 +8,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+from planner_quality import CASES
+
+quality_cases={case[3]:case[4] for case in CASES}
 calls=[]
 benchmark_calls=[]
 class Ollama(BaseHTTPRequestHandler):
@@ -40,6 +44,11 @@ class Ollama(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         calls.append(body)
+        task=body["messages"][-1]["content"]
+        if task in quality_cases:
+            self.send_json({"done":True,"done_reason":"stop","message":{"role":"assistant",
+                "content":json.dumps({"schema":"nexus-audit-plan-v1","steps":quality_cases[task] or []})}})
+            return
         self.send_json({"done":True,"done_reason":"stop","message":{"role":"assistant",
             "content":json.dumps({"schema":"nexus-audit-plan-v1","steps":[{"tool":"search","query":"hello","caseSensitive":False}]})}})
 
@@ -110,6 +119,15 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
                 page.locator("#auditSave").click()
             report=json.loads(Path(d.value.path()).read_bytes())
             assert report["steps"][0]["kind"]=="search" and report["steps"][0]["result"]["matchedLines"]==1
+            old_plan=page.locator("#auditPlanText").input_value()
+            page.locator("#localPlannerQuality").locator("xpath=ancestor::details").locator("summary").click()
+            expect(page.locator("#localPlannerQuality")).to_be_enabled()
+            page.locator("#localPlannerQuality").click()
+            expect(page.locator("#localPlannerQualityStatus")).to_contain_text("Точность: 100.0%",timeout=30000)
+            assert [body["messages"][-1]["content"] for body in calls[1:]]==[case[3] for case in CASES]
+            assert page.locator("#auditPlanText").input_value()==old_plan
+            assert page.locator("#localPlannerTask").input_value()=="find hello"
+            expect(page.locator("#auditSave")).to_be_enabled()
             origin=url.split("/session/")[0]+"/"
             assert all(u.startswith(origin) for u in requests),requests
             assert not errors,errors
