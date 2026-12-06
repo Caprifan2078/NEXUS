@@ -133,6 +133,29 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             release.set()
             expect(page.locator("#localPlannerStatus")).to_contain_text("редактор изменился")
             assert page.locator("#auditPlanText").input_value()=="manual edit"
+            # Cancellation must invalidate previously known runtime telemetry
+            # without changing the user-edited draft or applying a plan.
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("0.0 GiB VRAM")
+            release.clear()
+            entered.clear()
+            page.locator("#localPlannerTask").fill("delayed")
+            page.locator("#localPlannerGenerate").click()
+            assert entered.wait(3)
+            try:
+                page.locator("#localPlannerCancel").click()
+                expect(page.locator("#localPlannerStatus")).to_contain_text("Ожидание отменено")
+                expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("Состояние Ollama могло измениться")
+                expect(page.locator("#localPlannerModelFit")).to_contain_text("Состояние загрузки модели неизвестно")
+                expect(page.locator("#localPlannerModelFit")).not_to_contain_text("Фактическое выделение Ollama")
+                expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+                assert page.locator("#auditPlanText").input_value()=="manual edit"
+            finally:
+                release.set()
+            page.locator("#localPlannerRefresh").click()
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("0.0 GiB VRAM")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            assert page.locator("#auditPlanText").input_value()=="manual edit"
             models.clear()
             page.locator("#localPlannerRefresh").click()
             expect(page.locator("#localPlannerModelsStatus")).to_contain_text("Нет доступных")
