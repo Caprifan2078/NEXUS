@@ -415,3 +415,23 @@ func TestWindowsGPUResultExplainsPDHForAdditionalAdaptersAlongsideNVIDIA(t *test
 		t.Fatalf("hybrid status should name each telemetry source: %q", note)
 	}
 }
+
+func TestQueryWindowsDedicatedVideoMemoryDoesNotInventZeroLUID(t *testing.T) {
+	var deviceName [32]uint16
+	deviceName[0] = 'D'
+	calls := d3dkmtCalls{
+		open: func(data *d3dkmtOpenAdapterFromGDI) uint32 {
+			data.Adapter = 13
+			return 0
+		},
+		query: func(_ *d3dkmtQueryAdapterInfo, segments *d3dkmtSegmentSizeInfo) uint32 {
+			segments.DedicatedVideoMemorySize = 4 * 1024 * 1024 * 1024
+			return 0
+		},
+		close: func(*d3dkmtCloseAdapter) uint32 { return 0 },
+	}
+	total, known, luid := queryWindowsDedicatedVideoMemory(deviceName, calls)
+	if !known || total != 4*1024*1024*1024 || luid != "" {
+		t.Fatalf("zero adapter LUID must not be used for PDH joins: total=%d known=%v luid=%q", total, known, luid)
+	}
+}
