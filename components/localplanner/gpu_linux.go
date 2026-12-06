@@ -119,8 +119,11 @@ func readLinuxDRMGPUsAt(ctx context.Context, root string) []GPUInfo {
 		gpu := GPUInfo{Vendor: vendor, Name: name}
 		total, totalOK := readSysfsUint(filepath.Join(devicePath, "mem_info_vram_total"), 10)
 		used, usedOK := readSysfsUint(filepath.Join(devicePath, "mem_info_vram_used"), 10)
-		if totalOK && usedOK && total > 0 && used <= total {
+		if totalOK {
 			gpu.MemoryTotalBytes = total
+			gpu.MemoryTotalKnown = true
+		}
+		if totalOK && usedOK && total > 0 && used <= total {
 			gpu.MemoryUsedBytes = used
 			gpu.MemoryFreeBytes = total - used
 			gpu.MemoryKnown = true
