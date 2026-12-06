@@ -189,7 +189,7 @@ func parseWindowsPDHLUID(instance string) (string, bool) {
 
 func parseWindowsPDHEngineInstance(instance string) (string, string, bool) {
 	parts := strings.Split(strings.ToLower(instance), "_")
-	luidIndex, physicalIndex, engineIndex := -1, -1, -1
+	luidIndex, physicalIndex, engineIndex, engineTypeIndex := -1, -1, -1, -1
 	for index, part := range parts {
 		switch part {
 		case "luid":
@@ -198,11 +198,14 @@ func parseWindowsPDHEngineInstance(instance string) (string, string, bool) {
 			physicalIndex = index
 		case "eng":
 			engineIndex = index
+		case "engtype":
+			engineTypeIndex = index
 		}
 	}
 	if luidIndex < 0 || luidIndex+2 >= len(parts) ||
 		physicalIndex < luidIndex+3 || physicalIndex+1 >= len(parts) ||
-		engineIndex < physicalIndex+2 || engineIndex+1 >= len(parts) {
+		engineIndex < physicalIndex+2 || engineIndex+1 >= len(parts) ||
+		engineTypeIndex < engineIndex+2 || engineTypeIndex+1 >= len(parts) {
 		return "", "", false
 	}
 	luid, ok := parseWindowsPDHLUID("luid_" + parts[luidIndex+1] + "_" + parts[luidIndex+2])
@@ -215,7 +218,7 @@ func parseWindowsPDHEngineInstance(instance string) (string, string, bool) {
 	if _, err := strconv.Atoi(parts[engineIndex+1]); err != nil {
 		return "", "", false
 	}
-	engineKey := "phys_" + parts[physicalIndex+1] + "_eng_" + parts[engineIndex+1]
+	engineKey := "phys_" + parts[physicalIndex+1] + "_eng_" + parts[engineIndex+1] + "_engtype_" + parts[engineTypeIndex+1]
 	return luid, engineKey, true
 }
 
@@ -226,7 +229,15 @@ func applyWindowsPDHValues(adapters []GPUInfo, memoryItems, engineItems []pdhCou
 	invalidUsage := make(map[string]bool)
 	for _, item := range memoryItems {
 		luid, ok := parseWindowsPDHLUID(item.Name)
-		if !ok || item.LargeValue < 0 || invalidUsage[luid] {
+		if !ok {
+			continue
+		}
+		if item.LargeValue < 0 {
+			delete(usageByLUID, luid)
+			invalidUsage[luid] = true
+			continue
+		}
+		if invalidUsage[luid] {
 			continue
 		}
 		used := uint64(item.LargeValue)
