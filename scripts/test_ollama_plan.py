@@ -350,6 +350,26 @@ class PlannerTests(unittest.TestCase):
         self.assertNotIn("tools", body)
         self.assertEqual(body["messages"][1]["content"], "Найди дубликаты и слово договор")
 
+    def test_generated_search_phrase_must_be_verbatim(self):
+        for task, query, accepted in (
+            ("Найди «Договор №42»", "Договор №42", True),
+            ("Find 🦔", "🦔", True),
+            ("Найди договор", "счёт", False),
+            ("Найди Договор", "договор", False),
+            ("Find café", "cafe", False),
+        ):
+            with self.subTest(task=task, query=query):
+                self.reply["message"]["content"] = json.dumps({
+                    "schema": p.SCHEMA, "steps": [
+                        {"tool": "search", "query": query, "caseSensitive": False}
+                    ]
+                })
+                if accepted:
+                    self.assertEqual(self.run_plan(task)["steps"][0]["query"], query)
+                else:
+                    with self.assertRaisesRegex(p.PlanError, "verbatim"):
+                        self.run_plan(task)
+
     def test_discovery_filters_remote_duplicate_and_invalid_names(self):
         self.tags={"models":[{"name":"z:local"},{"name":MODEL},{"name":"x-cloud"},{"name":"remote","remote_host":"https://example.invalid"},{"name":"dup"},{"name":"dup"},{"name":"bad name"},{"name":None},{}]}
         result=p.list_local_models(port=self.server.server_port,timeout=2)
