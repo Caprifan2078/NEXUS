@@ -273,8 +273,10 @@ def _windows_d3dkmt_dedicated_video_memory(device_name):
                 return None
             return int(segments.DedicatedVideoMemorySize)
         finally:
-            close_adapter(ctypes.byref(CLOSEADAPTER(opened.hAdapter)))
-    except (AttributeError, OSError, TypeError, ValueError, OverflowError):
+            closed = CLOSEADAPTER()
+            closed.hAdapter = opened.hAdapter
+            close_adapter(ctypes.byref(closed))
+    except (AttributeError, OSError, TypeError, ValueError, OverflowError, ctypes.ArgumentError):
         return None
 
 
