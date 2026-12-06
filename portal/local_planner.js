@@ -65,6 +65,10 @@
   const context=loaded&&loaded.contextKnown&&Number.isFinite(loaded.contextLength)?' Активный контекст: '+loaded.contextLength+'.':'';
   modelFit.textContent=(descriptions[item.fit]||descriptions.unknown)+size+(meta?' '+meta+'.':'')+runtime+context+' RAM-подсказка не гарантирует совместимость: влияют контекст, runtime overhead и другие процессы.';
  }
+ function invalidateRuntime(message){
+  runtimeInventory.clear();runtimeInventoryKnown=false;
+  runtimeStatus.textContent=message;renderFit();
+ }
  async function post(path){
   const response=await fetch('./'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:'{}',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(10000)});
   let data={};try{data=await response.json()}catch(_){}
@@ -101,6 +105,7 @@
   if(active||discovering||!model.value)return;
   const selected=model.value,controller=new AbortController();active=controller;let benchmarkSucceeded=false;
   controls();cancel.disabled=false;
+  invalidateRuntime('Выполняется измерение: состояние загруженных моделей может измениться.');
   benchmarkStatus.textContent='Измеряем скорость. Модель может впервые загрузиться в память…';
   try{
    const response=await fetch('./benchmark',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:JSON.stringify({model:selected}),credentials:'omit',cache:'no-store',signal:controller.signal});
@@ -114,7 +119,7 @@
    const samples=benchmarkHistory.get(selected)||[];samples.push({tokensPerSecond:data.tokensPerSecond});if(samples.length>3)samples.shift();benchmarkHistory.set(selected,samples);renderBenchmarkHistory();
    benchmarkSucceeded=true;
   }catch(e){if(active===controller)benchmarkStatus.textContent=controller.signal.aborted?'Измерение отменено. Модель могла завершать текущий запрос.':String(e.message||e)}
-  finally{if(active===controller){active=null;controls();cancel.disabled=true;if(benchmarkSucceeded)await discover(true);else{runtimeInventory.clear();runtimeInventoryKnown=false;runtimeStatus.textContent='Состояние Ollama могло измениться. Обновите список для актуальной диагностики.';renderFit()}}}
+  finally{if(active===controller){active=null;controls();cancel.disabled=true;if(benchmarkSucceeded)await discover(true);else{invalidateRuntime('Состояние Ollama могло измениться. Обновите список для актуальной диагностики.')}}}
  };
  model.onchange=()=>{controls();renderFit();benchmarkStatus.textContent='Выбрана другая модель. Запустите тест для неё. История измерений сохранена для сравнения.';status.textContent='Модель изменена. Существующий черновик не изменён.'};
  refresh.onclick=()=>{benchmarkHistory.clear();renderBenchmarkHistory();discover()};
@@ -126,7 +131,9 @@
   const text=task.value,revision=editorRevision,selectedModel=model.value;
   if(!text.trim()||new TextEncoder().encode(text).length>8192){status.textContent='Введите задачу до 8192 байт.';return}
   const controller=new AbortController();active=controller;let receivedResponse=false;
-  task.disabled=true;controls();cancel.disabled=false;status.textContent='Локальная модель формирует план…';
+  task.disabled=true;controls();cancel.disabled=false;
+  invalidateRuntime('Выполняется генерация: состояние загруженных моделей может измениться.');
+  status.textContent='Локальная модель формирует план…';
   try{
    const response=await fetch('./plan',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:JSON.stringify({task:text,model:selectedModel}),credentials:'omit',cache:'no-store',signal:controller.signal});
    const data=await response.json();
@@ -139,7 +146,7 @@
    editor.closest('details').open=true;editor.focus();
    status.textContent='Черновик готов ('+selectedModel+'). Проверьте и примените план, затем отдельно запустите сценарий.';
   }catch(e){if(active===controller)status.textContent=controller.signal.aborted?'Ожидание отменено. Модель может завершать запрос на сервере.':String(e.message||e)}
-  finally{if(active===controller){active=null;task.disabled=false;controls();cancel.disabled=true;if(receivedResponse&&!controller.signal.aborted)await discover(true);else{runtimeInventory.clear();runtimeInventoryKnown=false;runtimeStatus.textContent='Состояние Ollama могло измениться. Обновите список для актуальной диагностики.';renderFit()}}}
+  finally{if(active===controller){active=null;task.disabled=false;controls();cancel.disabled=true;if(receivedResponse&&!controller.signal.aborted)await discover(true);else{invalidateRuntime('Состояние Ollama могло измениться. Обновите список для актуальной диагностики.')}}}
  };
  cancel.onclick=()=>{if(active)active.abort()};
 })();
