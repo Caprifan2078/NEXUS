@@ -153,10 +153,16 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#auditPlanPreview")).to_be_focused()
             expect(page.locator("#auditPlanPreviewSteps li")).to_have_text(["Найти текст «hello» (без учёта регистра)."])
             expect(page.locator("#auditPlanPreviewStatus")).to_contain_text("отдельно запустите сценарий")
+            expect(page.locator("#auditRun")).to_be_disabled()
+            expect(page.locator("#auditCurrentPlanStatus")).to_contain_text("точные копии → SHA-256")
+            expect(page.locator("#auditCurrentPlanStatus")).to_contain_text("Запуск заблокирован")
             expect(page.locator("#auditDup")).to_be_checked()
             expect(page.locator("#auditHash")).to_be_checked()
             expect(page.locator("#auditSave")).to_be_disabled()
             page.locator("#auditPlanApply").click()
+            expect(page.locator("#auditRun")).to_be_enabled()
+            expect(page.locator("#auditCurrentPlanStatus")).to_contain_text("поиск «hello»")
+            expect(page.locator("#auditCurrentPlanStatus")).not_to_contain_text("Запуск заблокирован")
             expect(page.locator("#auditDup")).not_to_be_checked()
             expect(page.locator("#auditHash")).not_to_be_checked()
             expect(page.locator("#auditSave")).to_be_disabled()
@@ -185,6 +191,10 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             assert page.locator("#auditPlanText").input_value()=="manual edit"
             expect(page.locator("#auditPlanPreviewStatus")).to_contain_text("Черновик недопустим")
             expect(page.locator("#auditPlanPreviewSteps li")).to_have_count(0)
+            expect(page.locator("#auditRun")).to_be_disabled()
+            page.locator("#auditPlanApply").click()
+            expect(page.locator("#auditPlanStatus")).to_contain_text("План отклонён")
+            expect(page.locator("#auditRun")).to_be_disabled()
             # Cancellation must invalidate previously known runtime telemetry
             # without changing the user-edited draft or applying a plan.
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
@@ -297,6 +307,14 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
                 "Найти текст «"+literal+"» (с учётом регистра)."])
             expect(page.locator("#auditPlanPreview img")).to_have_count(0)
             expect(page.locator("#auditQuery")).to_have_value("hello")
+            expect(page.locator("#auditRun")).to_be_disabled()
+            page.locator("#auditPlanDiscard").click()
+            expect(page.locator("#auditPlanText")).to_have_value("")
+            expect(page.locator("#auditPlanStatus")).to_contain_text("Черновик отброшен")
+            expect(page.locator("#auditRun")).to_be_enabled()
+            expect(page.locator("#auditQuery")).to_have_value("hello")
+            expect(page.locator("#auditDup")).not_to_be_checked()
+            expect(page.locator("#auditHash")).not_to_be_checked()
             assert all(u.startswith(server.origin+"/") for u in requests),requests
             assert not errors,errors
             browser.close()
