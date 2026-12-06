@@ -37,7 +37,7 @@ def diagnose(**kwargs):
         "models":[{"name":item["name"],"sizeBytes":1024,"fit":"headroom"} for item in models],
         "runtimeModels":([{"name":"mock:local","sizeBytes":2048,"sizeKnown":True,
                            "vramBytes":1024**3,"vramKnown":True,"contextLength":4096,"contextKnown":True}]
-                         if benchmark_calls else []),
+                         if benchmark_calls and not model_calls else ([{"name":model_calls[-1],"vramBytes":0,"vramKnown":True}] if model_calls else [])),
         "runtimeModelsKnown":runtime_available,"runtimeNote":"" if runtime_available else "Ollama runtime недоступен",
         "note":"mock",
     }
@@ -123,6 +123,9 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#localPlannerStatus")).to_contain_text("не предложила")
             assert page.locator("#auditPlanText").input_value()==old
             assert model_calls[-1]=="second:local"
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("second:local")
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("0.0 GiB VRAM")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
             page.locator("#localPlannerTask").fill("delayed")
             page.locator("#localPlannerGenerate").click()
             assert entered.wait(3)
