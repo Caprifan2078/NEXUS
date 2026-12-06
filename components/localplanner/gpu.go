@@ -18,6 +18,7 @@ type GPUInfo struct {
 	Name               string `json:"name"`
 	DriverVersion      string `json:"driverVersion,omitempty"`
 	MemoryTotalBytes   uint64 `json:"memoryTotalBytes"`
+	MemoryTotalKnown   bool   `json:"memoryTotalKnown"`
 	MemoryFreeBytes    uint64 `json:"memoryFreeBytes"`
 	MemoryUsedBytes    uint64 `json:"memoryUsedBytes"`
 	MemoryKnown        bool   `json:"memoryKnown"`
@@ -141,12 +142,15 @@ func parseNvidiaSMI(output []byte) ([]GPUInfo, error) {
 				return nil, errors.New("invalid NVIDIA memory metric")
 			}
 		}
+		if totalOK {
+			gpu.MemoryTotalBytes = total
+			gpu.MemoryTotalKnown = true
+		}
 		if totalOK && freeOK && usedOK {
 			if total > 0 && (free > total || used > total) {
 				return nil, errors.New("inconsistent NVIDIA memory metrics")
 			}
 			if total > 0 {
-				gpu.MemoryTotalBytes = total
 				gpu.MemoryFreeBytes = free
 				gpu.MemoryUsedBytes = used
 				gpu.MemoryKnown = true
