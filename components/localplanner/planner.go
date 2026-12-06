@@ -148,7 +148,7 @@ func(c *Client)Models(ctx context.Context)([]string,error){
 }
 
 const formatJSON = `{"type":"object","additionalProperties":false,"required":["schema","steps"],"properties":{"schema":{"const":"nexus-audit-plan-v1"},"steps":{"type":"array","minItems":0,"maxItems":3,"items":{"oneOf":[{"type":"object","additionalProperties":false,"required":["tool"],"properties":{"tool":{"enum":["duplicates","integrity"]}}},{"type":"object","additionalProperties":false,"required":["tool","query","caseSensitive"],"properties":{"tool":{"const":"search"},"query":{"type":"string","minLength":1,"maxLength":160},"caseSensitive":{"type":"boolean"}}}]}}}}`
-const systemPrompt="Translate the user's task into a NEXUS read-only audit plan. Use duplicates for exact duplicate detection, integrity for SHA-256 manifest generation, search for literal text search. Include only explicitly requested operations. For unsupported, destructive, ambiguous or mixed supported/unsupported requests, return empty steps. Never invent a search phrase or add paths, commands or tools. Search is case-insensitive unless explicitly requested. Return JSON only. Do not execute anything. Schema: "+formatJSON
+const systemPrompt="Translate the user's task into a NEXUS read-only audit plan. Use duplicates for exact duplicate detection, integrity for SHA-256 manifest generation, search for literal text search. Include only explicitly requested operations. For unsupported, destructive, ambiguous or mixed supported/unsupported requests, return empty steps. Copy the literal search phrase verbatim from the task. Never invent a search phrase or add paths, commands or tools. Search is case-insensitive unless explicitly requested. Return JSON only. Do not execute anything. Schema: "+formatJSON
 func(c *Client)Generate(ctx context.Context,model,task string)(Plan,error){
  if !validName(model)||!utf8.ValidString(task)||jsTrim(task)==""||len(task)>MaxTask||strings.ContainsRune(task,0){return Plan{},errors.New("invalid model or task")}
  names,e:=c.Models(ctx);if e!=nil{return Plan{},e}
@@ -162,5 +162,9 @@ func(c *Client)Generate(ctx context.Context,model,task string)(Plan,error){
  m,ok:=r["message"].(map[string]any);if !ok||m["role"]!="assistant"{return Plan{},errors.New("invalid model message")}
  if calls,exists:=m["tool_calls"];exists&&calls!=nil{a,ok:=calls.([]any);if !ok||len(a)!=0{return Plan{},errors.New("unexpected tool calls")}}
  text,ok:=m["content"].(string);if !ok{return Plan{},errors.New("missing plan text")}
- return ParsePlan([]byte(text))
+ plan,err:=ParsePlan([]byte(text));if err!=nil{return Plan{},err}
+ for _,step:=range plan.Steps{
+  if step.Tool=="search"&&!strings.Contains(task,step.Query){return Plan{},errors.New("search phrase must appear verbatim in the task")}
+ }
+ return plan,nil
 }
