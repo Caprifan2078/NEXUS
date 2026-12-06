@@ -79,6 +79,7 @@ func TestQueryWindowsDedicatedVideoMemoryUsesD3DKMTAndClosesHandle(t *testing.T)
 				t.Fatalf("unexpected GDI display name: %+v", data.DeviceName)
 			}
 			data.Adapter = 77
+			data.AdapterLUID = d3dkmtLUID{LowPart: 0xD3A0, HighPart: 0}
 			return 0
 		},
 		query: func(data *d3dkmtQueryAdapterInfo, segments *d3dkmtSegmentSizeInfo) uint32 {
@@ -105,12 +106,12 @@ func TestQueryWindowsDedicatedVideoMemoryUsesD3DKMTAndClosesHandle(t *testing.T)
 		},
 	}
 
-	total, known := queryWindowsDedicatedVideoMemory(deviceName, calls)
+	total, known, luid := queryWindowsDedicatedVideoMemory(deviceName, calls)
 	if !opened || !queried || !closed {
 		t.Fatalf("D3DKMT lifecycle incomplete: opened=%v queried=%v closed=%v", opened, queried, closed)
 	}
-	if !known || total != 8*1024*1024*1024 {
-		t.Fatalf("unexpected dedicated video memory: total=%d known=%v", total, known)
+	if !known || total != 8*1024*1024*1024 || luid != "0x00000000_0x0000d3a0" {
+		t.Fatalf("unexpected dedicated video memory: total=%d known=%v luid=%q", total, known, luid)
 	}
 }
 
@@ -121,6 +122,7 @@ func TestQueryWindowsDedicatedVideoMemoryClosesAdapterWhenQueryFails(t *testing.
 	calls := d3dkmtCalls{
 		open: func(data *d3dkmtOpenAdapterFromGDI) uint32 {
 			data.Adapter = 9
+			data.AdapterLUID = d3dkmtLUID{LowPart: 9, HighPart: 0}
 			return 0
 		},
 		query: func(data *d3dkmtQueryAdapterInfo, segments *d3dkmtSegmentSizeInfo) uint32 { return 0xC000000D },
@@ -132,7 +134,7 @@ func TestQueryWindowsDedicatedVideoMemoryClosesAdapterWhenQueryFails(t *testing.
 			return 0
 		},
 	}
-	if total, known := queryWindowsDedicatedVideoMemory(deviceName, calls); known || total != 0 {
+	if total, known, luid := queryWindowsDedicatedVideoMemory(deviceName, calls); known || total != 0 || luid != "0x00000000_0x00000009" {
 		t.Fatalf("failed query must not report memory: total=%d known=%v", total, known)
 	}
 	if !closed {
@@ -157,14 +159,14 @@ func TestQueryWindowsDedicatedVideoMemoryRejectsOpenFailureAndEmptyName(t *testi
 			return 0
 		},
 	}
-	if total, known := queryWindowsDedicatedVideoMemory(deviceName, calls); known || total != 0 {
+	if total, known, luid := queryWindowsDedicatedVideoMemory(deviceName, calls); known || total != 0 || luid != "" {
 		t.Fatalf("empty GDI name must remain unknown: total=%d known=%v", total, known)
 	}
 	if called {
 		t.Fatal("empty GDI name should not call D3DKMT")
 	}
 	deviceName[0] = 'D'
-	if total, known := queryWindowsDedicatedVideoMemory(deviceName, calls); known || total != 0 {
+	if total, known, luid := queryWindowsDedicatedVideoMemory(deviceName, calls); known || total != 0 || luid != "" {
 		t.Fatalf("failed adapter open must remain unknown: total=%d known=%v", total, known)
 	}
 }
@@ -175,13 +177,14 @@ func TestQueryWindowsDedicatedVideoMemoryPreservesKnownZeroForIntegratedGPU(t *t
 	calls := d3dkmtCalls{
 		open: func(data *d3dkmtOpenAdapterFromGDI) uint32 {
 			data.Adapter = 11
+			data.AdapterLUID = d3dkmtLUID{LowPart: 11, HighPart: 1}
 			return 0
 		},
 		query: func(data *d3dkmtQueryAdapterInfo, segments *d3dkmtSegmentSizeInfo) uint32 { return 0 },
 		close: func(data *d3dkmtCloseAdapter) uint32 { return 0 },
 	}
-	total, known := queryWindowsDedicatedVideoMemory(deviceName, calls)
-	if !known || total != 0 {
+	total, known, luid := queryWindowsDedicatedVideoMemory(deviceName, calls)
+	if !known || total != 0 || luid != "0x00000001_0x0000000b" {
 		t.Fatalf("successful zero dedicated VRAM query should be known: total=%d known=%v", total, known)
 	}
 }
