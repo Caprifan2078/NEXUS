@@ -18,8 +18,14 @@ func TestWindowsDisplayAdapterEnumerationIsBoundedAndNameOnly(t *testing.T) {
 		if adapter.Name == "" || len(adapter.Name) > 256 {
 			t.Fatalf("invalid adapter name: %+v", adapter)
 		}
-		if adapter.MemoryKnown || adapter.MemoryTotalBytes != 0 || adapter.MemoryFreeBytes != 0 {
-			t.Fatalf("Windows display enumeration must not invent VRAM: %+v", adapter)
+		if adapter.MemoryKnown && !adapter.MemoryTotalKnown {
+			t.Fatalf("live memory metrics require a known capacity: %+v", adapter)
+		}
+		if !adapter.MemoryTotalKnown && adapter.MemoryTotalBytes != 0 {
+			t.Fatalf("unknown dedicated capacity must remain zero: %+v", adapter)
+		}
+		if !adapter.MemoryKnown && (adapter.MemoryFreeBytes != 0 || adapter.MemoryUsedBytes != 0) {
+			t.Fatalf("D3DKMT capacity must not invent live usage: %+v", adapter)
 		}
 	}
 }
