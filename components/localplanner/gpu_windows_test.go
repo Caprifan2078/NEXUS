@@ -207,7 +207,10 @@ func TestD3DKMTStructuresMatchWindowsABI(t *testing.T) {
 	var query d3dkmtQueryAdapterInfo
 	wantPointerOffset := uintptr(8)
 	wantSizeOffset := wantPointerOffset + unsafe.Sizeof(uintptr(0))
-	wantQuerySize := wantSizeOffset + 8
+	wantQuerySize := wantSizeOffset + unsafe.Sizeof(uint32(0))
+	if remainder := wantQuerySize % unsafe.Alignof(uintptr(0)); remainder != 0 {
+		wantQuerySize += unsafe.Alignof(uintptr(0)) - remainder
+	}
 	if unsafe.Offsetof(query.PrivateDriverData) != wantPointerOffset ||
 		unsafe.Offsetof(query.PrivateDriverDataSize) != wantSizeOffset ||
 		unsafe.Sizeof(query) != wantQuerySize {
