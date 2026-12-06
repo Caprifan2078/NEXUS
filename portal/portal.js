@@ -220,14 +220,14 @@
  const auditInputs=['auditFiles','auditDup','auditHash','auditQuery','auditCase'];
  const auditPlanControls=['auditPlanText','auditPlanApply','auditPlanExport'];
  const draftEditor=$('auditPlanText'),draftApply=$('auditPlanApply');
- const draftPreview=document.createElement('div');draftPreview.id='auditPlanPreview';draftPreview.setAttribute('role','region');draftPreview.setAttribute('aria-label','Предпросмотр черновика');
+ const draftPreview=document.createElement('div');draftPreview.id='auditPlanPreview';draftPreview.tabIndex=-1;draftPreview.setAttribute('role','region');draftPreview.setAttribute('aria-label','Предпросмотр черновика');
  const draftHeading=document.createElement('h3');draftHeading.textContent='Предпросмотр черновика';
  const draftMessage=document.createElement('p');draftMessage.id='auditPlanPreviewStatus';draftMessage.setAttribute('role','status');
  const draftSteps=document.createElement('ol');draftSteps.id='auditPlanPreviewSteps';
- draftPreview.append(draftHeading,draftMessage,draftSteps);draftEditor.closest('label').after(draftPreview);
+ draftPreview.append(draftHeading,draftMessage,draftSteps);draftEditor.closest('label').before(draftPreview);
  function refreshDraftPreview(){
   draftSteps.replaceChildren();
-  draftApply.disabled=true;
+  draftApply.disabled=auditBusy;
   if(!draftEditor.value.trim()){draftMessage.textContent='Вставьте план или сформируйте его с помощью локальной модели.';return}
   try{
    const {plan}=parseAuditPlan(draftEditor.value);
@@ -239,7 +239,6 @@
     draftSteps.append(item);
    }
    draftMessage.textContent='Черновик: '+plan.steps.length+' этап(а). Примените план, затем отдельно запустите сценарий.';
-   draftApply.disabled=auditBusy;
   }catch(e){draftMessage.textContent='Черновик недопустим: '+e.message}
  }
  refreshDraftPreview();
