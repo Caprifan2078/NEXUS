@@ -10,7 +10,8 @@ function validateIntegrityManifest(raw){
  }
  return out;
 }
-async function calculateIntegrity(files,expected=null,progress=()=>{},cancel=()=>false){
+// Only a workflow-owned immutable capture may supply a cached digest.
+async function calculateIntegrity(files,expected=null,progress=()=>{},cancel=()=>false,digestFor=async(_file,bytes)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('')){
  if(!Array.isArray(files)||(files.length<1&&expected===null)||files.length>1000)throw Error('Выберите от 1 до 1000 файлов.');
  if(files.length&&!globalThis.crypto?.subtle)throw Error('SHA-256 недоступен в этом браузере.');
  const seen=new Set();let total=0;
@@ -21,7 +22,7 @@ async function calculateIntegrity(files,expected=null,progress=()=>{},cancel=()=
   if(cancel())throw Error('Проверка отменена.');
   const bytes=await f.arrayBuffer();if(bytes.byteLength!==f.size)throw Error('Размер файла изменился.');
   if(cancel())throw Error('Проверка отменена.');
-  const sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  const sha256=await digestFor(f,bytes);
   if(cancel())throw Error('Проверка отменена.');
   const entry={name:f.name,size:f.size,sha256};manifest.files.push(entry);
   const old=target?.get(f.name);rows.push({...entry,status:target?(old?(old.size===f.size&&old.sha256===sha256?'match':'changed'):'new'):'hashed'});
