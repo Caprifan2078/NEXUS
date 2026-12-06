@@ -108,10 +108,18 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("mock:local")
             expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("second:local")
             assert benchmark_calls==["mock:local","second:local"]
+            comparison=page.locator("#localPlannerComparison")
+            mock_row=comparison.locator("tbody tr").filter(has_text="mock:local")
+            second_row=comparison.locator("tbody tr").filter(has_text="second:local")
+            expect(mock_row.locator("td").nth(0)).to_have_text("120.0 (1 тест.)")
+            expect(second_row.locator("td").nth(0)).to_have_text("120.0 (1 тест.)")
+            expect(second_row.locator("td").nth(1)).to_have_text("Не измерена")
             page.locator("#localPlannerModel").select_option("mock:local")
             runtime_available=False
             page.locator("#localPlannerRefresh").click()
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("Ollama runtime недоступен")
+            expect(mock_row.locator("td").nth(0)).to_have_text("Не измерена")
+            expect(mock_row.locator("td").nth(3)).to_have_text("Неизвестно")
             expect(page.locator("#localPlannerModelFit")).to_contain_text("Состояние загрузки модели неизвестно")
             expect(page.locator("#localPlannerModelFit")).not_to_contain_text("Фактическое выделение Ollama")
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
@@ -199,6 +207,12 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             page.locator("#localPlannerQuality").click()
             expect(page.locator("#localPlannerQualityStatus")).to_contain_text("Точность: 100.0%",timeout=30000)
             assert calls[old_calls:]==[case[3] for case in CASES]
+            expect(second_row.locator("td").nth(1)).to_have_text("100.0% (18/18; ошибок 0)")
+            expect(second_row.locator("td").nth(3)).to_have_text("0.0 GiB")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            page.locator("#localPlannerRefresh").click()
+            expect(second_row.locator("td").nth(1)).to_have_text("Не измерена")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
             assert page.locator("#auditPlanText").input_value()==old_plan
             assert all(u.startswith(server.origin+"/") for u in requests),requests
             assert not errors,errors
