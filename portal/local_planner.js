@@ -6,7 +6,28 @@
  const systemStatus=$('localPlannerSystemStatus'),runtimeStatus=$('localPlannerRuntimeStatus'),modelFit=$('localPlannerModelFit');
  const benchmark=$('localPlannerBenchmark'),benchmarkStatus=$('localPlannerBenchmarkStatus'),benchmarkHistoryStatus=$('localPlannerBenchmarkHistory');
  const quality=$('localPlannerQuality'),qualityStatus=$('localPlannerQualityStatus');
- let active=null,editorRevision=0,discovering=false,inventory=new Map(),runtimeInventory=new Map(),runtimeInventoryKnown=false,benchmarkHistory=new Map();
+ let active=null,editorRevision=0,discovering=false,inventory=new Map(),runtimeInventory=new Map(),runtimeInventoryKnown=false,benchmarkHistory=new Map(),qualityHistory=new Map();
+ const comparison=document.createElement('details');
+ const comparisonTitle=document.createElement('summary');comparisonTitle.textContent='Сравнение локальных моделей';
+ const comparisonHelp=document.createElement('p');comparisonHelp.className='help';comparisonHelp.textContent='Скорость — медиана до 3 запусков; точность — последний завершённый тест. VRAM — снимок текущей загрузки, не пиковый расход. Версии моделей не проверены. Обновление списка сбрасывает историю.';
+ const comparisonWrap=document.createElement('div');comparisonWrap.className='table';comparisonWrap.tabIndex=0;comparisonWrap.setAttribute('role','region');comparisonWrap.setAttribute('aria-label','Таблица сравнения моделей');
+ const comparisonTable=document.createElement('table');comparisonTable.id='localPlannerComparison';
+ const comparisonHead=comparisonTable.createTHead().insertRow();
+ for(const label of ['Модель','Скорость, ток/с','Точность','Размер файла','VRAM (снимок)']){const th=document.createElement('th');th.scope='col';th.textContent=label;comparisonHead.append(th)}
+ const comparisonBody=comparisonTable.createTBody();comparisonWrap.append(comparisonTable);comparison.append(comparisonTitle,comparisonHelp,comparisonWrap);quality.closest('details').after(comparison);
+ function medianSpeed(samples){const values=samples.map(x=>x.tokensPerSecond).sort((a,b)=>a-b),mid=Math.floor(values.length/2);return values.length%2?values[mid]:(values[mid-1]+values[mid])/2}
+ function renderComparison(){
+  comparisonBody.replaceChildren();
+  const names=Array.from(new Set(Array.from(model.options,o=>o.value).filter(Boolean))).sort((a,b)=>a.localeCompare(b));
+  if(!names.length){const cell=comparisonBody.insertRow().insertCell();cell.colSpan=5;cell.textContent='Нет доступных моделей.';return}
+  for(const name of names){
+   const samples=benchmarkHistory.get(name)||[],result=qualityHistory.get(name),item=inventory.get(name),loaded=runtimeInventory.get(name);
+   const vram=!runtimeInventoryKnown?'Неизвестно':!loaded?'Не загружена':loaded.vramKnown===true&&Number.isFinite(loaded.vramBytes)&&loaded.vramBytes>=0?gib(loaded.vramBytes):'Не сообщена';
+   const row=comparisonBody.insertRow(),head=document.createElement('th');head.scope='row';head.textContent=name;row.append(head);
+   const accuracy=result?(100*result.pass/result.total).toFixed(1)+'% ('+result.pass+'/'+result.total+'; ошибок '+result.error+')':'Не измерена';
+   for(const value of [samples.length?medianSpeed(samples).toFixed(1)+' ('+samples.length+' тест.)':'Не измерена',accuracy,item&&Number.isFinite(item.sizeBytes)&&item.sizeBytes>0?gib(item.sizeBytes):'Не указан',vram])row.insertCell().textContent=value;
+  }
+ }
  function controls(){model.disabled=!!active||discovering;refresh.disabled=!!active||discovering;generate.disabled=!!active||discovering||!model.value;benchmark.disabled=!!active||discovering||!model.value;quality.disabled=!!active||discovering||!model.value}
  function gib(bytes){return (bytes/1073741824).toFixed(1)+' GiB'}
  function renderSystem(system,loadedModels,runtimeKnown,runtimeNote){
@@ -42,9 +63,7 @@
  }
  function renderBenchmarkHistory(){
   const entries=Array.from(benchmarkHistory.entries()).map(([name,samples])=>{
-   const values=samples.map(x=>x.tokensPerSecond).sort((a,b)=>a-b);
-   const middle=Math.floor(values.length/2);
-   const median=values.length%2?values[middle]:(values[middle-1]+values[middle])/2;
+   const median=medianSpeed(samples);
    return {name,samples:values.length,median};
   }).sort((a,b)=>b.median-a.median||a.name.localeCompare(b.name));
   if(!entries.length){benchmarkHistoryStatus.textContent='Измерения моделей появятся здесь после тестирования.';return}
@@ -68,7 +87,7 @@
  }
  function invalidateRuntime(message){
   runtimeInventory.clear();runtimeInventoryKnown=false;
-  runtimeStatus.textContent=message;renderFit();
+  runtimeStatus.textContent=message;renderFit();renderComparison();
  }
  async function post(path){
   const response=await fetch('./'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:'{}',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(10000)});
@@ -79,7 +98,7 @@
   if(active||discovering)return;
   discovering=true;const previous=model.value;controls();modelsStatus.textContent='Проверка локальной Ollama…';if(!preserveBenchmark)benchmarkStatus.textContent='Обновление списка: прежний результат измерения сброшен.';
   inventory=new Map();runtimeInventory=new Map();runtimeInventoryKnown=false;
-  runtimeStatus.textContent='Обновление состояния Ollama…';modelFit.textContent='Обновление диагностики…';
+  runtimeStatus.textContent='Обновление состояния Ollama…';modelFit.textContent='Обновление диагностики…';renderComparison();
   try{
    let {response,data}=await post('diagnostics'),rich=response.status!==404;
    if(!rich){({response,data}=await post('models'));systemStatus.textContent='Оборудование не проверяется в этом режиме. Доступен только список моделей.';runtimeStatus.textContent='Этот режим не предоставляет сведения о загруженных моделях.'}
@@ -100,7 +119,7 @@
    modelsStatus.textContent=names.length?'Доступно локальных моделей: '+names.length+'.':'Нет доступных локальных моделей. Установите модель в Ollama и обновите список.';
    renderFit();
   }catch(e){model.replaceChildren(new Option('Выберите модель',''));inventory.clear();runtimeInventory.clear();runtimeInventoryKnown=false;systemStatus.textContent='Не удалось получить диагностику оборудования.';runtimeStatus.textContent='Состояние загруженных моделей недоступно.';modelsStatus.textContent=String(e.message||e);renderFit()}
-  finally{discovering=false;controls()}
+  finally{discovering=false;controls();renderComparison()}
  }
  benchmark.onclick=async()=>{
   if(active||discovering||!model.value)return;
@@ -117,7 +136,7 @@
    if(!data||data.model!==selected||!numeric.every(k=>typeof data[k]==='number'&&Number.isFinite(data[k])&&data[k]>=0)||!Number.isInteger(data.outputTokens)||data.outputTokens<8||data.tokensPerSecond<=0)throw Error('Модель вернула неполные или некорректные метрики.');
    const duration=v=>v<1000?Math.round(v)+' мс':(v/1000).toFixed(2)+' с';
    benchmarkStatus.textContent='Скорость генерации: '+data.tokensPerSecond.toFixed(1)+' токенов/с · вывод: '+data.outputTokens+' токенов за '+duration(data.generationDurationMs)+' · обработка запроса: '+data.promptTokens+' токенов за '+duration(data.promptEvalDurationMs)+' · загрузка модели: '+duration(data.loadDurationMs)+' · полный тест: '+duration(data.totalDurationMs)+'. Результат зависит от прогрева и текущей нагрузки.';
-   const samples=benchmarkHistory.get(selected)||[];samples.push({tokensPerSecond:data.tokensPerSecond});if(samples.length>3)samples.shift();benchmarkHistory.set(selected,samples);renderBenchmarkHistory();
+   const samples=benchmarkHistory.get(selected)||[];samples.push({tokensPerSecond:data.tokensPerSecond});if(samples.length>3)samples.shift();benchmarkHistory.set(selected,samples);renderBenchmarkHistory();renderComparison();
    benchmarkSucceeded=true;
   }catch(e){if(active===controller)benchmarkStatus.textContent=controller.signal.aborted?'Измерение отменено. Модель могла завершать текущий запрос.':String(e.message||e)}
   finally{if(active===controller){active=null;controls();cancel.disabled=true;if(benchmarkSucceeded)await discover(true);else{invalidateRuntime('Состояние Ollama могло измениться. Обновите список для актуальной диагностики.')}}}
@@ -146,7 +165,7 @@
     completed++;progress();
     if(response.status===429||response.status===403||response.status===404)throw Error('Сервер занят или сеанс недоступен. Повторите проверку позже.');
    }
-   if(!controller.signal.aborted&&completed===cases.length){finished=true;progress();qualityStatus.textContent+=' Точность: '+(100*counts.pass/cases.length).toFixed(1)+'%. Версия модели не проверена; это не оценка общего интеллекта.'}
+   if(!controller.signal.aborted&&completed===cases.length){finished=true;qualityHistory.set(selected,{...counts,total:cases.length});renderComparison();progress();qualityStatus.textContent+=' Точность: '+(100*counts.pass/cases.length).toFixed(1)+'%. Версия модели не проверена; это не оценка общего интеллекта.'}
   }catch(e){if(!controller.signal.aborted){progress();qualityStatus.textContent+=' Проверка прервана: '+String(e.message||e)}}
   finally{
    if(active===controller){
@@ -157,8 +176,8 @@
   }
  };
  model.onchange=()=>{controls();renderFit();benchmarkStatus.textContent='Выбрана другая модель. Запустите тест для неё. История измерений сохранена для сравнения.';qualityStatus.textContent='Выбрана другая модель. Запустите проверку качества.';status.textContent='Модель изменена. Существующий черновик не изменён.'};
- refresh.onclick=()=>{benchmarkHistory.clear();renderBenchmarkHistory();discover()};
- controls();discover();
+ refresh.onclick=()=>{benchmarkHistory.clear();qualityHistory.clear();qualityStatus.textContent='История качества сброшена; запустите проверку снова.';renderBenchmarkHistory();renderComparison();discover()};
+ controls();renderComparison();discover();
  editor.addEventListener('input',()=>editorRevision++);
  $('auditPlanApply').addEventListener('click',()=>editorRevision++);
  generate.onclick=async()=>{
