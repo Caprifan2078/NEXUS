@@ -1,0 +1,137 @@
+"""Browser regression for optional planner mode, with no real inference."""
+import json
+import sys
+import threading
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+from local_planner_workspace import WorkspaceServer
+from ollama_plan import SCHEMA, UnsupportedTask
+
+calls=[]
+models=[{"name":"mock:local"},{"name":"second:local"}]
+model_calls=[]
+benchmark_calls=[]
+release=threading.Event()
+entered=threading.Event()
+def benchmark(model, **kwargs):
+    benchmark_calls.append(model)
+    return {
+        "model":model,"totalDurationMs":1200.0,"loadDurationMs":300.0,
+        "promptTokens":18,"promptEvalDurationMs":100.0,"outputTokens":96,
+        "generationDurationMs":800.0,"tokensPerSecond":120.0,"note":"mock",
+    }
+
+def diagnose(**kwargs):
+    return {
+        "system":{"os":"windows","arch":"amd64","cpuThreads":16,"memoryTotalBytes":16*1024**3,
+                 "memoryAvailableBytes":8*1024**3,"memoryKnown":True,
+                 "gpus":[{"vendor":"NVIDIA","name":"Mock RTX","memoryTotalBytes":8*1024**3,
+                          "memoryFreeBytes":6*1024**3,"memoryUsedBytes":2*1024**3,
+                          "memoryKnown":True,"memoryTotalKnown":True,"utilizationKnown":True,"utilizationPercent":20},
+                         {"vendor":"AMD","name":"Mock Radeon","memoryTotalBytes":8*1024**3,
+                          "memoryKnown":False,"memoryTotalKnown":True,"utilizationKnown":False}],
+                 "gpuStatus":"detected","gpuStatusNote":"mock"},
+        "models":[{"name":item["name"],"sizeBytes":1024,"fit":"headroom"} for item in models],
+        "runtimeModels":([{"name":"mock:local","sizeBytes":2048,"sizeKnown":True,
+                           "vramBytes":1024**3,"vramKnown":True,"contextLength":4096,"contextKnown":True}]
+                         if benchmark_calls else []),
+        "runtimeModelsKnown":True,"runtimeNote":"",
+        "note":"mock",
+    }
+
+def generate(task,model,**kwargs):
+    calls.append(task)
+    model_calls.append(model)
+    if task=="unsupported":
+        raise UnsupportedTask("empty")
+    if task=="delayed":
+        entered.set()
+        if not release.wait(5):
+            raise ValueError("fixture timeout")
+    return {"schema":SCHEMA,"steps":[{"tool":"search","query":"hello","caseSensitive":False}]}
+
+with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(models),benchmark=benchmark,diagnose=diagnose) as server:
+    thread=threading.Thread(target=server.serve_forever,daemon=True)
+    thread.start()
+    try:
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch()
+            page=browser.new_page(accept_downloads=True)
+            errors=[]
+            requests=[]
+            page.on("pageerror",lambda e: errors.append(str(e)))
+            page.on("request",lambda r: requests.append(r.url))
+            page.goto(server.url+"#audit")
+            expect(page.locator("#audit")).to_be_visible()
+            expect(page.locator("#localPlannerModel")).to_have_value("mock:local")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            expect(page.locator("#localPlannerSystemStatus")).to_contain_text("Mock RTX")
+            expect(page.locator("#localPlannerSystemStatus")).to_contain_text("выделенная VRAM всего 8.0 GiB, текущая занятость неизвестна")
+            expect(page.locator("#localPlannerSystemStatus")).to_contain_text("mock")
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("сейчас нет загруженных моделей")
+            expect(page.locator("#localPlannerBenchmark")).to_be_enabled()
+            page.locator("#localPlannerBenchmark").click()
+            expect(page.locator("#localPlannerBenchmarkStatus")).to_contain_text("Скорость генерации: 120.0 токенов/с")
+            assert benchmark_calls==["mock:local"]
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("mock:local")
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("VRAM")
+            page.locator("#localPlannerModel").select_option("second:local")
+            page.locator("#localPlannerBenchmark").click()
+            expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("mock:local")
+            expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("second:local")
+            assert benchmark_calls==["mock:local","second:local"]
+            page.locator("#localPlannerModel").select_option("mock:local")
+            page.locator("#auditFiles").set_input_files({"name":"private.txt","mimeType":"text/plain","buffer":b"hello"})
+            page.locator("#localPlannerTask").fill("find hello")
+            page.locator("#localPlannerGenerate").click()
+            expect(page.locator("#localPlannerStatus")).to_contain_text("Черновик готов")
+            assert calls==["find hello"]
+            assert model_calls==["mock:local"]
+            assert json.loads(page.locator("#auditPlanText").input_value())["steps"][0]["tool"]=="search"
+            expect(page.locator("#auditDup")).to_be_checked()
+            expect(page.locator("#auditHash")).to_be_checked()
+            expect(page.locator("#auditSave")).to_be_disabled()
+            page.locator("#auditPlanApply").click()
+            expect(page.locator("#auditDup")).not_to_be_checked()
+            expect(page.locator("#auditHash")).not_to_be_checked()
+            expect(page.locator("#auditSave")).to_be_disabled()
+            page.locator("#auditRun").click()
+            expect(page.locator("#auditSave")).to_be_enabled()
+            with page.expect_download() as d:
+                page.locator("#auditSave").click()
+            report=json.loads(Path(d.value.path()).read_bytes())
+            assert report["steps"][0]["result"]["matchedLines"]==1
+            old=page.locator("#auditPlanText").input_value()
+            page.locator("#localPlannerModel").select_option("second:local")
+            page.locator("#localPlannerTask").fill("unsupported")
+            page.locator("#localPlannerGenerate").click()
+            expect(page.locator("#localPlannerStatus")).to_contain_text("не предложила")
+            assert page.locator("#auditPlanText").input_value()==old
+            assert model_calls[-1]=="second:local"
+            page.locator("#localPlannerTask").fill("delayed")
+            page.locator("#localPlannerGenerate").click()
+            assert entered.wait(3)
+            page.locator("#auditPlanText").fill("manual edit")
+            release.set()
+            expect(page.locator("#localPlannerStatus")).to_contain_text("редактор изменился")
+            assert page.locator("#auditPlanText").input_value()=="manual edit"
+            models.clear()
+            page.locator("#localPlannerRefresh").click()
+            expect(page.locator("#localPlannerModelsStatus")).to_contain_text("Нет доступных")
+            expect(page.locator("#localPlannerGenerate")).to_be_disabled()
+            models.append({"name":"second:local"})
+            page.locator("#localPlannerRefresh").click()
+            expect(page.locator("#localPlannerModelsStatus")).to_contain_text("Доступно локальных моделей: 1")
+            expect(page.locator("#localPlannerModel")).to_have_value("")
+            page.locator("#localPlannerModel").select_option("second:local")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
+            assert all(u.startswith(server.origin+"/") for u in requests),requests
+            assert not errors,errors
+            browser.close()
+    finally:
+        release.set()
+        server.shutdown()
+        thread.join(timeout=3)
+print("PASS optional local planner workspace: explicit execution, errors, stale draft and same-origin requests")

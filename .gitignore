@@ -13,3 +13,6 @@
 
 # Full-text index contains private extracted document content
 *.nxi
+
+# Generated desktop payload
+/desktop/NEXUS.html

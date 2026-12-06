@@ -1,0 +1,126 @@
+"""Exercise the actual native workspace executable with a mock Ollama."""
+import json
+import queue
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+
+calls=[]
+benchmark_calls=[]
+class Ollama(BaseHTTPRequestHandler):
+    def log_message(self,*_):
+        pass
+    def send_json(self,obj):
+        body=json.dumps(obj).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Length",str(len(body)))
+        self.send_header("Content-Type","application/json")
+        self.end_headers()
+        self.wfile.write(body)
+    def do_GET(self):
+        if self.path=="/api/ps":
+            self.send_json({"models":[{"name":"mock:local","size":2048,"size_vram":1024**3,"context_length":4096}]})
+            return
+        if self.path!="/api/tags":
+            self.send_error(404)
+            return
+        self.send_json({"models":[{"name":"mock:local","size":1024,"details":{"parameter_size":"tiny","quantization_level":"Q4"}},{"name":"skip-cloud"}]})
+    def do_POST(self):
+        body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path=="/api/generate":
+            benchmark_calls.append(body)
+            self.send_json({"done":True,"total_duration":1500000000,"load_duration":500000000,
+                "prompt_eval_count":15,"prompt_eval_duration":200000000,
+                "eval_count":96,"eval_duration":800000000})
+            return
+        if self.path!="/api/chat":
+            self.send_error(404)
+            return
+        calls.append(body)
+        self.send_json({"done":True,"done_reason":"stop","message":{"role":"assistant",
+            "content":json.dumps({"schema":"nexus-audit-plan-v1","steps":[{"tool":"search","query":"hello","caseSensitive":False}]})}})
+
+exe=Path(sys.argv[1]).resolve(strict=True)
+planner_exe=Path(sys.argv[2]).resolve(strict=True)
+with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
+    thread=threading.Thread(target=server.serve_forever,daemon=True)
+    thread.start()
+    cli=subprocess.run([str(planner_exe),"-list","-port",str(server.server_port),"-timeout","10"],
+                       capture_output=True,text=True,encoding="utf-8",timeout=15)
+    assert cli.returncode==0,cli.stderr
+    diagnostics=json.loads(cli.stdout)
+    assert diagnostics["system"]["cpuThreads"]>=1
+    assert any(item["name"]=="mock:local" for item in diagnostics["models"])
+    assert diagnostics["runtimeModelsKnown"] is True
+    assert diagnostics["runtimeModels"][0]["vramKnown"] is True
+    assert diagnostics["runtimeModels"][0]["vramBytes"]==1024**3
+    assert diagnostics["runtimeModels"][0]["contextLength"]==4096
+    assert "gpuStatus" in diagnostics["system"] and isinstance(diagnostics["system"]["gpus"],list)
+    cli=subprocess.run([str(planner_exe),"-benchmark","-model","mock:local","-port",str(server.server_port),"-timeout","10"],
+                       capture_output=True,text=True,encoding="utf-8",timeout=15)
+    assert cli.returncode==0,cli.stderr
+    assert json.loads(cli.stdout)["tokensPerSecond"]==120.0
+    assert len(benchmark_calls)==1
+    process=subprocess.Popen([str(exe),"-no-open","-ollama-port",str(server.server_port),"-timeout","10"],
+                             stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf-8")
+    lines=queue.Queue()
+    reader=threading.Thread(target=lambda:lines.put(process.stdout.readline()),daemon=True)
+    reader.start()
+    try:
+        url=lines.get(timeout=10).strip()
+        assert url.startswith("http://127.0.0.1:") and "/session/" in url,url
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch()
+            page=browser.new_page(accept_downloads=True)
+            errors=[]
+            requests=[]
+            page.on("pageerror",lambda e:errors.append(str(e)))
+            page.on("request",lambda r:requests.append(r.url))
+            page.goto(url+"#audit")
+            expect(page.locator("#audit")).to_be_visible()
+            expect(page.locator("#localPlannerModelsStatus")).to_contain_text("Доступно локальных моделей: 1")
+            expect(page.locator("#localPlannerSystemStatus")).to_contain_text("потоков CPU")
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("mock:local")
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("VRAM")
+            expect(page.locator("#localPlannerGenerate")).to_be_disabled()
+            page.locator("#localPlannerModel").select_option("mock:local")
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("Размер файла")
+            page.locator("#localPlannerBenchmark").click()
+            expect(page.locator("#localPlannerBenchmarkStatus")).to_contain_text("Скорость генерации: 120.0 токенов/с")
+            assert len(benchmark_calls)==2 and benchmark_calls[-1]["model"]=="mock:local"
+            expect(page.locator("#localPlannerBenchmarkHistory")).to_contain_text("mock:local")
+            assert benchmark_calls[-1]["options"]["num_predict"]==96
+            assert "find hello" not in json.dumps(benchmark_calls)
+            page.locator("#auditFiles").set_input_files({"name":"private.txt","mimeType":"text/plain","buffer":b"hello"})
+            page.locator("#localPlannerTask").fill("find hello")
+            page.locator("#localPlannerGenerate").click()
+            expect(page.locator("#localPlannerStatus")).to_contain_text("Черновик готов")
+            assert len(calls)==1 and calls[0]["model"]=="mock:local"
+            assert calls[0]["messages"][-1]["content"]=="find hello"
+            assert "private.txt" not in json.dumps(calls)
+            expect(page.locator("#auditSave")).to_be_disabled()
+            page.locator("#auditPlanApply").click()
+            expect(page.locator("#auditSave")).to_be_disabled()
+            page.locator("#auditRun").click()
+            expect(page.locator("#auditSave")).to_be_enabled()
+            with page.expect_download() as d:
+                page.locator("#auditSave").click()
+            report=json.loads(Path(d.value.path()).read_bytes())
+            assert report["steps"][0]["kind"]=="search" and report["steps"][0]["result"]["matchedLines"]==1
+            origin=url.split("/session/")[0]+"/"
+            assert all(u.startswith(origin) for u in requests),requests
+            assert not errors,errors
+            browser.close()
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+        server.shutdown()
+        thread.join(timeout=3)
+print("PASS native EXE workspace and real browser with mock Ollama")
