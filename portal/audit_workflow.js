@@ -22,13 +22,17 @@ async function runLocalAudit(files,options={},progress=()=>{},cancel=()=>false){
  });
  if(query&&(metadata.length>100||bytes>8*1024*1024||metadata.some(f=>f.size>1024*1024)))throw Error('С поиском: до 100 файлов, 1 МиБ на файл, 8 МиБ всего.');
  // Each selected file is captured lazily at most once. Errors are cached too.
- // Consumers receive independent copies, never the canonical captured bytes.
+ // Consumers receive independent copies until the final single-read stage.
+ // Integrity and search read each file once; their last read transfers ownership
+ // of the private snapshot instead of copying it again.
  // This is per-file consistency, not a simultaneous filesystem snapshot.
  const capture={mode:'lazy-per-file',readFiles:0,readFailures:0,bytes:0};
+ let finalSingleRead=false;
  const selected=metadata.map(({name,size},i)=>{
-  let pending;
+  let pending,consumed=false;
   return {name,size,async arrayBuffer(){
    if(cancel())throw Error('Проверка отменена.');
+   if(consumed)throw Error('Снимок файла уже передан последнему этапу.');
    if(!pending){
     pending=(async()=>{
      try{
@@ -43,6 +47,7 @@ async function runLocalAudit(files,options={},progress=()=>{},cancel=()=>false){
    }
    const snapshot=await pending;
    if(cancel())throw Error('Проверка отменена.');
+   if(finalSingleRead){consumed=true;pending=undefined;return snapshot}
    return snapshot.slice(0);
   }};
  });
@@ -61,6 +66,7 @@ async function runLocalAudit(files,options={},progress=()=>{},cancel=()=>false){
  const report={schema:'nexus-local-audit-v1',selection:metadata.map((f,i)=>({index:i+1,...f})),options:{duplicates,integrity,query,caseSensitive},capture,steps:[]};
  for(const [index,kind] of steps.entries()){
   if(cancel())return null;
+  finalSingleRead=index===steps.length-1&&(kind==='integrity'||kind==='search');
   const notify=(n,total,phase)=>{if(!cancel())progress({kind,step:index+1,steps:steps.length,n,total,phase:phase||'read'})};
   notify(0,selected.length,'start');
   try{
