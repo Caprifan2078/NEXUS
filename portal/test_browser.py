@@ -414,6 +414,34 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert perf["second"]["steps"][0]["result"]["duplicateCopies"]==0
     assert perf["second"]["steps"][1]["result"]["manifest"]["files"][1]["sha256"]==hashlib.sha256(b"world").hexdigest()
     assert perf["second"]["steps"][2]["result"]["matchedLines"]==1
+    # A final single-read stage can consume its private snapshot without
+    # another full-size copy. Earlier stages must still see immutable data.
+    ownership=page.evaluate("""async()=>{
+      const original=ArrayBuffer.prototype.slice;
+      let copies=0,reads=0;
+      ArrayBuffer.prototype.slice=function(...args){
+        if(this.byteLength===1024)copies++;
+        return original.apply(this,args);
+      };
+      const data=new Uint8Array(1024);data.fill(65);
+      const files=[{name:'a.txt',size:data.length,async arrayBuffer(){reads++;return data.buffer}}];
+      try{
+        const single=await runLocalAudit(files,{duplicates:false,integrity:true});
+        const singleCounts={copies,reads};
+        copies=0;reads=0;data.fill(65);
+        const combined=await runLocalAudit(files,{duplicates:false,integrity:true,query:'AAAA'},
+          p=>{if(p.kind==='integrity'&&p.n===1)data.fill(66)});
+        const combinedCounts={copies,reads};
+        return {single,combined,singleCounts,combinedCounts};
+      }finally{ArrayBuffer.prototype.slice=original}
+    }""")
+    assert ownership["singleCounts"]=={"copies":1,"reads":1}
+    assert ownership["combinedCounts"]=={"copies":2,"reads":1}
+    for report in (ownership["single"],ownership["combined"]):
+        assert report["status"]=="success"
+        assert report["steps"][0]["result"]["manifest"]["files"][0]["sha256"]==hashlib.sha256(b"A"*1024).hexdigest()
+    assert ownership["combined"]["steps"][1]["result"]["matchedLines"]==1
+
 
     page.locator("#auditFiles").set_input_files([{"name":"same.txt","mimeType":"text/plain","buffer":b"hello"},{"name":"same.txt","mimeType":"text/plain","buffer":b"hello"}])
     expect(page.locator("#auditSave")).to_be_disabled()
