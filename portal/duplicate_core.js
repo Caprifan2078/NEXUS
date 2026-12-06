@@ -8,7 +8,9 @@ function sameBytes(a,b){
  for(let i=words*4;i<a.length;i++)if(a[i]!==b[i])return false;
  return true;
 }
-async function scanExactDuplicates(files,progress=()=>{},cancel=()=>false){
+// The optional digest provider is internal to the audit workflow and may only
+// reuse digests of its immutable per-file captures. Standalone scans rehash.
+async function scanExactDuplicates(files,progress=()=>{},cancel=()=>false,digestFor=async(_file,bytes)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('')){
  if(!Array.isArray(files)||files.length<1||files.length>1000)throw Error('Выберите от 1 до 1000 файлов.');
  if(!globalThis.crypto?.subtle)throw Error('SHA-256 недоступен. Откройте портал локально в современном браузере.');
  const jobs=files.map((f,i)=>{
@@ -25,7 +27,7 @@ async function scanExactDuplicates(files,progress=()=>{},cancel=()=>false){
   if(cancel())throw Error('Проверка отменена.');
   const bytes=new Uint8Array(await j.file.arrayBuffer());if(bytes.length!==j.size)throw Error('Размер файла изменился.');
   if(cancel())throw Error('Проверка отменена.');
-  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  const digest=await digestFor(j.file,bytes);
   if(cancel())throw Error('Проверка отменена.');
   const key=j.size+':'+digest;
   if(!groups.has(key))groups.set(key,{sha256:digest,size:j.size,entries:[]});
@@ -43,7 +45,7 @@ async function scanExactDuplicates(files,progress=()=>{},cancel=()=>false){
   const first=new Uint8Array(await group.entries[0].file.arrayBuffer());
   if(first.length!==group.size)throw Error('Размер файла изменился.');
   if(cancel())throw Error('Проверка отменена.');
-  const confirmed=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',first)),b=>b.toString(16).padStart(2,'0')).join('');
+  const confirmed=await digestFor(group.entries[0].file,first);
   if(confirmed!==group.sha256)throw Error('Содержимое файла изменилось. Повторите проверку.');
   if(cancel())throw Error('Проверка отменена.');
   progress(++verified,verificationTotal,'verify');
