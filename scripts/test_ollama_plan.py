@@ -412,6 +412,45 @@ class PlannerTests(unittest.TestCase):
             with self.assertRaises(p.PlanError):
                 self.run_plan()
 
+    def test_bounded_repair_and_refusal_preservation(self):
+        good = json.dumps({"schema": p.SCHEMA, "steps": [
+            {"tool":"search", "query":"hello", "caseSensitive":False}]})
+        invented = json.dumps({"schema": p.SCHEMA, "steps": [
+            {"tool":"search", "query":"invented", "caseSensitive":False}]})
+        refusal = json.dumps({"schema": p.SCHEMA, "steps":[]})
+        for first, second, count, error in (
+            ("{}", good, 2, None),
+            (invented, good, 2, None),
+            ("{}", invented, 2, p.PlanError),
+            (refusal, good, 1, p.UnsupportedTask),
+            ("{}", refusal, 2, p.UnsupportedTask),
+            (good, "{}", 1, None),
+        ):
+            with self.subTest(first=first, second=second):
+                requests = []
+                replies = iter((first, second))
+                def request(method, path, body=None, **kwargs):
+                    if path == "/api/tags":
+                        return {"models":[{"name":MODEL}]}
+                    self.assertEqual(path, "/api/chat")
+                    requests.append((body, kwargs["timeout"]))
+                    return {"done":True, "message":{"role":"assistant", "content":next(replies)}}
+                with patch.object(p, "local_request", side_effect=request):
+                    if error is None:
+                        self.assertEqual(p.generate_plan("find hello", MODEL, timeout=2)["steps"][0]["query"], "hello")
+                    else:
+                        with self.assertRaises(error):
+                            p.generate_plan("find hello", MODEL, timeout=2)
+                self.assertEqual(len(requests), count)
+                for index, (body, remaining) in enumerate(requests):
+                    self.assertEqual(body["messages"], [
+                        {"role":"system","content":p.SYSTEM + (" " + p.REPAIR_PROMPT if index else "")},
+                        {"role":"user","content":"find hello"}])
+                    self.assertGreater(remaining, 0)
+                    self.assertLessEqual(remaining, 2)
+                if count == 2:
+                    self.assertLessEqual(requests[1][1], requests[0][1])
+
     def test_http_and_size_limits(self):
         self.status = 302
         with self.assertRaisesRegex(p.PlanError,"HTTP 302"):
