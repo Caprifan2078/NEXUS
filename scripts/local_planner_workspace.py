@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import ollama_plan as planner
+from planner_quality import CASES, corpus_digest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -22,7 +23,7 @@ from portal.bundle import bundle
 MAX_BODY = 16 * 1024
 PANEL = """<div class="panel-title"><h3>Локальный ИИ-планировщик</h3></div>
 <p class="help">Только текст задачи отправляется локальной модели. Файлы не передаются. План не запускается автоматически.</p>
-<div class="row"><label>Локальная модель<select id="localPlannerModel"><option value="">Выберите модель</option></select></label><button id="localPlannerRefresh" class="secondary">Обновить список</button></div><p id="localPlannerModelsStatus" role="status"></p><details id="localPlannerDiagnostics"><summary>Совместимость и оборудование</summary><p id="localPlannerSystemStatus" role="status">Проверка оборудования…</p><p id="localPlannerRuntimeStatus" role="status">Проверка загруженных моделей Ollama…</p><p id="localPlannerModelFit" role="status">Выберите модель для оценки.</p><p class="help">Оценка RAM по размеру файла ориентировочная. NVIDIA VRAM читается через nvidia-smi; Linux может сообщать доступные метрики AMD/Intel через DRM sysfs. Windows D3DKMT может сообщить объём выделенной видеопамяти адаптера, но не текущую занятость. Фактическое выделение VRAM и контекст загруженных моделей доступны через Ollama. Отсутствие телеметрии не означает отсутствие GPU.</p></details><div class="row"><button id="localPlannerBenchmark" class="secondary" disabled>Измерить скорость</button></div><p id="localPlannerBenchmarkStatus" role="status">По нажатию отправляется только фиксированный запрос — не ваша задача и не файлы. Генерация ограничена 96 токенами; возможна временная нагрузка на ПК.</p><p id="localPlannerBenchmarkHistory" role="status">Измерения моделей появятся здесь после тестирования.</p><label>Задача для ИИ<textarea id="localPlannerTask" maxlength="8192" placeholder="Например: найди дубликаты и слово договор"></textarea></label>
+<div class="row"><label>Локальная модель<select id="localPlannerModel"><option value="">Выберите модель</option></select></label><button id="localPlannerRefresh" class="secondary">Обновить список</button></div><p id="localPlannerModelsStatus" role="status"></p><details id="localPlannerDiagnostics"><summary>Совместимость и оборудование</summary><p id="localPlannerSystemStatus" role="status">Проверка оборудования…</p><p id="localPlannerRuntimeStatus" role="status">Проверка загруженных моделей Ollama…</p><p id="localPlannerModelFit" role="status">Выберите модель для оценки.</p><p class="help">Оценка RAM по размеру файла ориентировочная. NVIDIA VRAM читается через nvidia-smi; Linux может сообщать доступные метрики AMD/Intel через DRM sysfs. Windows D3DKMT может сообщить объём выделенной видеопамяти адаптера, но не текущую занятость. Фактическое выделение VRAM и контекст загруженных моделей доступны через Ollama. Отсутствие телеметрии не означает отсутствие GPU.</p></details><div class="row"><button id="localPlannerBenchmark" class="secondary" disabled>Измерить скорость</button></div><p id="localPlannerBenchmarkStatus" role="status">По нажатию отправляется только фиксированный запрос — не ваша задача и не файлы. Генерация ограничена 96 токенами; возможна временная нагрузка на ПК.</p><p id="localPlannerBenchmarkHistory" role="status">Измерения моделей появятся здесь после тестирования.</p><details><summary>Качество ответов ИИ</summary><p class="help">18 фиксированных задач RU/EN. Проверка не читает файлы и не изменяет план. Возможна длительная нагрузка. Результат относится к выбранному имени модели, без проверки её версии.</p><div class="row"><button id="localPlannerQuality" class="secondary" disabled>Проверить качество</button></div><p id="localPlannerQualityStatus" role="status">Тест ещё не запускался.</p></details><label>Задача для ИИ<textarea id="localPlannerTask" maxlength="8192" placeholder="Например: найди дубликаты и слово договор"></textarea></label>
 <div class="row"><button id="localPlannerGenerate" disabled>Сформировать план</button><button id="localPlannerCancel" class="secondary" disabled>Отмена ожидания</button></div>
 <p id="localPlannerStatus" role="status"></p>"""
 
@@ -33,7 +34,10 @@ def workspace_html(token):
     marker = '<label>Файлы<input id="auditFiles"'
     if html.count(marker) != 1:
         raise ValueError("Unexpected audit panel")
-    script = "const NEXUS_PLANNER_SESSION=" + json.dumps(token) + ";\n" + (ROOT / "portal/local_planner.js").read_text(encoding="utf-8")
+    quality = json.dumps({"cases": CASES, "corpusSha256": corpus_digest()}, ensure_ascii=True, separators=(",", ":"))
+    script = ("const NEXUS_PLANNER_SESSION=" + json.dumps(token) + ";\n"
+              + "const NEXUS_QUALITY_CORPUS=" + quality + ";\n"
+              + (ROOT / "portal/local_planner.js").read_text(encoding="utf-8"))
     if "</script" in script.lower() or "<!--" in script:
         raise ValueError("Unsafe script delimiter")
     digest = base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode("ascii")
