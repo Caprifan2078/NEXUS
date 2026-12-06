@@ -185,10 +185,17 @@ func windowsAdaptersHaveDedicatedMemory(adapters []GPUInfo) bool {
 
 func windowsGPUResult(gpus, adapters []GPUInfo, status, note string) ([]GPUInfo, string, string) {
 	hasCapacity := windowsAdaptersHaveDedicatedMemory(adapters)
+	hasAdditionalCapacity := false
+	for _, adapter := range adapters {
+		if adapter.Vendor != "NVIDIA" && adapter.MemoryTotalKnown {
+			hasAdditionalCapacity = true
+			break
+		}
+	}
 	if len(gpus) > 0 {
 		combined := mergeGPUAdapters(gpus, adapters)
 		if len(combined) > len(gpus) {
-			if hasCapacity {
+			if hasAdditionalCapacity {
 				return combined, "detected", "NVIDIA VRAM и текущая занятость измеряются через nvidia-smi; выделенная память дополнительных адаптеров получена через Windows D3DKMT, текущая занятость для них неизвестна."
 			}
 			return combined, "detected", "NVIDIA VRAM измеряется через nvidia-smi; дополнительные адаптеры обнаружены через Windows Display Devices без догадок о VRAM."
