@@ -91,9 +91,15 @@ func TestReadLinuxDRMGPUsAtRejectsContradictoryMetricsAndVirtualEntries(t *testi
 	if len(gpus) != 3 {
 		t.Fatalf("connector or malformed entries were included: %+v", gpus)
 	}
+	if !gpus[0].MemoryTotalKnown || gpus[0].MemoryTotalBytes != 1024 {
+		t.Fatalf("valid capacity should survive contradictory usage: %+v", gpus[0])
+	}
+	if gpus[1].MemoryTotalKnown || gpus[2].MemoryTotalKnown {
+		t.Fatalf("malformed and overflowing capacity must remain unknown: %+v", gpus[1:])
+	}
 	for _, gpu := range gpus {
 		if gpu.MemoryKnown || gpu.UtilizationKnown {
-			t.Fatalf("contradictory or malformed metrics must remain unknown: %+v", gpu)
+			t.Fatalf("contradictory or malformed live metrics must remain unknown: %+v", gpu)
 		}
 	}
 }
