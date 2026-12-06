@@ -75,6 +75,54 @@ class PlannerQualityTests(unittest.TestCase):
         self.assertEqual(by_id["en-case"], "wrong_plan")
         self.assertEqual(report["byCategory"]["refusal"]["pass"], 2)
 
+    def test_digest_validation(self):
+        for value in ("a"*64, "sha256:"+"A"*64):
+            self.assertEqual(q.model_digest({"digest": value}), "a"*64)
+        for value in (None, 42, "a"*63, "g"*64, "sha512:"+"a"*64):
+            self.assertIsNone(q.model_digest({"digest": value}))
+        self.assertIsNone(q.model_digest({}))
+
+    def test_report_records_boundary_identity_and_implementation(self):
+        with patch.object(q, "implementation_digests", return_value={"planner_quality.py": "b"*64}):
+            for entry, status, digest in (
+                ({"digest": "a"*64}, "matched_at_boundaries", "a"*64),
+                ({}, "unknown", None),
+            ):
+                lookup_calls = []
+                def lookup(model, **kwargs):
+                    lookup_calls.append((model, kwargs))
+                    return entry
+                result = q.evaluate_installed("test:local", lookup=lookup, generate=self.oracle)
+                self.assertEqual(len(lookup_calls), 2)
+                self.assertEqual(lookup_calls[0], lookup_calls[1])
+                self.assertEqual(result["modelDigest"], digest)
+                self.assertEqual(result["modelIdentityStatus"], status)
+                self.assertEqual(result["implementationSha256"], {"planner_quality.py": "b"*64})
+                self.assertEqual(result["summary"]["pass"], 18)
+
+    def test_changed_identity_rejects_report(self):
+        for before, after in (
+            ({"digest": "a"*64}, {"digest": "b"*64}),
+            ({"digest": "a"*64}, {}),
+            ({}, {"digest": "a"*64}),
+        ):
+            entries = iter((before, after))
+            with self.assertRaisesRegex(PlanError, "Model digest changed"):
+                q.evaluate_installed("test:local", lookup=lambda *a, **k: next(entries),
+                                     generate=self.oracle)
+
+    def test_changed_implementation_rejects_report(self):
+        with patch.object(q, "implementation_digests", side_effect=[{"a":"1"}, {"a":"2"}]):
+            with self.assertRaisesRegex(PlanError, "implementation changed"):
+                q.evaluate_installed("test:local", lookup=lambda *a, **k: {"digest":"a"*64},
+                                     generate=self.oracle)
+
+    def test_real_implementation_fingerprints_are_complete(self):
+        result = q.implementation_digests()
+        self.assertEqual(set(result), {"planner_quality.py", "ollama_plan.py"})
+        for value in result.values():
+            self.assertRegex(value, r"^[0-9a-f]{64}$")
+
     def test_all_transport_errors_score_zero(self):
         def generate(*args, **kwargs):
             raise PlanError("offline")
