@@ -30,18 +30,71 @@
     runtimeState,vramBytes:vramKnown?loaded.vramBytes:null};
   });
  }
+ function validateSavedComparison(report){
+  const valid=(condition)=>{if(!condition)throw Error('Некорректный формат отчёта сравнения.')};
+  const object=(value,keys)=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
+  const timestamp=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
+  const uint=value=>Number.isSafeInteger(value)&&value>=0;
+  const positive=value=>typeof value==='number'&&Number.isFinite(value)&&value>0;
+  valid(object(report,['schema','exportedAt','corpusSha256','modelIdentityStatus','runtimeObservedAt','models','note']));
+  valid(report.schema==='nexus-model-comparison-v1'&&report.modelIdentityStatus==='unverified_names'&&timestamp(report.exportedAt)&&/^[a-f0-9]{64}$/.test(report.corpusSha256)&&typeof report.corpusSha256==='string');
+  valid(report.runtimeObservedAt===null||timestamp(report.runtimeObservedAt));
+  valid(typeof report.note==='string'&&report.note.length<=512&&Array.isArray(report.models)&&report.models.length>0&&report.models.length<=512);
+  const names=new Set();
+  for(const entry of report.models){
+   valid(object(entry,['model','speed','quality','sizeBytes','runtimeState','vramBytes']));
+   valid(typeof entry.model==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:\/-]{0,127}$/.test(entry.model)&&!names.has(entry.model));names.add(entry.model);
+   valid(entry.sizeBytes===null||uint(entry.sizeBytes)&&entry.sizeBytes>0);
+   valid(['unknown','unloaded','unreported','reported'].includes(entry.runtimeState));
+   valid(entry.runtimeState==='reported'?uint(entry.vramBytes):entry.vramBytes===null);
+   valid((entry.runtimeState==='unknown')===(report.runtimeObservedAt===null));
+   if(entry.speed!==null){
+    const s=entry.speed;valid(object(s,['samples','medianTokensPerSecond'])&&Array.isArray(s.samples)&&s.samples.length>=1&&s.samples.length<=3&&s.samples.every(positive)&&positive(s.medianTokensPerSecond));
+    valid(s.medianTokensPerSecond===medianSpeed(s.samples.map(tokensPerSecond=>({tokensPerSecond}))));
+   }
+   if(entry.quality!==null){
+    const q=entry.quality;valid(object(q,['pass','wrong','refusal','error','total','accuracyPercent'])&&['pass','wrong','refusal','error','total'].every(k=>uint(q[k]))&&q.total>0&&q.total<=10000&&q.pass+q.wrong+q.refusal+q.error===q.total&&q.accuracyPercent===100*q.pass/q.total);
+    if(report.corpusSha256===NEXUS_QUALITY_CORPUS.corpusSha256)valid(q.total===NEXUS_QUALITY_CORPUS.cases.length);
+   }
+  }
+  valid(report.models.some(r=>r.speed||r.quality));return report;
+ }
+ const savedDetails=document.createElement('details'),savedTitle=document.createElement('summary');savedTitle.textContent='Открыть сохранённое сравнение';
+ const savedLabel=document.createElement('label');savedLabel.textContent='Файл отчёта JSON (до 256 КиБ)';
+ const savedInput=document.createElement('input');savedInput.id='localPlannerComparisonImport';savedInput.type='file';savedInput.accept='.json,application/json';savedLabel.append(savedInput);
+ const savedStatus=document.createElement('p');savedStatus.id='localPlannerComparisonImportStatus';savedStatus.setAttribute('role','status');savedStatus.textContent='Архивный отчёт не заменяет текущие измерения. Данные не проверены на подлинность.';
+ const savedWrap=document.createElement('div');savedWrap.className='table';savedWrap.tabIndex=0;savedWrap.setAttribute('role','region');savedWrap.setAttribute('aria-label','Архивное сравнение моделей');
+ const savedTable=document.createElement('table');savedTable.id='localPlannerSavedComparison';const savedHead=savedTable.createTHead().insertRow();
+ for(const label of ['Модель','Скорость, ток/с','Точность','Размер файла','VRAM (архив)']){const th=document.createElement('th');th.scope='col';th.textContent=label;savedHead.append(th)}
+ const savedBody=savedTable.createTBody();savedWrap.append(savedTable);savedWrap.hidden=true;
+ savedDetails.append(savedTitle,savedLabel,savedStatus,savedWrap);comparison.after(savedDetails);
+ let importRevision=0;
+ savedInput.onchange=async()=>{
+  const revision=++importRevision,file=savedInput.files[0];savedBody.replaceChildren();savedWrap.hidden=true;
+  if(!file){savedStatus.textContent='Отчёт не выбран.';return}
+  savedStatus.textContent='Чтение локального отчёта…';
+  try{
+   if(file.size>256*1024)throw Error('Файл превышает 256 КиБ.');
+   const raw=await file.text();if(revision!==importRevision)return;
+   const report=validateSavedComparison(JSON.parse(raw));
+   for(const entry of report.models)appendComparisonRow(savedBody,entry);
+   savedWrap.hidden=false;
+   savedStatus.textContent='Архив от '+report.exportedAt+' · VRAM: '+(report.runtimeObservedAt||'нет снимка')+' · '+(report.corpusSha256===NEXUS_QUALITY_CORPUS.corpusSha256?'совпадает набор заданий':'другой набор заданий; точность напрямую не сравнивать')+'. Данные и версии моделей не подтверждены.';
+  }catch(e){if(revision===importRevision)savedStatus.textContent='Не удалось открыть отчёт: '+String(e.message||e)}
+ };
+ function appendComparisonRow(body,entry){
+  const {model:name,speed,quality:result,sizeBytes,runtimeState,vramBytes}=entry;
+  const vram=runtimeState==='reported'?gib(vramBytes):({unknown:'Неизвестно',unloaded:'Не загружена',unreported:'Не сообщена'})[runtimeState];
+  const row=body.insertRow(),head=document.createElement('th');head.scope='row';head.textContent=name;row.append(head);
+  const accuracy=result?result.accuracyPercent.toFixed(1)+'% ('+result.pass+'/'+result.total+'; ошибок '+result.error+')':'Не измерена';
+  for(const value of [speed?speed.medianTokensPerSecond.toFixed(1)+' ('+speed.samples.length+' тест.)':'Не измерена',accuracy,sizeBytes!==null?gib(sizeBytes):'Не указан',vram])row.insertCell().textContent=value;
+ }
  function renderComparison(){
   comparisonBody.replaceChildren();
   const rows=comparisonRows();
   comparisonExport.disabled=!!active||discovering||!rows.some(r=>r.speed||r.quality);
   if(!rows.length){const cell=comparisonBody.insertRow().insertCell();cell.colSpan=5;cell.textContent='Нет доступных моделей.';return}
-  for(const entry of rows){
-   const {model:name,speed,quality:result,sizeBytes,runtimeState,vramBytes}=entry;
-   const vram=runtimeState==='reported'?gib(vramBytes):({unknown:'Неизвестно',unloaded:'Не загружена',unreported:'Не сообщена'})[runtimeState];
-   const row=comparisonBody.insertRow(),head=document.createElement('th');head.scope='row';head.textContent=name;row.append(head);
-   const accuracy=result?result.accuracyPercent.toFixed(1)+'% ('+result.pass+'/'+result.total+'; ошибок '+result.error+')':'Не измерена';
-   for(const value of [speed?speed.medianTokensPerSecond.toFixed(1)+' ('+speed.samples.length+' тест.)':'Не измерена',accuracy,sizeBytes!==null?gib(sizeBytes):'Не указан',vram])row.insertCell().textContent=value;
-  }
+  for(const entry of rows)appendComparisonRow(comparisonBody,entry);
  }
  comparisonExport.onclick=()=>{
   if(comparisonExport.disabled||active||discovering)return;
