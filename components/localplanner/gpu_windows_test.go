@@ -9,7 +9,7 @@ import (
 	"unsafe"
 )
 
-func TestWindowsDisplayAdapterEnumerationIsBoundedAndNameOnly(t *testing.T) {
+func TestWindowsDisplayAdapterEnumerationIsBoundedAndCapacityOnly(t *testing.T) {
 	adapters := windowsDisplayAdapters(context.Background())
 	if len(adapters) > 32 {
 		t.Fatalf("enumerated %d adapters; cap is 32", len(adapters))
@@ -18,8 +18,8 @@ func TestWindowsDisplayAdapterEnumerationIsBoundedAndNameOnly(t *testing.T) {
 		if adapter.Name == "" || len(adapter.Name) > 256 {
 			t.Fatalf("invalid adapter name: %+v", adapter)
 		}
-		if adapter.MemoryKnown && !adapter.MemoryTotalKnown {
-			t.Fatalf("live memory metrics require a known capacity: %+v", adapter)
+		if adapter.MemoryKnown || adapter.UtilizationKnown {
+			t.Fatalf("D3DKMT capacity query must not invent live usage: %+v", adapter)
 		}
 		if !adapter.MemoryTotalKnown && adapter.MemoryTotalBytes != 0 {
 			t.Fatalf("unknown dedicated capacity must remain zero: %+v", adapter)
