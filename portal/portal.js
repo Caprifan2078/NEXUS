@@ -297,7 +297,33 @@
   if(issues.length)table('auditIssueRows',['Этап','№ файла','Файл','Причина'],issues);
   else issueTable.replaceChildren();
  }
- function clearAudit(){auditResult=null;$('auditSave').disabled=true;$('auditRows').replaceChildren();auditIssues.hidden=true;auditIssues.open=false;issueTable.replaceChildren();issueSummary.textContent='Ошибки и пропущенные файлы'}
+ const auditDetails=document.createElement('div');auditDetails.id='auditResultDetails';auditIssues.after(auditDetails);
+ // Keep the DOM bounded; the full report remains in auditResult for JSON export.
+ const auditPreviewLimit=100;
+ function addAuditDetail(kind,heading,columns,rows,extra=''){
+  const details=document.createElement('details');details.id='auditDetail-'+kind;
+  const summary=document.createElement('summary');summary.textContent=heading+' ('+rows.length+')';
+  const info=document.createElement('p');info.className='help';
+  info.textContent=(rows.length>auditPreviewLimit?'Первые '+auditPreviewLimit+' из '+rows.length+' строк. Остальные доступны в JSON. ':rows.length?'Все доступные строки. ':'Нет доступных строк. ')+extra;
+  const root=document.createElement('div');root.id='auditDetailRows-'+kind;root.className='table';
+  details.append(summary,info,root);auditDetails.append(details);
+  let rendered=false;
+  details.addEventListener('toggle',()=>{
+   if(!details.open||rendered||!details.isConnected)return;
+   table(root.id,columns,rows.slice(0,auditPreviewLimit));rendered=true;
+  });
+ }
+ function renderAuditDetails(report){
+  auditDetails.replaceChildren();
+  for(const step of report.steps){
+   const r=step.result;if(!r)continue;
+   const warning=step.status==='success'?'':'Этап выполнен не полностью. ';
+   if(step.kind==='duplicates')addAuditDetail('duplicates','Подтверждённые копии',['Группа','№ файла','Файл','Байт'],r.groups.flatMap((g,i)=>g.files.map(f=>[i+1,f.index+1,f.name,g.size])),warning+'Ни один файл не удалён.');
+   if(step.kind==='integrity')addAuditDetail('integrity','Контрольные суммы',['Файл','Байт','SHA-256'],r.manifest.files.map(f=>[f.name,f.size,f.sha256]),warning);
+   if(step.kind==='search')addAuditDetail('search','Найденные строки',['№ файла','Файл','Строка','Столбец','Фрагмент'],r.rows.map(f=>[f.fileIndex,f.file,f.line,f.column,f.snippet]),warning+(r.truncated?'Всего совпавших строк: '+r.matchedLines+'. Сам отчёт содержит только '+r.shown+' фрагментов.':''));
+  }
+ }
+ function clearAudit(){auditDetails.replaceChildren();auditResult=null;$('auditSave').disabled=true;$('auditRows').replaceChildren();auditIssues.hidden=true;auditIssues.open=false;issueTable.replaceChildren();issueSummary.textContent='Ошибки и пропущенные файлы'}
  for(const id of auditInputs)$(id).addEventListener('input',()=>{auditGeneration++;clearAudit();$('auditStatus').textContent='Параметры изменились.';refreshCurrentPlan()});
  $('auditCancel').onclick=()=>{auditGeneration++;clearAudit();$('auditStatus').textContent='Отмена…'};
  $('auditRun').onclick=async()=>{
@@ -319,7 +345,7 @@
     if(r&&s.kind==='search')detail='Совпадений: '+r.matchedLines+'; пропущено: '+r.skipped.length+'; фрагментов: '+r.shown;
     return [auditLabels[s.kind],auditStates[s.status],detail];
    }));
-   renderAuditIssues(report);
+   renderAuditIssues(report);renderAuditDetails(report);
    $('auditStatus').textContent='Сценарий: '+auditStates[report.status]+'. Файлов: '+report.selection.length+'; прочитано: '+report.capture.readFiles+'; ошибок чтения: '+report.capture.readFailures+'. Подробности в JSON.';
    $('auditSave').disabled=false;
   }catch(e){if(current())$('auditStatus').textContent=e.message}
