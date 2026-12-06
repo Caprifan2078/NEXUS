@@ -46,7 +46,7 @@ func TestReadLinuxDRMGPUsAtReportsAMDVRAMAndIntelUnknownMemory(t *testing.T) {
 	if amd.Vendor != "AMD" || amd.Name != "AMD Radeon RX Test" {
 		t.Fatalf("unexpected AMD identity: %+v", amd)
 	}
-	if !amd.MemoryKnown || amd.MemoryTotalBytes != 8*1024*1024*1024 ||
+	if !amd.MemoryKnown || !amd.MemoryTotalKnown || amd.MemoryTotalBytes != 8*1024*1024*1024 ||
 		amd.MemoryUsedBytes != 2*1024*1024*1024 || amd.MemoryFreeBytes != 6*1024*1024*1024 {
 		t.Fatalf("incorrect AMD VRAM: %+v", amd)
 	}
@@ -57,7 +57,7 @@ func TestReadLinuxDRMGPUsAtReportsAMDVRAMAndIntelUnknownMemory(t *testing.T) {
 	if intel.Vendor != "Intel" || intel.Name != "Intel GPU (PCI 8086:56a0)" {
 		t.Fatalf("unexpected Intel identity: %+v", intel)
 	}
-	if intel.MemoryKnown || intel.UtilizationKnown {
+	if intel.MemoryKnown || intel.MemoryTotalKnown || intel.UtilizationKnown {
 		t.Fatalf("missing Intel telemetry must remain unknown: %+v", intel)
 	}
 }
