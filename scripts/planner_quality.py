@@ -2,12 +2,14 @@
 import argparse
 import hashlib
 import json
+import re
+from pathlib import Path
 import sys
 import time
 
 from ollama_plan import SCHEMA, PlanError, UnsupportedTask, check_local_model, generate_plan
 
-VERSION = "nexus-planner-quality-v1"
+VERSION = "nexus-planner-quality-v2"
 
 def step(tool, query=None, case_sensitive=False):
     if tool == "search":
@@ -41,6 +43,35 @@ CASES = (
 def corpus_digest():
     raw = json.dumps(CASES, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+def model_digest(entry):
+    """Only accept a complete SHA-256 digest, never infer it from a tag."""
+    value = entry.get("digest")
+    if not isinstance(value, str) or not re.fullmatch(r"(?:sha256:)?[0-9a-fA-F]{64}", value):
+        return None
+    return value.lower().removeprefix("sha256:")
+
+def implementation_digests():
+    root = Path(__file__).resolve().parent
+    return {name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+            for name in ("planner_quality.py", "ollama_plan.py")}
+
+def evaluate_installed(model, *, port=11434, timeout=30,
+                       lookup=check_local_model, generate=generate_plan):
+    """Check model identity at both boundaries; this is not an atomic pin."""
+    before = model_digest(lookup(model, port=port, timeout=timeout))
+    implementation_before = implementation_digests()
+    result = evaluate(model, port=port, timeout=timeout, generate=generate)
+    after = model_digest(lookup(model, port=port, timeout=timeout))
+    implementation_after = implementation_digests()
+    if before != after:
+        raise PlanError("Model digest changed or became unavailable during evaluation")
+    if implementation_before != implementation_after:
+        raise PlanError("Planner implementation changed during evaluation")
+    result["modelDigest"] = before
+    result["modelIdentityStatus"] = "matched_at_boundaries" if before is not None else "unknown"
+    result["implementationSha256"] = implementation_before
+    return result
 
 def evaluate(model, *, port=11434, timeout=30, generate=generate_plan):
     """Run each case once; invalid output/transport errors never count as a refusal."""
@@ -78,10 +109,9 @@ def main():
     if not 1 <= args.timeout <= 120:
         parser.error("--timeout must be between 1 and 120 seconds")
     try:
-        check_local_model(args.model, port=args.port, timeout=args.timeout)
-        result = evaluate(args.model, port=args.port, timeout=args.timeout)
+        result = evaluate_installed(args.model, port=args.port, timeout=args.timeout)
         sys.stdout.buffer.write((json.dumps(result, ensure_ascii=False, indent=2)+"\n").encode("utf-8"))
-    except PlanError as exc:
+    except (PlanError, OSError) as exc:
         print("NEXUS quality benchmark: "+str(exc), file=sys.stderr)
         return 2
     return 0
