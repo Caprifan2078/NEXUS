@@ -11,25 +11,35 @@ function validateIntegrityManifest(raw){
  return out;
 }
 // Only a workflow-owned immutable capture may supply a cached digest.
-async function calculateIntegrity(files,expected=null,progress=()=>{},cancel=()=>false,digestFor=async(_file,bytes)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('')){
+async function calculateIntegrity(files,expected=null,progress=()=>{},cancel=()=>false,digestFor=async(_file,bytes)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join(''),skipReadErrors=false){
  if(!Array.isArray(files)||(files.length<1&&expected===null)||files.length>1000)throw Error('Выберите от 1 до 1000 файлов.');
  if(files.length&&!globalThis.crypto?.subtle)throw Error('SHA-256 недоступен в этом браузере.');
  const seen=new Set();let total=0;
  for(const f of files){if(typeof f.name!=='string'||!f.name||f.name.length>1024||seen.has(f.name)||!Number.isSafeInteger(f.size)||f.size<0)throw Error('Имена файлов должны быть уникальными; проверьте выбор.');seen.add(f.name);total+=f.size;if(total>64*1024*1024)throw Error('Лимит исходников: 64 МиБ.')}
  const target=expected===null?null:new Map(validateIntegrityManifest(expected).map(x=>[x.name,x]));
- const rows=[],manifest={schema:'nexus-sha256-v1',files:[]};
- for(const f of files){
+ const rows=[],skipped=[],manifest={schema:'nexus-sha256-v1',files:[]};
+ let completed=0;
+ for(const [index,f] of files.entries()){
   if(cancel())throw Error('Проверка отменена.');
-  const bytes=await f.arrayBuffer();if(bytes.byteLength!==f.size)throw Error('Размер файла изменился.');
+  let bytes;
+  try{
+   bytes=await f.arrayBuffer();
+   if(!(bytes instanceof ArrayBuffer)||bytes.byteLength!==f.size)throw Error('Размер файла изменился.');
+  }catch(e){
+   if(cancel())throw Error('Проверка отменена.');
+   if(!skipReadErrors||target)throw e;
+   skipped.push({file:f.name,fileIndex:index+1,reason:String(e.message||e)});
+   progress(++completed,files.length);continue;
+  }
   if(cancel())throw Error('Проверка отменена.');
   const sha256=await digestFor(f,bytes);
   if(cancel())throw Error('Проверка отменена.');
   const entry={name:f.name,size:f.size,sha256};manifest.files.push(entry);
   const old=target?.get(f.name);rows.push({...entry,status:target?(old?(old.size===f.size&&old.sha256===sha256?'match':'changed'):'new'):'hashed'});
-  progress(manifest.files.length,files.length);
+  progress(++completed,files.length);
  }
  if(target)for(const [name,item] of target)if(!seen.has(name))rows.push({...item,status:'missing'});
  if(cancel())throw Error('Проверка отменена.');
- return {manifest,rows,counts:Object.fromEntries(['match','changed','new','missing','hashed'].map(k=>[k,rows.filter(r=>r.status===k).length]))};
+ return {manifest,rows,...(skipReadErrors?{skipped}:{}),counts:Object.fromEntries(['match','changed','new','missing','hashed'].map(k=>[k,rows.filter(r=>r.status===k).length]))};
 }
 if(typeof module!=='undefined')module.exports={calculateIntegrity,validateIntegrityManifest};
