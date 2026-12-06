@@ -220,13 +220,52 @@
  const auditInputs=['auditFiles','auditDup','auditHash','auditQuery','auditCase'];
  const auditPlanControls=['auditPlanText','auditPlanApply','auditPlanExport'];
  const draftEditor=$('auditPlanText'),draftApply=$('auditPlanApply');
+ // Deterministic templates use the same validated plan contract as local AI.
+ const presets=document.createElement('details');presets.id='auditPresets';
+ const presetTitle=document.createElement('summary');presetTitle.textContent='Готовые сценарии без ИИ';
+ const presetHelp=document.createElement('p');presetHelp.className='help';presetHelp.textContent='Сформируйте черновик мгновенно, без модели и сетевых запросов. Применение и запуск остаются отдельными действиями.';
+ const presetLabel=document.createElement('label');presetLabel.textContent='Сценарий';
+ const presetSelect=document.createElement('select');presetSelect.id='auditPresetSelect';
+ for(const [value,name] of [['duplicates','Найти точные копии'],['integrity','Рассчитать SHA-256'],['search','Найти текст'],['audit','Копии и SHA-256'],['all','Полная проверка с поиском']]){
+  const option=document.createElement('option');option.value=value;option.textContent=name;presetSelect.append(option);
+ }
+ presetLabel.append(presetSelect);
+ const presetQueryLabel=document.createElement('label');presetQueryLabel.textContent='Поисковая фраза';
+ const presetQuery=document.createElement('input');presetQuery.id='auditPresetQuery';presetQuery.maxLength=160;presetQueryLabel.append(presetQuery);
+ const presetCaseLabel=document.createElement('label');
+ const presetCase=document.createElement('input');presetCase.type='checkbox';presetCase.id='auditPresetCase';presetCaseLabel.append(presetCase,document.createTextNode(' Учитывать регистр'));
+ const presetCreate=document.createElement('button');presetCreate.type='button';presetCreate.id='auditPresetCreate';presetCreate.className='secondary';presetCreate.textContent='Создать черновик';
+ const presetStatus=document.createElement('p');presetStatus.id='auditPresetStatus';presetStatus.setAttribute('role','status');
+ presets.append(presetTitle,presetHelp,presetLabel,presetQueryLabel,presetCaseLabel,presetCreate,presetStatus);
+ draftEditor.closest('details').before(presets);
+ auditPlanControls.push('auditPresetSelect','auditPresetQuery','auditPresetCase','auditPresetCreate');
+ function refreshPresets(){
+  const needsQuery=['search','all'].includes(presetSelect.value);
+  presetQueryLabel.hidden=presetCaseLabel.hidden=!needsQuery;
+  presetQuery.disabled=presetCase.disabled=auditBusy||!needsQuery;
+  presetSelect.disabled=auditBusy;presetCreate.disabled=auditBusy||draftPending;
+  presetStatus.textContent=draftPending?'Сначала примените или отбросьте текущий черновик.':'';
+ }
+ presetSelect.addEventListener('change',refreshPresets);
+ presetCreate.onclick=()=>{
+  if(auditBusy||draftPending)return;
+  try{
+   const kind=presetSelect.value;
+   if(!['duplicates','integrity','search','audit','all'].includes(kind))throw Error('Неизвестный сценарий.');
+   const needsQuery=kind==='search'||kind==='all';
+   if(needsQuery&&!presetQuery.value.trim())throw Error('Введите поисковую фразу.');
+   const {plan}=makeAuditPlan({duplicates:['duplicates','audit','all'].includes(kind),integrity:['integrity','audit','all'].includes(kind),query:needsQuery?presetQuery.value:'',caseSensitive:needsQuery&&presetCase.checked});
+   draftEditor.value=JSON.stringify(plan,null,2);draftEditor.dispatchEvent(new Event('input'));
+   draftEditor.closest('details').open=true;draftPreview.focus();
+  }catch(e){presetStatus.textContent=e.message}
+ };
  const discardDraft=document.createElement('button');discardDraft.id='auditPlanDiscard';discardDraft.type='button';discardDraft.className='secondary';discardDraft.textContent='Отбросить черновик';draftApply.after(discardDraft);
  const currentSummary=document.createElement('p');currentSummary.id='auditCurrentPlanStatus';currentSummary.className='help';currentSummary.setAttribute('role','status');
  $('auditRun').closest('.row').before(currentSummary);
  $('auditPlanExport').textContent='Скачать текущий план JSON';
  function refreshCurrentPlan(){
   $('auditRun').disabled=auditBusy||draftPending;
-  discardDraft.disabled=auditBusy||!draftEditor.value;
+  discardDraft.disabled=auditBusy||!draftEditor.value;refreshPresets();
   let description;
   try{
    const {plan}=currentAuditPlan();
