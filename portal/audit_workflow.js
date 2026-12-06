@@ -71,12 +71,12 @@ async function runLocalAudit(files,options={},progress=()=>{},cancel=()=>false){
   notify(0,selected.length,'start');
   try{
    let result;
-   if(kind==='duplicates')result=await workflowCoreDeps.duplicates(selected,notify,cancel,snapshotDigest);
+   if(kind==='duplicates')result=await workflowCoreDeps.duplicates(selected,notify,cancel,snapshotDigest,true);
    else if(kind==='integrity')result=await workflowCoreDeps.integrity(selected,null,notify,cancel,snapshotDigest,true);
    else result=await workflowCoreDeps.search(selected,query,caseSensitive,notify,cancel);
    if(cancel()||result===null)return null;
    const skipped=result.skipped?.length||0;
-   const noSuccessfulFiles=(kind==='integrity'&&result.manifest.files.length===0)||(kind==='search'&&result.checked===0);
+   const noSuccessfulFiles=(kind==='integrity'&&result.manifest.files.length===0)||(kind==='search'&&result.checked===0)||(kind==='duplicates'&&skipped===selected.length);
    report.steps.push({kind,status:skipped?(noSuccessfulFiles?'error':'partial'):'success',result});
   }catch(e){
    if(cancel())return null;
