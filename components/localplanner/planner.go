@@ -148,8 +148,18 @@ func(c *Client)Models(ctx context.Context)([]string,error){
 }
 
 const formatJSON = `{"type":"object","additionalProperties":false,"required":["schema","steps"],"properties":{"schema":{"const":"nexus-audit-plan-v1"},"steps":{"type":"array","minItems":0,"maxItems":3,"items":{"oneOf":[{"type":"object","additionalProperties":false,"required":["tool"],"properties":{"tool":{"enum":["duplicates","integrity"]}}},{"type":"object","additionalProperties":false,"required":["tool","query","caseSensitive"],"properties":{"tool":{"const":"search"},"query":{"type":"string","minLength":1,"maxLength":160},"caseSensitive":{"type":"boolean"}}}]}}}}`
-const systemPrompt="Translate the user's task into a NEXUS read-only audit plan. Use duplicates for exact duplicate detection, integrity for SHA-256 manifest generation, search for literal text search. Include only explicitly requested operations. For unsupported, destructive, ambiguous or mixed supported/unsupported requests, return empty steps. Copy the literal search phrase verbatim from the task. Never invent a search phrase or add paths, commands or tools. Search is case-insensitive unless explicitly requested. Return JSON only. Do not execute anything. Schema: "+formatJSON
-const repairPrompt="The previous reply did not satisfy the plan schema or literal search grounding. Try once more using only the original task. Copy search text exactly. Return an empty steps array if the task is unsupported or ambiguous. Return only the required JSON."
+const systemPrompt="Translate the user's task into a NEXUS read-only audit plan. Use duplicates for exact duplicate detection, integrity for SHA-256 manifest generation, search for literal text search. Include only explicitly requested operations. For unsupported, destructive, ambiguous or mixed supported/unsupported requests, return empty steps. Copy the entire literal search phrase verbatim from the task, excluding its surrounding quotation marks. Never invent a search phrase or add paths, commands or tools. Search is case-insensitive unless explicitly requested. Return JSON only. Do not execute anything. Schema: "+formatJSON
+// Recognize only simple, whole-task quoted search commands. More complex tasks
+// retain ordinary substring grounding, rather than guessing which quotation is meant.
+var quotedSearch = regexp.MustCompile(`(?i)^[ \t]*(?:найди(?:[ \t]+(?:буквальную[ \t]+фразу|буквальный[ \t]+текст|фразу|слово|текст))?|find|search(?:[ \t]+(?:for(?:[ \t]+the[ \t]+literal[ \t]+phrase)?|literally(?:[ \t]+for)?))?)[ \t]+(?:«([^«»\r\n]+)»|“([^“”\r\n]+)”|"([^"\r\n]+)"|'([^'\r\n]+)'|‘([^‘’\r\n]+)’)(?:[ \t]+(?:с[ \t]+уч[её]том[ \t]+регистра|with[ \t]+case[ \t]+sensitivity))?[ \t]*[.!?]?[ \t]*$`)
+func groundedSearch(task,query string)bool{
+ if !strings.Contains(task,query){return false}
+ if match:=quotedSearch.FindStringSubmatch(task);match!=nil{
+  for _,phrase:=range match[1:]{if phrase!=""{return query==phrase}}
+ }
+ return true
+}
+const repairPrompt="The previous reply did not satisfy the plan schema or literal search grounding. Try once more using only the original task. Copy the complete search text exactly, excluding surrounding quotation marks. Return an empty steps array if the task is unsupported or ambiguous. Return only the required JSON."
 func(c *Client)Generate(ctx context.Context,model,task string)(Plan,error){
  if !validName(model)||!utf8.ValidString(task)||jsTrim(task)==""||len(task)>MaxTask||strings.ContainsRune(task,0){return Plan{},errors.New("invalid model or task")}
  names,e:=c.Models(ctx);if e!=nil{return Plan{},e}
@@ -171,7 +181,7 @@ func(c *Client)Generate(ctx context.Context,model,task string)(Plan,error){
   if errors.Is(err,ErrUnsupported){return Plan{},err}
   if err==nil{
    for _,step:=range plan.Steps{
-    if step.Tool=="search"&&!strings.Contains(task,step.Query){err=errors.New("search phrase must appear verbatim in the task");break}
+    if step.Tool=="search"&&!groundedSearch(task,step.Query){err=errors.New("search phrase must appear verbatim in the task");break}
    }
   }
   if err==nil{return plan,nil}
