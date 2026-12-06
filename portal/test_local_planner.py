@@ -150,6 +150,9 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             assert calls==["find hello"]
             assert model_calls==["mock:local"]
             assert json.loads(page.locator("#auditPlanText").input_value())["steps"][0]["tool"]=="search"
+            expect(page.locator("#auditPlanPreview")).to_be_focused()
+            expect(page.locator("#auditPlanPreviewSteps li")).to_have_text(["Найти текст «hello» (без учёта регистра)."])
+            expect(page.locator("#auditPlanPreviewStatus")).to_contain_text("отдельно запустите сценарий")
             expect(page.locator("#auditDup")).to_be_checked()
             expect(page.locator("#auditHash")).to_be_checked()
             expect(page.locator("#auditSave")).to_be_disabled()
@@ -180,6 +183,8 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             release.set()
             expect(page.locator("#localPlannerStatus")).to_contain_text("редактор изменился")
             assert page.locator("#auditPlanText").input_value()=="manual edit"
+            expect(page.locator("#auditPlanPreviewStatus")).to_contain_text("Черновик недопустим")
+            expect(page.locator("#auditPlanPreviewSteps li")).to_have_count(0)
             # Cancellation must invalidate previously known runtime telemetry
             # without changing the user-edited draft or applying a plan.
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
@@ -283,6 +288,15 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#localPlannerComparisonImportStatus")).to_contain_text("превышает 256 КиБ")
             assert len(requests)==requests_before
             assert page.locator("#auditPlanText").input_value()==old_plan
+            # A user-edited draft is displayed as inert text, never HTML.
+            literal='<img src=x onerror=alert(1)>'
+            draft={"schema":SCHEMA,"steps":[{"tool":"search","query":literal,"caseSensitive":True},{"tool":"duplicates"}]}
+            page.locator("#auditPlanText").fill(json.dumps(draft))
+            expect(page.locator("#auditPlanPreviewSteps li")).to_have_text([
+                "Найти точные копии файлов (без удаления).",
+                "Найти текст «"+literal+"» (с учётом регистра)."])
+            expect(page.locator("#auditPlanPreview img")).to_have_count(0)
+            expect(page.locator("#auditQuery")).to_have_value("hello")
             assert all(u.startswith(server.origin+"/") for u in requests),requests
             assert not errors,errors
             browser.close()
