@@ -216,10 +216,29 @@
  $('hashSave').onclick=()=>{if(hashResult?.manifest.files.length)download(new Blob([JSON.stringify(hashResult.manifest,null,2)],{type:'application/json'}),'nexus-sha256.json')};
  $('hashReport').onclick=()=>{if(hashResult)download(new Blob([JSON.stringify({schema:'nexus-integrity-report-v1',...hashResult},null,2)],{type:'application/json'}),'nexus-integrity-report.json')};
  $('hashNote').onclick=()=>{if(hashResult)openNotebookDraft(reportNotebookDraft('integrity',hashResult),'hashStatus')};
- let auditResult=null,auditBusy=false,auditGeneration=0;
+ let auditResult=null,auditBusy=false,auditGeneration=0,draftPending=false;
  const auditInputs=['auditFiles','auditDup','auditHash','auditQuery','auditCase'];
  const auditPlanControls=['auditPlanText','auditPlanApply','auditPlanExport'];
  const draftEditor=$('auditPlanText'),draftApply=$('auditPlanApply');
+ const discardDraft=document.createElement('button');discardDraft.id='auditPlanDiscard';discardDraft.type='button';discardDraft.className='secondary';discardDraft.textContent='Отбросить черновик';draftApply.after(discardDraft);
+ const currentSummary=document.createElement('p');currentSummary.id='auditCurrentPlanStatus';currentSummary.className='help';currentSummary.setAttribute('role','status');
+ $('auditRun').closest('.row').before(currentSummary);
+ $('auditPlanExport').textContent='Скачать текущий план JSON';
+ function refreshCurrentPlan(){
+  $('auditRun').disabled=auditBusy||draftPending;
+  discardDraft.disabled=auditBusy||!draftEditor.value;
+  let description;
+  try{
+   const {plan}=currentAuditPlan();
+   description=plan.steps.map(s=>s.tool==='duplicates'?'точные копии':s.tool==='integrity'?'SHA-256':'поиск «'+s.query+'» ('+(s.caseSensitive?'с учётом регистра':'без учёта регистра')+')').join(' → ');
+  }catch(e){description='недопустимые параметры: '+e.message}
+  currentSummary.textContent='Текущие параметры запуска: '+description+'. '+(draftPending?'Запуск заблокирован: примените или отбросьте черновик.':'Черновик не ожидает применения.');
+ }
+ discardDraft.onclick=()=>{
+  if(auditBusy)return;
+  draftEditor.value='';draftEditor.dispatchEvent(new Event('input'));
+  $('auditPlanStatus').textContent='Черновик отброшен. Текущие параметры сохранены.';
+ };
  const draftPreview=document.createElement('div');draftPreview.id='auditPlanPreview';draftPreview.tabIndex=-1;draftPreview.setAttribute('role','region');draftPreview.setAttribute('aria-label','Предпросмотр черновика');
  const draftHeading=document.createElement('h3');draftHeading.textContent='Предпросмотр черновика';
  const draftMessage=document.createElement('p');draftMessage.id='auditPlanPreviewStatus';draftMessage.setAttribute('role','status');
@@ -227,7 +246,7 @@
  draftPreview.append(draftHeading,draftMessage,draftSteps);draftEditor.closest('label').before(draftPreview);
  function refreshDraftPreview(){
   draftSteps.replaceChildren();
-  draftApply.disabled=auditBusy;
+  draftApply.disabled=auditBusy;refreshCurrentPlan();
   if(!draftEditor.value.trim()){draftMessage.textContent='Вставьте план или сформируйте его с помощью локальной модели.';return}
   try{
    const {plan}=parseAuditPlan(draftEditor.value);
@@ -238,7 +257,7 @@
     else item.textContent='Найти текст «'+step.query+'» ('+(step.caseSensitive?'с учётом регистра':'без учёта регистра')+').';
     draftSteps.append(item);
    }
-   draftMessage.textContent='Черновик: '+plan.steps.length+' этап(а). Примените план, затем отдельно запустите сценарий.';
+   draftMessage.textContent=(draftPending?'Черновик: '+plan.steps.length+' этап(а). Примените план, затем отдельно запустите сценарий.':'План в редакторе: '+plan.steps.length+' этап(а). Запуск использует текущие параметры выше.');
   }catch(e){draftMessage.textContent='Черновик недопустим: '+e.message}
  }
  refreshDraftPreview();
@@ -255,18 +274,18 @@
    $('auditDup').checked=options.duplicates;$('auditHash').checked=options.integrity;
    $('auditQuery').value=options.query;$('auditCase').checked=options.caseSensitive;
    auditGeneration++;clearAudit();$('auditStatus').textContent='План применён. Для выполнения нажмите «Запустить сценарий».';
-   $('auditPlanText').value=JSON.stringify(plan,null,2);refreshDraftPreview();
+   $('auditPlanText').value=JSON.stringify(plan,null,2);draftPending=false;refreshDraftPreview();
    $('auditPlanStatus').textContent='Проверено этапов: '+plan.steps.length+'. Порядок нормализован. Выполнение не начато.';
   }catch(e){$('auditPlanStatus').textContent='План отклонён: '+e.message}
  };
- $('auditPlanText').addEventListener('input',()=>{$('auditPlanStatus').textContent='Черновик не применён.';refreshDraftPreview()});
+ $('auditPlanText').addEventListener('input',()=>{draftPending=!!draftEditor.value.trim();$('auditPlanStatus').textContent=draftPending?'Черновик не применён.':'Черновик пуст.';refreshDraftPreview()});
  const auditLabels={duplicates:'Дубликаты',integrity:'SHA-256',search:'Поиск'};
  const auditStates={success:'Готово',partial:'Частично',error:'Ошибка'};
  function clearAudit(){auditResult=null;$('auditSave').disabled=true;$('auditRows').replaceChildren()}
- for(const id of auditInputs)$(id).addEventListener('input',()=>{auditGeneration++;clearAudit();$('auditStatus').textContent='Параметры изменились.'});
+ for(const id of auditInputs)$(id).addEventListener('input',()=>{auditGeneration++;clearAudit();$('auditStatus').textContent='Параметры изменились.';refreshCurrentPlan()});
  $('auditCancel').onclick=()=>{auditGeneration++;clearAudit();$('auditStatus').textContent='Отмена…'};
  $('auditRun').onclick=async()=>{
-  if(auditBusy)return;clearAudit();auditBusy=true;const gen=++auditGeneration,current=()=>gen===auditGeneration;
+  if(auditBusy||draftPending)return;clearAudit();auditBusy=true;refreshCurrentPlan();const gen=++auditGeneration,current=()=>gen===auditGeneration;
   for(const id of [...auditInputs,...auditPlanControls,'auditRun'])$(id).disabled=true;
   $('auditCancel').disabled=false;
   try{
