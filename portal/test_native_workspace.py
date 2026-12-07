@@ -18,6 +18,7 @@ chat_calls=[]
 benchmark_calls=[]
 pull_calls=[]
 installed_models=[]
+embed_calls=[]
 class Ollama(BaseHTTPRequestHandler):
     def log_message(self,*_):
         pass
@@ -38,6 +39,17 @@ class Ollama(BaseHTTPRequestHandler):
         self.send_json({"models":[{"name":"mock:local","size":1024,"details":{"parameter_size":"tiny","quantization_level":"Q4"}},{"name":"skip-cloud"}]+installed_models})
     def do_POST(self):
         body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path=="/api/embed":
+            embed_calls.append(body)
+            assert body["model"]=="bge-m3:latest" and body["truncate"] is False
+            vectors=[]
+            for text in body["input"]:
+                # Synthetic oracle tests ranking mechanics, not model accuracy.
+                vector=[0.0]*1024
+                vector[0 if text in ("автомобиль", "машина") else 1]=1.0
+                vectors.append(vector)
+            self.send_json({"model":"bge-m3:latest","embeddings":vectors})
+            return
         if self.path=="/api/pull":
             pull_calls.append(body)
             assert body=={"model":"qwen3:0.6b","stream":False}
@@ -232,6 +244,45 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
                 page.locator("#ocrRun").click()
                 expect(page.locator("#ocrStatus")).to_contain_text("Не удалось распознать")
                 expect(page.locator("#ocrSave")).to_be_disabled()
+            page.locator("nav a[href='#knowledge']").click()
+            expect(page.locator("#kbSemantic")).to_be_visible()
+            page.locator("#kbSemantic summary").click()
+            page.locator("#kbFiles").set_input_files([
+                {"name":"travel.txt","mimeType":"text/plain","buffer":"машина".encode("utf-8")},
+                {"name":"food.txt","mimeType":"text/plain","buffer":"яблоко".encode("utf-8")}])
+            page.locator("#kbImport").click()
+            expect(page.locator("#kbStatus")).to_contain_text("Документов: 2")
+            expect(page.locator("#kbSemanticBuild")).to_be_enabled()
+            page.locator("#kbQuery").fill("автомобиль")
+            page.locator("#kbSearch").click()
+            expect(page.locator("#kbResults article")).to_have_count(0)
+            assert not embed_calls
+            page.once("dialog",lambda d:d.dismiss())
+            page.locator("#kbSemanticBuild").click()
+            assert not embed_calls
+            page.once("dialog",lambda d:d.accept())
+            page.locator("#kbSemanticBuild").click()
+            expect(page.locator("#kbSemanticStatus")).to_contain_text("Индекс не построен:")
+            assert not embed_calls
+            installed_models.append({"name":"bge-m3:latest","digest":"a"*64,"size":1024})
+            page.once("dialog",lambda d:d.accept())
+            page.locator("#kbSemanticBuild").click()
+            expect(page.locator("#kbSemanticStatus")).to_contain_text("Готово: 2 фрагментов.")
+            expect(page.locator("#kbSemanticSearch")).to_be_enabled()
+            page.locator("#kbSemanticSearch").click()
+            expect(page.locator("#kbResults article h3").first).to_have_text("1. travel.txt")
+            expect(page.locator("#kbResults article")).to_have_count(2)
+            assert len(embed_calls)==2
+            assert embed_calls[0]["input"]==["машина","яблоко"]
+            assert embed_calls[1]["input"]==["автомобиль"]
+            installed_models[-1]["digest"]="b"*64
+            page.locator("#kbSemanticSearch").click()
+            expect(page.locator("#kbSemanticStatus")).to_contain_text("Постройте индекс заново")
+            expect(page.locator("#kbSemanticSearch")).to_be_disabled()
+            expect(page.locator("#kbResults article")).to_have_count(0)
+            page.locator("#kbQuery").fill("машина")
+            page.locator("#kbSearch").click()
+            expect(page.locator("#kbResults article h3").first).to_have_text("1. travel.txt")
             origin=url.split("/session/")[0]+"/"
             assert all(u.startswith(origin) for u in requests),requests
             assert not errors,errors
