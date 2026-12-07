@@ -23,6 +23,7 @@ type ManagedLlama struct{
  cmd *exec.Cmd
  done chan struct{}
  closeOnce sync.Once
+ releaseGroup func()
 }
 
 func managedPaths(executable,model string)(string,string,error){
@@ -70,7 +71,12 @@ func StartManagedLlama(parent context.Context,executable,model string,gpu int,re
  cmd.Dir=filepath.Dir(exe);cmd.Env=managedEnvironment(os.Environ(),key)
  // Do not leak model paths or key into the workspace's URL output or logs.
  if e=cmd.Start();e!=nil{return nil,errors.New("could not launch llama-server")}
- m:=&ManagedLlama{Client:client,cmd:cmd,done:make(chan struct{})}
+ release,e:=protectManagedProcess(cmd)
+ if e!=nil{
+  _=cmd.Process.Kill();_=cmd.Wait()
+  return nil,errors.New("could not secure llama-server process lifetime")
+ }
+ m:=&ManagedLlama{Client:client,cmd:cmd,done:make(chan struct{}),releaseGroup:release}
  client.managedDone=m.done
  go func(){_ = cmd.Wait();close(m.done)}()
  ready:=false;defer func(){if !ready{m.Close()}}()
@@ -96,6 +102,7 @@ func StartManagedLlama(parent context.Context,executable,model string,gpu int,re
 func(m *ManagedLlama)Close(){
  if m==nil{return}
  m.closeOnce.Do(func(){
+  if m.releaseGroup!=nil{m.releaseGroup()}
   select{case <-m.done:default:_=m.cmd.Process.Kill();<-m.done}
  })
 }
