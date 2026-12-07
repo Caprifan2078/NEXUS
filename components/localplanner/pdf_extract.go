@@ -4,7 +4,9 @@ import (
  "bytes"
  "context"
  "errors"
+ "os"
  "os/exec"
+ "runtime"
  "path/filepath"
  "strings"
  "time"
@@ -31,12 +33,20 @@ func (w *boundedPDFOutput) Write(p []byte)(int,error){
 }
 
 // Extract handles only the first 100 pages; no password guessing or OCR.
-// Input and output travel over pipes, not user-controlled filenames.
+// Use stdin on Unix; on Windows use a private temporary input file because
+// some Windows Poppler builds do not support piped PDF input.
 func (p *PDFExtractor) Extract(ctx context.Context,data []byte)(string,error){
  if p==nil||len(data)<5||len(data)>MaxPDFBytes||!bytes.HasPrefix(data,[]byte("%PDF-")){return "",errors.New("invalid PDF")}
  ctx,cancel:=context.WithTimeout(ctx,30*time.Second);defer cancel()
- cmd:=exec.CommandContext(ctx,p.path,"-f","1","-l","100","-enc","UTF-8","-eol","unix","-","-")
- cmd.Stdin=bytes.NewReader(data)
+ input:="-"
+ if runtime.GOOS=="windows"{
+  dir,err:=os.MkdirTemp("","nexus-pdf-");if err!=nil{return "",errors.New("PDF temporary directory unavailable")}
+  defer os.RemoveAll(dir)
+  input=filepath.Join(dir,"input.pdf")
+  if err=os.WriteFile(input,data,0600);err!=nil{return "",errors.New("PDF temporary input unavailable")}
+ }
+ cmd:=exec.CommandContext(ctx,p.path,"-f","1","-l","100","-enc","UTF-8","-eol","unix",input,"-")
+ if input=="-"{cmd.Stdin=bytes.NewReader(data)}
  out,stderr:=&boundedPDFOutput{limit:MaxPDFText},&boundedPDFOutput{limit:64<<10}
  cmd.Stdout=out;cmd.Stderr=stderr;cmd.WaitDelay=2*time.Second
  if err:=cmd.Run();err!=nil||ctx.Err()!=nil{return "",errors.New("PDF extraction failed")}

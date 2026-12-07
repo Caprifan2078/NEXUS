@@ -6,6 +6,7 @@ import (
  "fmt"
  "io"
  "net/http"
+ "os/exec"
  "time"
  "strings"
  "testing"
@@ -33,7 +34,7 @@ func TestPDFExtraction(t *testing.T){
  p:=FindPDFExtractor()
  if p==nil{t.Skip("optional Poppler dependency not installed")}
  result,err:=p.Extract(context.Background(),samplePDF())
- if err!=nil||!strings.Contains(result,"NEXUS first page")||!strings.Contains(result,"Second page")||strings.Count(result,"\f")!=2{t.Fatalf("result %q error %v",result,err)}
+ if err!=nil||!strings.Contains(result,"NEXUS first page")||!strings.Contains(result,"Second page")||strings.Count(result,"\f")!=2{version,_:=exec.Command(p.path,"-v").CombinedOutput();t.Fatalf("fixture result %q error %v; executable %q; version %q",result,err,p.path,version)}
  for _,input:=range [][]byte{[]byte("not pdf"),[]byte("%PDF-1.4\nbroken"),make([]byte,MaxPDFBytes+1)}{
   if _,err=p.Extract(context.Background(),input);err==nil{t.Fatal("accepted invalid PDF")}
  }

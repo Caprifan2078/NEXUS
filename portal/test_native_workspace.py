@@ -1,5 +1,6 @@
 """Exercise the actual native workspace executable with a mock Ollama."""
 import json
+import re
 import queue
 import subprocess
 import sys
@@ -196,7 +197,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
                 page.locator("#pdfReaderFile").set_input_files({"name":"private.pdf","mimeType":"application/pdf","buffer":bytes(pdf)})
                 assert not any(u.endswith("/pdf-text") for u in requests)
                 page.locator("#pdfReaderRun").click()
-                expect(page.locator("#pdfReaderText")).to_contain_text("NEXUS local PDF")
+                expect(page.locator("#pdfReaderText")).to_have_value(re.compile(r"NEXUS local PDF"))
                 expect(page.locator("#pdfReaderSave")).to_be_enabled()
                 with page.expect_download() as d:page.locator("#pdfReaderSave").click()
                 assert b"NEXUS local PDF" in Path(d.value.path()).read_bytes()
