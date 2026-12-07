@@ -171,22 +171,44 @@
  const byteLength=value=>new TextEncoder().encode(value).length;
  const docFile=$('chatDocFile'),docExcerpt=$('chatDocExcerpt'),docInsert=$('chatDocInsert'),docClear=$('chatDocClear'),docStatus=$('chatDocStatus');
  const quickActions=Array.from($('chatQuickActions').querySelectorAll('button'));
- let docRevision=0,docReady=false,docLoading=false,docName='';
+ const docPaging=$('chatDocPaging'),docPrev=$('chatDocPrev'),docNext=$('chatDocNext'),docPageStatus=$('chatDocPageStatus'),docBudget=$('chatDocBudget'),recentContext=$('chatRecentContext');
+ let docRevision=0,docReady=false,docLoading=false,docName='',docParts=[],docPartIndex=0;
+ const DOC_PART_BYTES=4096;
+ function splitDocument(text){
+  const parts=[];let start=0,end=0,used=0;
+  for(const ch of text){
+   const bytes=byteLength(ch);
+   if(used+bytes>DOC_PART_BYTES){parts.push(text.slice(start,end));start=end;used=0}
+   end+=ch.length;used+=bytes;
+  }
+  if(end>start)parts.push(text.slice(start,end));
+  return parts;
+ }
+ function showDocPart(index){
+  docPartIndex=index;docExcerpt.value=docParts[index];updateChatControls();
+ }
+ function moveDocPart(delta){
+  if(active||discovering||!docReady)return;
+  const next=docPartIndex+delta;if(next<0||next>=docParts.length)return;
+  if(docExcerpt.value!==docParts[docPartIndex]&&!window.confirm('Отменить правки текущего фрагмента и перейти к другой части?'))return;
+  showDocPart(next);
+ }
+ docPrev.onclick=()=>moveDocPart(-1);docNext.onclick=()=>moveDocPart(1);
+ recentContext.onchange=updateChatControls;
  function draftWithExcerpt(){
   return chatInput.value+(chatInput.value?'\n\n':'')+'--- Начало документа ---\n'+docExcerpt.value+'\n--- Конец документа ---';
  }
  function fitsDraft(value){
-  const body=chatRequest();
-  body.messages[body.messages.length-1].content=value;
+  const body=chatRequest(value);
   return value.length<=8192&&chatFits(body)&&!/[\x00\uFFFD]/.test(value);
  }
  function clearChatDocument(){
-  docRevision++;docReady=docLoading=false;docName='';docFile.value='';docExcerpt.value='';docStatus.textContent='Выберите документ.';updateChatControls();
+  docRevision++;docReady=docLoading=false;docName='';docParts=[];docPartIndex=0;docFile.value='';docExcerpt.value='';docStatus.textContent='Выберите документ.';updateChatControls();
  }
  docClear.onclick=()=>clearChatDocument();
  docFile.onchange=async()=>{
   const file=docFile.files[0],revision=++docRevision;
-  docReady=false;docLoading=!!file;docName='';docExcerpt.value='';
+  docReady=false;docLoading=!!file;docName='';docParts=[];docPartIndex=0;docExcerpt.value='';
   if(!file){clearChatDocument();return}
   docStatus.textContent='Читаем документ локально…';updateChatControls();
   try{
@@ -197,11 +219,10 @@
    const text=/\.docx$/i.test(file.name)?await readNexusDocx(bytes):new TextDecoder('utf-8',{fatal:true}).decode(bytes);
    if(revision!==docRevision)return;
    if(!text.trim()||/[\x00\uFFFD]/.test(text))throw Error('Пустой текст или неподдерживаемые символы.');
-   // The excerpt is deliberately a preview, never a silent full-document send.
-   const chars=Array.from(text);let n=0,end=0;
-   for(const ch of chars){const len=byteLength(ch);if(n+len>8192)break;n+=len;end+=ch.length}
-   docExcerpt.value=text.slice(0,end);docReady=true;docName=file.name;
-   docStatus.textContent='Извлечено из '+docName+': '+byteLength(text)+' байт. '+(end<text.length?'Показан только начальный фрагмент. ':'')+'Ничего не отправлено модели.';
+   // Preserve all extracted text as bounded Unicode-safe parts in browser memory.
+   docParts=splitDocument(text);docReady=true;docName=file.name;
+   showDocPart(0);
+   docStatus.textContent='Извлечено из '+docName+': '+byteLength(text)+' байт, частей: '+docParts.length+'. Ничего не отправлено модели.';
   }catch(e){if(revision===docRevision)docStatus.textContent='Не удалось открыть: '+String(e?.message||e)}
   finally{if(revision===docRevision){docLoading=false;updateChatControls()}}
  };
@@ -219,9 +240,14 @@
   if(!fitsDraft(value)){chatStatus.textContent='Шаблон не помещается в контекст. Сократите текст.';return}
   chatInput.value=value;updateChatControls();chatInput.focus();
  };
- function chatRequest(){
-  const messages=history.map(({role,content})=>({role,content})).concat({role:'user',content:chatInput.value});
-  return {model:model.value,messages};
+ function chatRequest(draft=chatInput.value){
+  let messages=history.map(({role,content})=>({role,content})).concat({role:'user',content:draft});
+  const body={model:model.value,messages};
+  if(recentContext.checked){
+   // Drop only complete oldest user/assistant pairs, never the current draft.
+   while(body.messages.length>1&&!chatFits(body))body.messages=body.messages.slice(2);
+  }
+  return body;
  }
  function chatFits(body){
   return body.messages.length<=15&&body.messages.reduce((n,m)=>n+byteLength(m.content),0)<=8192&&byteLength(JSON.stringify(body))<=16384;
@@ -238,13 +264,21 @@
   docFile.disabled=!!active||discovering;docExcerpt.disabled=!!active||discovering||!docReady;
   docClear.disabled=!!active||discovering||(!docReady&&!docLoading&&!docFile.value);
   docInsert.disabled=!!active||discovering||!docReady||!docExcerpt.value.trim()||!fitsDraft(draftWithExcerpt());
+  docPaging.hidden=!docReady||docParts.length<2;
+  docPrev.disabled=!!active||discovering||!docReady||docPartIndex===0;
+  docNext.disabled=!!active||discovering||!docReady||docPartIndex>=docParts.length-1;
+  docPageStatus.textContent=docReady?'Часть '+(docPartIndex+1)+' из '+docParts.length:'';
+  docBudget.textContent=docReady?'Фрагмент: '+byteLength(docExcerpt.value)+' байт. '+(fitsDraft(draftWithExcerpt())?'Помещается в текущий запрос.':'Не помещается: сократите фрагмент или включите сокращённый контекст.'):'';
+  recentContext.disabled=!!active||discovering;
   for(const button of quickActions)button.disabled=!!active||discovering;
-  chatNew.disabled=!!active||discovering||(!history.length&&!chatInput.value);
+  chatNew.disabled=!!active||discovering||(!history.length&&!chatInput.value&&!docReady&&!docLoading);
   chatExport.disabled=!history.length||pending;
   const body=chatRequest(),fits=chatFits(body);
   chatSend.disabled=!!active||discovering||!model.value||!chatInput.value.trim()||!fits||/[\x00\uFFFD]/.test(chatInput.value);
   $('chatModelStatus').textContent=modelsStatus.textContent;
-  chatContext.textContent='Контекст: '+body.messages.reduce((n,m)=>n+byteLength(m.content),0)+' / 8192 байт · '+body.messages.length+' / 15 сообщений.'+(fits?'':' Сохраните диалог и начните новый или сократите сообщение.');
+  const omitted=history.length+1-body.messages.length;
+  chatContext.textContent='Контекст запроса: '+body.messages.reduce((n,m)=>n+byteLength(m.content),0)+' / 8192 байт · '+body.messages.length+' / 15 сообщений.'+(fits?'':' Сократите сообщение или включите сокращённый контекст.');
+  $('chatContextWarning').textContent=omitted?'В запрос не войдут '+omitted+' ранних сообщений. Они остаются в истории; модель может не помнить их содержание.':'';
  }
  function addChatMessage(item){
   const node=document.createElement('article');node.className='chat-message';node.dataset.role=item.role;
@@ -256,8 +290,8 @@
  chatInput.addEventListener('input',updateChatControls);
  chatNew.onclick=()=>{
   if(active||discovering)return;
-  if((history.length||chatInput.value)&&!window.confirm('Очистить диалог и начать новый?'))return;
-  history=[];chatInput.value='';clearChatDocument();chatTranscript.replaceChildren();chatStatus.textContent='Новый диалог.';updateChatControls();chatInput.focus();
+  if((history.length||chatInput.value||docReady||docLoading)&&!window.confirm('Очистить диалог и начать новый?'))return;
+  history=[];recentContext.checked=false;chatInput.value='';clearChatDocument();chatTranscript.replaceChildren();chatStatus.textContent='Новый диалог.';updateChatControls();chatInput.focus();
  };
  chatExport.onclick=()=>{
   if(!history.length||chatController)return;
