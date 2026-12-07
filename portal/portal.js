@@ -388,13 +388,16 @@
  kbExport.onclick=()=>{if(!kbJob&&kbDocs.length)download(new Blob([JSON.stringify({schema:'nexus-knowledge-v1',documents:kbDocs})],{type:'application/json'}),'nexus-knowledge.json')};
  // Exact Unicode word retrieval; BM25 scores are relative, not probabilities.
  function rankKBLexical(terms){
-  const n=kbIndex.length,avg=kbIndex.reduce((a,x)=>a+x.length,0)/Math.max(n,1),df=new Map(terms.map(t=>[t,kbIndex.filter(x=>x.freq.has(t)).length]));
+  const n=kbIndex.length,avg=kbIndex.reduce((a,x)=>a+x.length,0)/Math.max(n,1);
+  const idfs=terms.map(t=>{
+   let df=0;for(const part of kbIndex)if(part.freq.has(t))df++;
+   return Math.log(1+(n-df+0.5)/(df+0.5));
+  });
   const found=[];
   for(const part of kbIndex){
-   let score=0,matched=0;
-   for(const t of terms){const f=part.freq.get(t)||0;if(!f)continue;matched++;
-    const idf=Math.log(1+(n-df.get(t)+0.5)/(df.get(t)+0.5));
-    score+=idf*f*2.2/(f+1.2*(0.25+0.75*part.length/avg));
+   let score=0,matched=0;const norm=1.2*(0.25+0.75*part.length/avg);
+   for(let i=0;i<terms.length;i++){const f=part.freq.get(terms[i])||0;if(!f)continue;matched++;
+    score+=idfs[i]*f*2.2/(f+norm);
    }
    if(matched)found.push({part,score,matched});
   }
