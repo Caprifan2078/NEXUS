@@ -645,6 +645,47 @@ def generate_plan(task, model, *, port=11434, timeout=120):
     raise PlanError("Invalid audit plan")
 
 
+def validate_chat_messages(messages):
+    if type(messages) is not list or not 1 <= len(messages) <= 15 or len(messages) % 2 != 1:
+        raise PlanError("Invalid conversation length")
+    total = 0
+    for i, item in enumerate(messages):
+        if type(item) is not dict or set(item) != {"role", "content"} or item["role"] != ("assistant" if i % 2 else "user"):
+            raise PlanError("Invalid chat message")
+        text = item["content"]
+        if type(text) is not str or not text.strip() or "\0" in text or "\ufffd" in text:
+            raise PlanError("Invalid chat content")
+        total += len(text.encode("utf-8"))
+        if total > 8192:
+            raise PlanError("Conversation exceeds 8192 bytes")
+    return messages
+
+
+def chat_model(messages, model, *, port=11434, timeout=120):
+    validate_chat_messages(messages)
+    deadline = time.monotonic() + timeout
+    check_local_model(model, port=port, timeout=timeout)
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise PlanError("Chat timeout exhausted")
+    reply = local_request("POST", "/api/chat", {
+        "model": model, "stream": False, "messages": messages,
+        "options": {"num_predict": 1024},
+    }, port=port, timeout=remaining)
+    if type(reply) is not dict or reply.get("done") is not True or reply.get("done_reason") not in (None, "stop", "length"):
+        raise PlanError("Incomplete chat response")
+    message = reply.get("message")
+    if type(message) is not dict or message.get("role") != "assistant":
+        raise PlanError("Invalid chat message")
+    calls = message.get("tool_calls")
+    if calls is not None and (type(calls) is not list or calls):
+        raise PlanError("Unexpected tool calls")
+    text = message.get("content")
+    if type(text) is not str or not text.strip() or "\0" in text or "\ufffd" in text or len(text.encode("utf-8")) > 32768:
+        raise PlanError("Invalid chat text")
+    return {"text": text, "truncated": reply.get("done_reason") == "length"}
+
+
 def benchmark_model(model, *, port=11434, timeout=120):
     """Run a bounded, user-triggered local inference sample and return Ollama timings."""
     check_local_model(model, port=port, timeout=timeout)
