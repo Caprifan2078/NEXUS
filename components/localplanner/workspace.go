@@ -55,7 +55,8 @@ func NewWorkspaceWithStore(html []byte,backend Backend,preferred string,timeout 
   w.Header().Set("X-Frame-Options","DENY")
   w.Header().Set("Cross-Origin-Resource-Policy","same-origin")
   w.Header().Set("Connection","close")
-  send:=func(status int,v any){w.Header().Set("Content-Type","application/json; charset=utf-8");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
+  var slot workspaceSlot;defer slot.release()
+  send:=func(status int,v any){sendWorkspaceJSON(w,status,v,&slot)}
   fail:=func(status int,msg string){send(status,map[string]string{"error":msg})}
   if r.Host!=host||r.URL.RawQuery!=""||r.URL.RawPath!=""||r.URL.ForceQuery{fail(404,"Not found");return}
   if r.Method=="GET"&&r.URL.Path==path{w.Header().Set("Content-Type","text/html; charset=utf-8");_,_=w.Write(page);return}
@@ -67,7 +68,7 @@ func NewWorkspaceWithStore(html []byte,backend Backend,preferred string,timeout 
    if ocr==nil{fail(503,"Локальный OCR не установлен.");return}
    langs:=r.Header.Values("X-Nexus-OCR-Language");if len(langs)!=1||!ocr.Supports(langs[0]){fail(400,"Язык OCR недоступен.");return}
    if r.ContentLength<8||r.ContentLength>MaxOCRBytes{fail(413,"Лимит изображения: 8 МиБ.");return}
-   select{case ocrSlots<-struct{}{}:defer func(){<-ocrSlots}();default:fail(429,"OCR уже выполняется.");return}
+   if !slot.acquire(ocrSlots){fail(429,"OCR уже выполняется.");return}
    data,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,MaxOCRBytes));if e!=nil||int64(len(data))!=r.ContentLength{fail(400,"Некорректное изображение.");return}
    if e=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(75*time.Second));e!=nil{fail(503,"OCR недоступен.");return}
    result,e:=ocr.Extract(r.Context(),data,langs[0]);if e!=nil{fail(422,"Не удалось распознать изображение. Проверьте формат, размеры и установку языка.");return}
@@ -77,7 +78,7 @@ func NewWorkspaceWithStore(html []byte,backend Backend,preferred string,timeout 
    if !header("Content-Type","application/pdf")||len(r.TransferEncoding)!=0{fail(415,"Expected PDF");return}
    if reader==nil{fail(503,"Локальный движок PDF не установлен.");return}
    if r.ContentLength<5||r.ContentLength>MaxPDFBytes{fail(413,"Лимит PDF: 8 МиБ.");return}
-   select{case pdfSlots<-struct{}{}:defer func(){<-pdfSlots}();default:fail(429,"PDF уже обрабатывается.");return}
+   if !slot.acquire(pdfSlots){fail(429,"PDF уже обрабатывается.");return}
    data,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,MaxPDFBytes));if e!=nil||int64(len(data))!=r.ContentLength{fail(400,"Некорректный PDF.");return}
    if e=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45*time.Second));e!=nil{fail(503,"PDF недоступен.");return}
    result,e:=reader.Extract(r.Context(),data)
@@ -87,7 +88,7 @@ func NewWorkspaceWithStore(html []byte,backend Backend,preferred string,timeout 
   if !header("Content-Type","application/json")||len(r.TransferEncoding)!=0{fail(415,"Expected JSON");return}
   if strings.HasPrefix(r.URL.Path,path+"chat-store-"){
    if store==nil{fail(404,"Local chat storage unavailable");return}
-   select{case storeSlots<-struct{}{}:defer func(){<-storeSlots}();default:fail(429,"Хранилище занято.");return}
+   if !slot.acquire(storeSlots){fail(429,"Хранилище занято.");return}
    limit:=int64(16<<10);if r.URL.Path==path+"chat-store-save"{limit=MaxStoredChatBytes};if r.URL.Path==path+"chat-store-recovery-save"{limit=recoveryLimit}
    if r.ContentLength<1||r.ContentLength>limit{fail(413,"Request too large");return}
    data,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,limit));if e!=nil||int64(len(data))!=r.ContentLength{fail(400,"Invalid body");return}
@@ -167,7 +168,7 @@ func NewWorkspaceWithStore(html []byte,backend Backend,preferred string,timeout 
    var valid bool;task,valid=m["task"].(string);if !valid||jsTrim(task)==""||len(task)>MaxTask||strings.ContainsRune(task,0){fail(400,"Некорректная задача.");return}
    model,valid=m["model"].(string);if !valid||!validName(model){fail(400,"Некорректная модель.");return}
   }
-  select{case slots<-struct{}{}:defer func(){<-slots}();default:fail(429,"Модель ещё обрабатывает запрос.");return}
+  if !slot.acquire(slots){fail(429,"Модель ещё обрабатывает запрос.");return}
   // Keep the slot until the upstream request ends, even if the browser aborts.
   // Ollama may continue inference after transport cancellation.
   duration:=timeout;if (discovery||diagnostics)&&duration>5*time.Second{duration=5*time.Second}
