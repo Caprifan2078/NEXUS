@@ -602,7 +602,7 @@
   }catch(e){if(active===controller)chatStatus.textContent=controller.signal.aborted?'Ожидание отменено. Сообщение сохранено в поле ввода; модель может ещё обрабатывать запрос.':String(e?.message||e)}
   finally{if(active===controller){active=chatController=null;cancel.disabled=true;controls();if(completed)await discover(true);else invalidateRuntime('Состояние Ollama могло измениться. Обновите список для актуальной диагностики.')}}
  };
- function controls(){model.disabled=!!active||discovering;refresh.disabled=!!active||discovering;generate.disabled=llamaMode||!!active||discovering||!model.value;benchmark.disabled=llamaMode||!!active||discovering||!model.value;quality.disabled=llamaMode||!!active||discovering||!model.value;comparisonExport.disabled=!!active||discovering||!comparisonRows().some(r=>r.speed||r.quality);updateChatControls()}
+ function controls(){model.disabled=!!active||discovering;refresh.disabled=!!active||discovering;generate.disabled=llamaMode||!!active||discovering||!model.value;benchmark.disabled=!!active||discovering||!model.value;quality.disabled=llamaMode||!!active||discovering||!model.value;comparisonExport.disabled=!!active||discovering||!comparisonRows().some(r=>r.speed||r.quality);updateChatControls()}
  function gib(bytes){return (bytes/1073741824).toFixed(1)+' GiB'}
  function renderSystem(system,loadedModels,runtimeKnown,runtimeNote){
   runtimeInventory=new Map();runtimeInventoryKnown=false;runtimeObservedAt=null;
@@ -702,7 +702,7 @@
   const selected=model.value,controller=new AbortController();active=controller;let benchmarkSucceeded=false;
   controls();cancel.disabled=false;
   invalidateRuntime('Выполняется измерение: состояние загруженных моделей может измениться.');
-  benchmarkStatus.textContent='Измеряем скорость. Модель может впервые загрузиться в память…';
+  benchmarkStatus.textContent=llamaMode?'Измеряем скорость запущенной GGUF-модели…':'Измеряем скорость. Модель может впервые загрузиться в память…';
   try{
    const response=await fetch('./benchmark',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:JSON.stringify({model:selected}),credentials:'omit',cache:'no-store',signal:controller.signal});
    let data={};try{data=await response.json()}catch(_){}
@@ -711,7 +711,7 @@
    const numeric=['totalDurationMs','loadDurationMs','promptTokens','promptEvalDurationMs','outputTokens','generationDurationMs','tokensPerSecond'];
    if(!data||data.model!==selected||!numeric.every(k=>typeof data[k]==='number'&&Number.isFinite(data[k])&&data[k]>=0)||!Number.isInteger(data.outputTokens)||data.outputTokens<8||data.tokensPerSecond<=0)throw Error('Модель вернула неполные или некорректные метрики.');
    const duration=v=>v<1000?Math.round(v)+' мс':(v/1000).toFixed(2)+' с';
-   benchmarkStatus.textContent='Скорость генерации: '+data.tokensPerSecond.toFixed(1)+' токенов/с · вывод: '+data.outputTokens+' токенов за '+duration(data.generationDurationMs)+' · обработка запроса: '+data.promptTokens+' токенов за '+duration(data.promptEvalDurationMs)+' · загрузка модели: '+duration(data.loadDurationMs)+' · полный тест: '+duration(data.totalDurationMs)+'. Результат зависит от прогрева и текущей нагрузки.';
+   benchmarkStatus.textContent='Скорость генерации: '+data.tokensPerSecond.toFixed(1)+' токенов/с · вывод: '+data.outputTokens+' токенов за '+duration(data.generationDurationMs)+' · обработка запроса: '+data.promptTokens+' токенов за '+duration(data.promptEvalDurationMs)+' · загрузка модели: '+(data.loadDurationUnavailable===true?'не измеряется':duration(data.loadDurationMs))+' · полный тест: '+duration(data.totalDurationMs)+'. Результат зависит от прогрева и текущей нагрузки.';
    const samples=benchmarkHistory.get(selected)||[];samples.push({tokensPerSecond:data.tokensPerSecond});if(samples.length>3)samples.shift();benchmarkHistory.set(selected,samples);renderBenchmarkHistory();renderComparison();
    benchmarkSucceeded=true;
   }catch(e){if(active===controller)benchmarkStatus.textContent=controller.signal.aborted?'Измерение отменено. Модель могла завершать текущий запрос.':String(e.message||e)}
@@ -759,7 +759,7 @@
    const engine=r.ok?await r.json():null;
    if(engine?.engine==='llama.cpp'){
     llamaMode=true;$('chatSetup').hidden=true;$('chatEngineInfo').hidden=false;
-    $('chatEngineInfo').textContent=(engine.managed===true?'Движок: llama.cpp · управляемый локальный GGUF. Сервер запущен NEXUS. ':'Движок: llama.cpp. Запустите локальный llama-server с GGUF и коротким alias. ')+'Установка моделей, автоматизация, измерения и эмбеддинги Ollama в этом режиме отключены.';
+    $('chatEngineInfo').textContent=(engine.managed===true?'Движок: llama.cpp · управляемый локальный GGUF. Сервер запущен NEXUS. ':'Движок: llama.cpp. Запустите локальный llama-server с GGUF и коротким alias. ')+'Доступны чат, анализ документов и измерение скорости. Автоматизация, установка через Ollama и эмбеддинги пока недоступны.';
     $('homeAiDescription').textContent='Локальный ИИ через llama.cpp: чат и анализ документов без Ollama.';
     status.textContent='Автоматизация с ИИ доступна только в режиме Ollama. Обычная проверка файлов работает.';
    }

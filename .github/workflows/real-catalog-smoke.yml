@@ -1,0 +1,29 @@
+name: Real Qwen catalog smoke
+on:
+  push:
+    paths:
+      - '.github/workflows/real-catalog-smoke.yml'
+      - 'components/localplanner/real_catalog_test.go'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: real-catalog-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  real-qwen-windows:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: components/localplanner/go.mod
+          cache: false
+      - name: Real official Qwen download, cache, inference and RU EN checks
+        working-directory: components/localplanner
+        env:
+          NEXUS_REAL_CATALOG: '1'
+        run: go test -count=1 -v -timeout 15m -run "^TestRealCatalogQwen$" .

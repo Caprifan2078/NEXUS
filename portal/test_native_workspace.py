@@ -309,6 +309,7 @@ print("PASS native EXE workspace and real browser with mock Ollama")
 # A separate local endpoint verifies the alternative engine without any Ollama
 # requests or actual model downloads.
 llama_calls=[]
+llama_benchmark_calls=[]
 class Llama(Ollama):
     def do_GET(self):
         if self.path!="/v1/models":
@@ -316,6 +317,11 @@ class Llama(Ollama):
             return
         self.send_json({"data":[{"id":"local-gguf","object":"model"}]})
     def do_POST(self):
+        if self.path=="/completion":
+            body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            llama_benchmark_calls.append(body)
+            self.send_json({"model":"local-gguf","stop_type":"limit","truncated":False,"content":"Fixture output","timings":{"prompt_n":20,"prompt_ms":40.5,"predicted_n":96,"predicted_ms":800}})
+            return
         if self.path!="/v1/chat/completions":
             self.send_error(404)
             return
@@ -349,7 +355,11 @@ with ThreadingHTTPServer(("127.0.0.1",0),Llama) as server:
             assert llama_calls==[{"model":"local-gguf","messages":[{"role":"user","content":"Привет"}],"stream":False,"max_tokens":1024}]
             page.locator("nav a[href='#audit']").click()
             expect(page.locator("#localPlannerGenerate")).to_be_disabled()
-            expect(page.locator("#localPlannerBenchmark")).to_be_disabled()
+            expect(page.locator("#localPlannerBenchmark")).to_be_enabled()
+            page.locator("#localPlannerBenchmark").click()
+            expect(page.locator("#localPlannerBenchmarkStatus")).to_contain_text("120.0 токенов/с")
+            expect(page.locator("#localPlannerBenchmarkStatus")).to_contain_text("загрузка модели: не измеряется")
+            assert len(llama_benchmark_calls)==1 and llama_benchmark_calls[0]["cache_prompt"] is False
             expect(page.locator("#localPlannerQuality")).to_be_disabled()
             page.locator("nav a[href='#knowledge']").click()
             expect(page.locator("#kbSemantic")).to_be_hidden()

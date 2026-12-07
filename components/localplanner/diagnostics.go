@@ -11,6 +11,7 @@ type BenchmarkResult struct{
  Model string `json:"model"`
  TotalDurationMs float64 `json:"totalDurationMs"`
  LoadDurationMs float64 `json:"loadDurationMs"`
+ LoadDurationUnavailable bool `json:"loadDurationUnavailable,omitempty"`
  PromptTokens int64 `json:"promptTokens"`
  PromptEvalDurationMs float64 `json:"promptEvalDurationMs"`
  OutputTokens int64 `json:"outputTokens"`
