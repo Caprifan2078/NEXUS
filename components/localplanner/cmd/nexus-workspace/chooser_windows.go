@@ -94,8 +94,7 @@ func chooseModelFile()(string,error){
    status+="\n\nДа — проверить сохранённые веса или скачать эту модель.\nНет — следующая модель.\nОтмена — вернуться.\n\nНужен интернет, если проверенных весов нет. Загрузка может занять несколько минут; повторное использование проверяет SHA-256."
    switch dialogMessage(status,"NEXUS — каталог моделей",0x00010123){
    case 6:
-    ctx,cancel:=context.WithTimeout(context.Background(),30*time.Minute)
-    file,e:=localplanner.DownloadCatalogGGUF(ctx,model.ID,root);cancel()
+    file,e:=downloadWithWindowsProgress(model,root)
     if e!=nil{showStartupError("Не удалось получить модель: "+e.Error());return "",nil}
     return file,nil
    case 7:continue

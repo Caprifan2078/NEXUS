@@ -82,15 +82,22 @@ func modelConnectionError(e error)error{
  return errors.New("model download connection failed")
 }
 func verifyCatalogFile(ctx context.Context,file string,entry catalogEntry)bool{
+ return verifyCatalogFileProgress(ctx,file,entry,nil)
+}
+func verifyCatalogFileProgress(ctx context.Context,file string,entry catalogEntry,progress func(ModelDownloadProgress))bool{
  f,e:=os.Open(file);if e!=nil{return false};defer f.Close()
  stat,e:=f.Stat();if e!=nil||!stat.Mode().IsRegular()||stat.Size()<=24||stat.Size()>entry.MaxBytes||entry.exactBytes>0&&stat.Size()!=entry.exactBytes{return false}
  h:=sha256.New()
- n,e:=io.Copy(h,io.LimitReader(engineContextReader{ctx,f},entry.MaxBytes+1))
+ counter:=newModelProgressWriter(h,"checking-cache",stat.Size(),progress)
+ n,e:=io.Copy(counter,io.LimitReader(engineContextReader{ctx,f},entry.MaxBytes+1));counter.emit()
  if e!=nil||n!=stat.Size()||hex.EncodeToString(h.Sum(nil))!=entry.digest{return false}
  _,e=readGGUFHeader(file)
  return e==nil
 }
 func downloadModelFile(ctx context.Context,client *http.Client,entry catalogEntry,root string)(string,error){
+ return downloadModelFileProgress(ctx,client,entry,root,nil)
+}
+func downloadModelFileProgress(ctx context.Context,client *http.Client,entry catalogEntry,root string,progress func(ModelDownloadProgress))(string,error){
  if ctx.Err()!=nil{return "",ctx.Err()}
  if e:=os.MkdirAll(root,0700);e!=nil{return "",e}
  // Cache directories never overwrite old files, including damaged copies.
@@ -102,8 +109,9 @@ func downloadModelFile(ctx context.Context,client *http.Client,entry catalogEntr
   if ctx.Err()!=nil{return "",ctx.Err()}
   if !d.IsDir()||!strings.HasPrefix(d.Name(),entry.ID+"-"){continue}
   file:=filepath.Join(root,d.Name(),entry.filename)
-  info,e:=os.Lstat(file);if e==nil&&info.Mode().IsRegular()&&verifyCatalogFile(ctx,file,entry){return file,nil}
+  info,e:=os.Lstat(file);if e==nil&&info.Mode().IsRegular()&&verifyCatalogFileProgress(ctx,file,entry,progress){if ctx.Err()!=nil{return "",ctx.Err()};notifyModelProgress(progress,ModelDownloadProgress{Phase:"complete",Bytes:info.Size(),Total:info.Size()});return file,nil}
  }
+ notifyModelProgress(progress,ModelDownloadProgress{Phase:"connecting"})
  req,e:=http.NewRequestWithContext(ctx,http.MethodGet,entry.source,nil)
  if e!=nil||!allowedModelURL(req.URL){return "",errors.New("invalid model download source")}
  req.Header.Set("Accept-Encoding","identity")
@@ -115,23 +123,33 @@ func downloadModelFile(ctx context.Context,client *http.Client,entry catalogEntr
  dest:=filepath.Join(stage,entry.filename)
  out,e:=os.OpenFile(dest,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600);if e!=nil{return "",e}
  h:=sha256.New()
- n,copyErr:=io.Copy(io.MultiWriter(out,h),io.LimitReader(engineContextReader{ctx,response.Body},entry.MaxBytes+1))
+ total:=response.ContentLength;if total<=0{total=entry.exactBytes}
+ counter:=newModelProgressWriter(io.MultiWriter(out,h),"downloading",total,progress)
+ n,copyErr:=io.Copy(counter,io.LimitReader(engineContextReader{ctx,response.Body},entry.MaxBytes+1));counter.emit()
+ if ctx.Err()!=nil{_ = out.Close();return "",ctx.Err()}
+ if copyErr!=nil{_ = out.Close();if counter.writeErr!=nil{return "",errors.New("model write failed; check free disk space and permissions")};return "",errors.New("model download interrupted")}
+ if n<=24||n>entry.MaxBytes||entry.exactBytes>0&&n!=entry.exactBytes||response.ContentLength>=0&&n!=response.ContentLength{_ = out.Close();return "",errors.New("model length mismatch")}
+ notifyModelProgress(progress,ModelDownloadProgress{Phase:"verifying",Bytes:n,Total:n})
+ if hex.EncodeToString(h.Sum(nil))!=entry.digest{_ = out.Close();return "",errors.New("model SHA-256 mismatch")}
  syncErr:=out.Sync();closeErr:=out.Close()
- if copyErr!=nil||syncErr!=nil||closeErr!=nil||n<=24||n>entry.MaxBytes||entry.exactBytes>0&&n!=entry.exactBytes||response.ContentLength>=0&&n!=response.ContentLength||hex.EncodeToString(h.Sum(nil))!=entry.digest{return "",errors.New("model length or SHA-256 mismatch")}
+ if syncErr!=nil||closeErr!=nil{return "",errors.New("model write failed; check free disk space and permissions")}
  if _,e=readGGUFHeader(dest);e!=nil{return "",e}
  if e=ctx.Err();e!=nil{return "",e}
  // A unique directory name prevents replacing a previously downloaded model.
  final:=filepath.Join(root,entry.ID+"-"+strings.TrimPrefix(filepath.Base(stage),".model-download-"))
  if _,e=os.Lstat(final);!os.IsNotExist(e){return "",errors.New("model cache name collision")}
  if e=os.Rename(stage,final);e!=nil{return "",e}
- success=true;return filepath.Join(final,entry.filename),nil
+ success=true;notifyModelProgress(progress,ModelDownloadProgress{Phase:"complete",Bytes:n,Total:n});return filepath.Join(final,entry.filename),nil
 }
 func DownloadCatalogGGUF(ctx context.Context,id,root string)(string,error){
+ return DownloadCatalogGGUFWithProgress(ctx,id,root,nil)
+}
+func DownloadCatalogGGUFWithProgress(ctx context.Context,id,root string,progress func(ModelDownloadProgress))(string,error){
  for _,entry:=range catalog{
   if entry.ID!=id{continue}
   transport:=http.DefaultTransport.(*http.Transport).Clone();transport.Proxy=nil;transport.DisableCompression=true;defer transport.CloseIdleConnections()
   client:=&http.Client{Transport:transport,Timeout:29*time.Minute,CheckRedirect:checkModelRedirect}
-  return downloadModelFile(ctx,client,entry,root)
+  return downloadModelFileProgress(ctx,client,entry,root,progress)
  }
  return "",errors.New("unknown catalog model")
 }
