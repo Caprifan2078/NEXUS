@@ -94,8 +94,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         except OSError:
             pass
 
+    @staticmethod
+    def error_payload(status, message):
+        return status, json.dumps({"error":message}, ensure_ascii=False).encode("utf-8")
+
     def error(self, status, message):
-        self.reply(status, json.dumps({"error":message}, ensure_ascii=False).encode("utf-8"))
+        self.reply(*self.error_payload(status, message))
 
     def header_is(self, name, value):
         return self.headers.get_all(name) == [value]
@@ -177,34 +181,36 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         try:
             if is_pull:
                 s.pull(model, port=s.ollama_port)
-                self.reply(200, json.dumps({"model":model,"status":"installed"}).encode("utf-8"))
-                return
-            if is_chat:
+                result = {"model":model,"status":"installed"}
+            elif is_chat:
                 result = s.chat(messages, model, port=s.ollama_port, timeout=s.model_timeout)
                 if type(result) is not dict or set(result) != {"text", "truncated"} or type(result["text"]) is not str or not result["text"].strip() or len(result["text"].encode("utf-8")) > 32768 or type(result["truncated"]) is not bool:
                     raise ValueError("Invalid chat reply")
-                self.reply(200, json.dumps(result, ensure_ascii=False).encode("utf-8"))
-                return
-            if is_benchmark:
+            elif is_benchmark:
                 result = s.benchmark(model, port=s.ollama_port, timeout=s.model_timeout)
-                self.reply(200, json.dumps(result, ensure_ascii=False).encode("utf-8"))
-                return
-            plan = s.generate(task, model, port=s.ollama_port, timeout=s.model_timeout)
-            plan = planner.normalize_plan(json.dumps(plan, ensure_ascii=False))
-            self.reply(200, json.dumps({"plan":plan}, ensure_ascii=False).encode("utf-8"))
+            else:
+                plan = s.generate(task, model, port=s.ollama_port, timeout=s.model_timeout)
+                plan = planner.normalize_plan(json.dumps(plan, ensure_ascii=False))
+                result = {"plan":plan}
+            status, payload = 200, json.dumps(result, ensure_ascii=False).encode("utf-8")
         except planner.UnsupportedTask:
-            self.error(422, "Модель не предложила поддерживаемый план.")
+            status, payload = self.error_payload(422, "Модель не предложила поддерживаемый план.")
         except (ValueError, OSError):
             if is_pull:
-                self.error(502, "Не удалось подтвердить установку. Проверьте Ollama, интернет и свободное место.")
+                message = "Не удалось подтвердить установку. Проверьте Ollama, интернет и свободное место."
             elif is_chat:
-                self.error(502, "Не удалось получить ответ локальной модели.")
+                message = "Не удалось получить ответ локальной модели."
             elif is_benchmark:
-                self.error(502, "Не удалось измерить производительность локальной модели.")
+                message = "Не удалось измерить производительность локальной модели."
             else:
-                self.error(502, "Не удалось получить корректный план локальной модели.")
+                message = "Не удалось получить корректный план локальной модели."
+            status, payload = self.error_payload(502, message)
         finally:
             s.inference_slot.release()
+        # A sequential client can submit its next request as soon as the
+        # response is visible. Release only after inference and serialization,
+        # but before sending headers or body.
+        self.reply(status, payload)
 
     def model_diagnostics(self):
         s = self.server
@@ -218,11 +224,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             names = [item.get("name") for item in result.get("models", []) if isinstance(item, dict)]
             if s.model in names:
                 result["preferred"] = s.model
-            self.reply(200, json.dumps(result, ensure_ascii=False).encode("utf-8"))
+            status, payload = 200, json.dumps(result, ensure_ascii=False).encode("utf-8")
         except (ValueError, OSError):
-            self.error(503, "Не удалось получить локальную диагностику. Проверьте Ollama.")
+            status, payload = self.error_payload(503, "Не удалось получить локальную диагностику. Проверьте Ollama.")
         finally:
             s.inference_slot.release()
+        self.reply(status, payload)
 
     def model_list(self):
         s = self.server
@@ -232,11 +239,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         try:
             entries = s.discover(port=s.ollama_port, timeout=min(5, s.model_timeout))
             names = [e["name"] for e in entries]
-            self.reply(200, json.dumps({"models":names, "preferred":s.model if s.model in names else None}, ensure_ascii=False).encode("utf-8"))
+            status, payload = 200, json.dumps({"models":names, "preferred":s.model if s.model in names else None}, ensure_ascii=False).encode("utf-8")
         except (ValueError, OSError):
-            self.error(503, "Ollama недоступна. Запустите локальный сервер и обновите список.")
+            status, payload = self.error_payload(503, "Ollama недоступна. Запустите локальный сервер и обновите список.")
         finally:
             s.inference_slot.release()
+        self.reply(status, payload)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
