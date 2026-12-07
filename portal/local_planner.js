@@ -256,7 +256,7 @@
   if(byteLength(JSON.stringify(value))>CHAT_BACKUP_BYTES)throw Error('Снимок превышает 16 МиБ.');
   const result=await localChatRequest('save',value);
   if(!result||!(/^[a-f0-9]{32}$/).test(result.id))throw Error('Сохранение не подтверждено.');
-  await refreshLocalChats();localItems.value=result.id;localStatus.textContent='Снимок сохранён на компьютере. Предыдущие снимки не изменены.';
+  try{await refreshLocalChats();localItems.value=result.id;localStatus.textContent='Снимок сохранён на компьютере. Предыдущие снимки не изменены.'}catch(_){localStatus.textContent='Снимок сохранён, но список не обновился. Нажмите «Обновить список».'}
  });
  localLoad.onclick=()=>localOperation(async()=>{
   const id=localItems.value;if(!id)return;

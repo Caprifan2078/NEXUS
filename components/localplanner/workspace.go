@@ -46,6 +46,7 @@ func NewWorkspaceWithStore(html []byte,backend Backend,preferred string,timeout 
  slots:=make(chan struct{},1)
  pdfSlots:=make(chan struct{},1)
  ocrSlots:=make(chan struct{},1)
+ storeSlots:=make(chan struct{},1)
  page:=append([]byte(nil),html...)
  handler:=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   w.Header().Set("Cache-Control","no-store")
@@ -86,17 +87,18 @@ func NewWorkspaceWithStore(html []byte,backend Backend,preferred string,timeout 
   if !header("Content-Type","application/json")||len(r.TransferEncoding)!=0{fail(415,"Expected JSON");return}
   if strings.HasPrefix(r.URL.Path,path+"chat-store-"){
    if store==nil{fail(404,"Local chat storage unavailable");return}
+   select{case storeSlots<-struct{}{}:defer func(){<-storeSlots}();default:fail(429,"Хранилище занято.");return}
    limit:=int64(16<<10);if r.URL.Path==path+"chat-store-save"{limit=MaxStoredChatBytes}
    if r.ContentLength<1||r.ContentLength>limit{fail(413,"Request too large");return}
    data,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,limit));if e!=nil||int64(len(data))!=r.ContentLength{fail(400,"Invalid body");return}
+   if r.URL.Path==path+"chat-store-save"{
+    item,e:=store.Save(data);if e!=nil{if errors.Is(e,ErrInvalidChatSnapshot){fail(400,"Некорректный диалог.");return};fail(409,"Не удалось сохранить снимок. Проверьте место на диске и лимит 20 снимков.");return};send(200,item);return
+   }
    value,e:=strictValue(data,int(limit));if e!=nil{fail(400,"Некорректный JSON.");return}
    switch r.URL.Path{
    case path+"chat-store-list":
     if _,ok:=object(value);!ok{fail(400,"Invalid request");return}
     items,e:=store.List();if e!=nil{fail(503,"Локальное хранилище недоступно.");return};send(200,map[string]any{"items":items})
-   case path+"chat-store-save":
-    if e=validateStoredChat(value);e!=nil{fail(400,"Некорректный диалог.");return}
-    item,e:=store.Save(data);if e!=nil{fail(409,"Не удалось сохранить снимок. Проверьте место на диске и лимит 20 снимков.");return};send(200,item)
    case path+"chat-store-load":
     m,ok:=object(value,"id");if !ok{fail(400,"Invalid request");return}
     id,ok:=m["id"].(string);if !ok||!validSnapshotID(id){fail(400,"Invalid snapshot ID");return}

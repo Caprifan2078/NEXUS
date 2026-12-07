@@ -5,6 +5,7 @@ import queue
 import subprocess
 import sys
 import threading
+import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
@@ -372,3 +373,62 @@ with ThreadingHTTPServer(("127.0.0.1",0),Llama) as server:
         except subprocess.TimeoutExpired:process.kill();process.wait(timeout=5)
         server.shutdown();thread.join(timeout=3)
 print("PASS llama.cpp alternative engine and native browser (mock GGUF server)")
+
+
+# Verify persistence across two independent native processes / random ports.
+# Use an isolated temporary directory, never the CI user's real profile.
+with tempfile.TemporaryDirectory() as chatdir, ThreadingHTTPServer(("127.0.0.1",0),Llama) as server:
+    thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+    try:
+        for phase in ("save","restore"):
+            proc=subprocess.Popen([str(exe),"-no-open","-llama-port",str(server.server_port),"-timeout","10","-chat-store",chatdir],
+                                  stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf-8")
+            lines=queue.Queue()
+            threading.Thread(target=lambda:lines.put(proc.stdout.readline()),daemon=True).start()
+            try:
+                url=lines.get(timeout=15).strip()
+                assert url.startswith("http://127.0.0.1:"),url
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch()
+                    page=browser.new_page()
+                    errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+                    page.goto(url+"#chat")
+                    expect(page.locator("#chatEngineInfo")).to_contain_text("llama.cpp")
+                    expect(page.locator("#chatModel")).to_have_value("local-gguf")
+                    page.locator("#chatLocalStore > summary").click()
+                    expect(page.locator("#chatLocalRefresh")).to_be_enabled()
+                    if phase=="save":
+                        page.locator("#chatInput").fill("Сохраняемый вопрос")
+                        page.locator("#chatSend").click()
+                        expect(page.locator("#chatTranscript")).to_contain_text("Ответ GGUF")
+                        page.locator("#chatInput").fill("Черновик после перезапуска")
+                        expect(page.locator("#chatLocalSave")).to_be_enabled()
+                        page.locator("#chatLocalSave").click()
+                        expect(page.locator("#chatLocalStatus")).to_contain_text("Снимок сохранён")
+                        expect(page.locator("#chatLocalItems option")).to_have_count(1)
+                        assert len(list(Path(chatdir).glob("*.json")))==1
+                        saved_url=url
+                    else:
+                        assert url!=saved_url
+                        expect(page.locator("#chatLocalItems option")).to_have_count(1)
+                        before=len(llama_calls)
+                        page.locator("#chatInput").fill("Не терять черновик")
+                        page.once("dialog",lambda d:d.dismiss())
+                        page.locator("#chatLocalLoad").click()
+                        expect(page.locator("#chatLocalStatus")).to_contain_text("отменено")
+                        expect(page.locator("#chatInput")).to_have_value("Не терять черновик")
+                        page.once("dialog",lambda d:d.accept())
+                        page.locator("#chatLocalLoad").click()
+                        expect(page.locator("#chatLocalStatus")).to_contain_text("Снимок открыт")
+                        expect(page.locator("#chatTranscript")).to_contain_text("Сохраняемый вопрос")
+                        expect(page.locator("#chatInput")).to_have_value("Черновик после перезапуска")
+                        assert len(llama_calls)==before
+                    assert not errors,errors
+                    browser.close()
+            finally:
+                proc.terminate()
+                try:proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:proc.kill();proc.wait(timeout=5)
+    finally:
+        server.shutdown();thread.join(timeout=3)
+print("PASS native chat snapshot persistence across independent process restarts")

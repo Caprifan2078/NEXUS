@@ -17,6 +17,7 @@ import(
 )
 const MaxStoredChatBytes=16<<20
 const maxChatSnapshots=20
+var ErrInvalidChatSnapshot=errors.New("invalid chat snapshot")
 var snapshotID=regexp.MustCompile("^[a-f0-9]{32}$")
 func validSnapshotID(id string)bool{return snapshotID.MatchString(id)}
 type ChatSnapshot struct{
@@ -28,7 +29,7 @@ type ChatStore struct{root string;mu sync.Mutex}
 func NewChatStore(root string)*ChatStore{return &ChatStore{root:root}}
 func storedText(s string,max int,empty bool)bool{return utf8.ValidString(s)&&len(s)<=max&&(empty||jsTrim(s)!="")&&!strings.ContainsAny(s,"\x00\uFFFD")}
 func validateStoredChat(v any)error{
- bad:=errors.New("invalid chat snapshot")
+ bad:=ErrInvalidChatSnapshot
  m,ok:=object(v,"schema","messages","draft","recentContext");if !ok||m["schema"]!="nexus-local-chat-v2"{return bad}
  draft,ok:=m["draft"].(string);if !ok||!storedText(draft,32768,true)||len(utf16.Encode([]rune(draft)))>8192{return bad}
  if _,ok=m["recentContext"].(bool);!ok{return bad}
@@ -93,7 +94,7 @@ func(s *ChatStore)Load(id string)([]byte,error){s.mu.Lock();defer s.mu.Unlock();
 func(s *ChatStore)Save(raw []byte)(ChatSnapshot,error){
  s.mu.Lock();defer s.mu.Unlock()
  var item ChatSnapshot
- value,e:=strictValue(raw,MaxStoredChatBytes);if e!=nil{return item,e}
+ value,e:=strictValue(raw,MaxStoredChatBytes);if e!=nil{return item,ErrInvalidChatSnapshot}
  if e=validateStoredChat(value);e!=nil{return item,e}
  ids,e:=s.inventory();if e!=nil{return item,e};if len(ids)>=maxChatSnapshots{return item,errors.New("snapshot limit reached")}
  if e=s.directory(true);e!=nil{return item,e}
@@ -106,5 +107,6 @@ func(s *ChatStore)Save(raw []byte)(ChatSnapshot,error){
  if e=f.Sync();e!=nil{return item,e}
  if e=f.Close();e!=nil{return item,e}
  if e=os.Rename(f.Name(),name);e!=nil{return item,e}
- _,item,e=s.read(id);return item,e
+ info,e:=os.Stat(name);if e!=nil{return item,e}
+ return ChatSnapshot{ID:id,SavedAt:info.ModTime().UTC(),Messages:len(value.(map[string]any)["messages"].([]any))},nil
 }
