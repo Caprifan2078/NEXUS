@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','audit','texttools','extract','jsonview','chat'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','audit','texttools','extract','jsonview','chat','images'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -94,6 +94,97 @@
  }
  $('jsonPretty').onclick=()=>formatJson(true);$('jsonCompact').onclick=()=>formatJson(false);
  $('jsonSave').onclick=()=>{if(jsonResult!==null)download(new Blob([jsonResult],{type:'application/json'}),'nexus-formatted.json')};
+ const imgFile=$('imageFile'),imgW=$('imageWidth'),imgH=$('imageHeight'),imgLock=$('imageLock'),imgRotation=$('imageRotation'),imgFormat=$('imageFormat'),imgQuality=$('imageQuality'),imgRun=$('imageRun'),imgSave=$('imageSave'),imgCanvas=$('imagePreview'),imgStatus=$('imageStatus'),imgInfo=$('imageSourceInfo');
+ let imgBitmap=null,imgResult=null,imgRevision=0,imgLoading=false,imgBusy=false;
+ function imageHeader(bytes){
+  const v=new DataView(bytes),n=v.byteLength;
+  const valid=(w,h)=>Number.isInteger(w)&&Number.isInteger(h)&&w>0&&h>0&&w<=8192&&h<=8192&&w*h<=16000000;
+  const result=(w,h,mime)=>{if(!valid(w,h))throw Error('Изображение превышает лимит размеров.');return {w,h,mime}};
+  if(n>=33&&v.getUint32(0)===0x89504e47&&v.getUint32(4)===0x0d0a1a0a&&v.getUint32(8)===13&&v.getUint32(12)===0x49484452)return result(v.getUint32(16),v.getUint32(20),'image/png');
+  if(n>=4&&v.getUint16(0)===0xffd8){
+   let i=2;
+   while(i<n){
+    if(v.getUint8(i++)!==255)break;
+    while(i<n&&v.getUint8(i)===255)i++;
+    if(i>=n)break;
+    const marker=v.getUint8(i++);
+    if(marker===0xd9||marker===0xda)break;
+    if(marker===1||marker>=0xd0&&marker<=0xd7)continue;
+    if(i+2>n)break;
+    const len=v.getUint16(i);if(len<2||i+len>n)break;
+    if([0xc0,0xc1,0xc2].includes(marker)&&len>=8)return result(v.getUint16(i+5),v.getUint16(i+3),'image/jpeg');
+    i+=len;
+   }
+  }
+  throw Error('Неподдерживаемый или повреждённый PNG/JPEG.');
+ }
+ function imageControls(){
+  const ready=!!imgBitmap&&!imgLoading&&!imgBusy;
+  imgW.disabled=imgH.disabled=imgLock.disabled=imgRotation.disabled=imgFormat.disabled=!ready;
+  imgQuality.disabled=!ready||imgFormat.value==='image/png';
+  imgRun.disabled=!ready;imgSave.disabled=!ready||!imgResult;
+ }
+ function clearImageResult(){
+  imgResult=null;imgCanvas.hidden=true;imgCanvas.width=imgCanvas.height=1;imgStatus.textContent='';imageControls();
+ }
+ imgFile.onchange=async()=>{
+  const revision=++imgRevision,file=imgFile.files[0];
+  if(imgBitmap)imgBitmap.close();
+  imgBitmap=null;imgLoading=!!file;imgBusy=false;imgW.value=imgH.value='';clearImageResult();
+  imgInfo.textContent=file?'Читаем изображение…':'Выберите изображение.';
+  if(!file)return;
+  let bitmap=null;
+  try{
+   if(file.size>12*1024*1024)throw Error('Лимит файла: 12 МиБ.');
+   const bytes=await file.arrayBuffer();if(revision!==imgRevision)return;
+   if(bytes.byteLength!==file.size)throw Error('Размер файла изменился.');
+   const header=imageHeader(bytes);
+   bitmap=await createImageBitmap(new Blob([bytes],{type:header.mime}));
+   if(revision!==imgRevision)return;
+   if(!((bitmap.width===header.w&&bitmap.height===header.h)||(bitmap.width===header.h&&bitmap.height===header.w)))throw Error('Размер декодированного изображения не соответствует заголовку.');
+   imgBitmap=bitmap;bitmap=null;
+   const scale=Math.min(1,4096/imgBitmap.width,4096/imgBitmap.height);
+   imgW.value=Math.max(1,Math.round(imgBitmap.width*scale));imgH.value=Math.max(1,Math.round(imgBitmap.height*scale));
+   imgInfo.textContent=file.name+' · '+imgBitmap.width+' × '+imgBitmap.height+' · '+file.size+' байт';
+  }catch(e){if(revision===imgRevision)imgInfo.textContent='Не удалось открыть: '+String(e.message||e)}
+  finally{if(bitmap)bitmap.close();if(revision===imgRevision){imgLoading=false;imageControls()}}
+ };
+ function updateImageSize(changed){
+  if(imgBitmap&&imgLock.checked){
+   const value=Number(changed.value);
+   if(Number.isInteger(value)&&value>=1&&value<=4096){
+    const other=changed===imgW?imgH:imgW,ratio=changed===imgW?imgBitmap.height/imgBitmap.width:imgBitmap.width/imgBitmap.height;
+    const adjusted=Math.max(1,Math.round(value*ratio));
+    if(adjusted<=4096)other.value=adjusted;else{other.value=4096;changed.value=Math.max(1,Math.round(4096/ratio))}
+   }
+  }
+  clearImageResult();
+ }
+ imgW.oninput=()=>updateImageSize(imgW);imgH.oninput=()=>updateImageSize(imgH);
+ imgLock.onchange=()=>updateImageSize(imgW);
+ for(const field of [imgRotation,imgFormat,imgQuality])field.onchange=clearImageResult;
+ imgQuality.oninput=clearImageResult;
+ imgRun.onclick=async()=>{
+  if(!imgBitmap||imgLoading||imgBusy)return;
+  clearImageResult();
+  const w=Number(imgW.value),h=Number(imgH.value),rotation=Number(imgRotation.value),mime=imgFormat.value,quality=Number(imgQuality.value);
+  if(![w,h].every(n=>Number.isInteger(n)&&n>=1&&n<=4096)||w*h>16000000||![0,90,180,270].includes(rotation)||!['image/png','image/jpeg','image/webp'].includes(mime)||mime!=='image/png'&&(!Number.isInteger(quality)||quality<10||quality>100)){imgStatus.textContent='Проверьте размеры и качество.';return}
+  const revision=imgRevision;imgBusy=true;imageControls();imgStatus.textContent='Создаём изображение…';
+  try{
+   const swapped=rotation===90||rotation===270;
+   imgCanvas.width=swapped?h:w;imgCanvas.height=swapped?w:h;
+   const ctx=imgCanvas.getContext('2d');if(!ctx)throw Error('Canvas недоступен.');
+   if(mime==='image/jpeg'){ctx.fillStyle='#fff';ctx.fillRect(0,0,imgCanvas.width,imgCanvas.height)}
+   ctx.translate(imgCanvas.width/2,imgCanvas.height/2);ctx.rotate(rotation*Math.PI/180);ctx.imageSmoothingQuality='high';ctx.drawImage(imgBitmap,-w/2,-h/2,w,h);
+   const blob=await new Promise(resolve=>imgCanvas.toBlob(resolve,mime,quality/100));
+   if(revision!==imgRevision)return;
+   if(!blob||blob.type!==mime)throw Error('Браузер не поддерживает выбранный формат.');
+   imgResult=blob;imgCanvas.hidden=false;imgStatus.textContent='Готово: '+imgCanvas.width+' × '+imgCanvas.height+' · '+blob.size+' байт.';
+  }catch(e){if(revision===imgRevision){clearImageResult();imgStatus.textContent=String(e.message||e)}}
+  finally{if(revision===imgRevision){imgBusy=false;imageControls()}}
+ };
+ imgSave.onclick=()=>{if(imgResult&&!imgBusy)download(imgResult,'nexus-image.'+({'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[imgResult.type]))};
+ imageControls();
  let notebook={version:1,notes:[]},noteId=null,noteDirty=false,bookDirty=false,noteBusy=false,backupPending=false;
  const noteMsg=s=>$('noteStatus').textContent=s;
  function noteControls(){

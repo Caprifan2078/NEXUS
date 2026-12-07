@@ -16,14 +16,53 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
-    assert page.locator("#home .home-grid a").count()==11
+    assert page.locator("#home .home-grid a").count()==12
     expect(page.locator("#homeAiDescription")).to_contain_text("В автономном HTML ИИ недоступен")
     page.locator("#toolSearch").fill("дубликаты")
     assert page.locator(".home-grid a:visible").count()==1
     page.locator("#toolSearch").fill("несуществующий инструмент")
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==11
+    assert page.locator(".home-grid a:visible").count()==12
+    page.locator("#home a[href='#images']").click()
+    png=page.evaluate("""() => {
+        const c=document.createElement('canvas');c.width=8;c.height=4;
+        const ctx=c.getContext('2d');ctx.fillStyle='#ff0000';ctx.fillRect(0,0,4,4);
+        ctx.fillStyle='#0000ff';ctx.fillRect(4,0,4,4);
+        return Array.from(Uint8Array.from(atob(c.toDataURL('image/png').split(',')[1]),x=>x.charCodeAt(0)));
+    }""")
+    page.locator("#imageFile").set_input_files({"name":"sample.png","mimeType":"image/png","buffer":bytes(png)})
+    expect(page.locator("#imageWidth")).to_have_value("8")
+    expect(page.locator("#imageHeight")).to_have_value("4")
+    page.locator("#imageWidth").fill("4")
+    expect(page.locator("#imageHeight")).to_have_value("2")
+    page.locator("#imageRotation").select_option("90")
+    page.locator("#imageRun").click()
+    expect(page.locator("#imageSave")).to_be_enabled()
+    expect(page.locator("#imageStatus")).to_contain_text("2 × 4")
+    with page.expect_download() as d:page.locator("#imageSave").click()
+    output=Path(d.value.path()).read_bytes()
+    assert output[:8]==bytes(png[:8]) and int.from_bytes(output[16:20],"big")==2 and int.from_bytes(output[20:24],"big")==4
+    page.locator("#imageFormat").select_option("image/jpeg")
+    expect(page.locator("#imageSave")).to_be_disabled()
+    page.locator("#imageRun").click()
+    expect(page.locator("#imageSave")).to_be_enabled()
+    with page.expect_download() as d:page.locator("#imageSave").click()
+    assert Path(d.value.path()).read_bytes()[:2]==b"\xff\xd8"
+    page.locator("#imageFormat").select_option("image/webp")
+    page.locator("#imageRun").click()
+    expect(page.locator("#imageSave")).to_be_enabled()
+    with page.expect_download() as d:page.locator("#imageSave").click()
+    output=Path(d.value.path()).read_bytes()
+    assert output[:4]==b"RIFF" and output[8:12]==b"WEBP"
+    huge=bytearray(png);huge[16:20]=(50000).to_bytes(4,"big")
+    page.locator("#imageFile").set_input_files({"name":"huge.png","mimeType":"image/png","buffer":bytes(huge)})
+    expect(page.locator("#imageSourceInfo")).to_contain_text("превышает лимит")
+    expect(page.locator("#imageSave")).to_be_disabled()
+    page.locator("#imageFile").set_input_files({"name":"bad.jpg","mimeType":"image/jpeg","buffer":b"bad"})
+    expect(page.locator("#imageSourceInfo")).to_contain_text("Не удалось открыть")
+    expect(page.locator("#imageRun")).to_be_disabled()
+    page.locator("nav a[href='#home']").click()
     page.locator("#home a[href='#jsonview']").click()
     expect(page.locator("#jsonview")).to_be_visible()
     raw=r'{"id":9007199254740993,"id":1e+999,"text":"a \" b","a":[],"b":{}}'
@@ -787,7 +826,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         page.evaluate("()=>{File.prototype.arrayBuffer=window.originalPlanRead;delete window.originalPlanRead;delete window.finishPlanRead}")
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","audit","texttools","extract","jsonview"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","audit","texttools","extract","jsonview","images","chat"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
