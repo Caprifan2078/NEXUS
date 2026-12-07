@@ -60,9 +60,18 @@ func(windowsStartupDialogs)engine()(engineChoice,error){
 }
 func(windowsStartupDialogs)file(executable bool)(string,error){
  if !executable{return pickStartupFile("Выберите локальную модель GGUF","Модели GGUF (*.gguf)\x00*.gguf\x00\x00")}
- switch dialogMessage("Выберите источник llama.cpp.\n\nДа — выбрать уже установленный llama-server.exe.\nНет — установить из скачанного официального ZIP (Windows x64 CPU).\nОтмена — вернуться.\n\nОфициальные пакеты: github.com/ggml-org/llama.cpp/releases. NEXUS не проверяет подпись издателя.","NEXUS — движок",0x00010123){
+ switch dialogMessage("Выберите источник llama.cpp.\n\nДа — выбрать уже установленный llama-server.exe.\nНет — установить движок (загрузить проверяемый пакет или выбрать ZIP).\nОтмена — вернуться.","NEXUS — движок",0x00010123){
  case 6:return pickStartupFile("Выберите доверенный llama-server.exe","llama-server.exe\x00llama-server.exe\x00\x00")
  case 7:
+  choice:=dialogMessage("Да — скачать фиксированную версию "+localplanner.PinnedLlamaVersion+" (Windows x64 CPU) с GitHub и проверить SHA-256. Потребуется интернет, до 512 МиБ загрузки.\nНет — выбрать ранее скачанный доверенный ZIP.\nОтмена — вернуться.\n\nНи один пакет не запускается без следующего подтверждения модели.","NEXUS — установка",0x00010123)
+  if choice==6{
+   profile,e:=startupProfilePath();if e!=nil{return "",e}
+   ctx,cancel:=context.WithTimeout(context.Background(),8*time.Minute);defer cancel()
+   exe,e:=localplanner.DownloadPinnedLlama(ctx,filepath.Join(filepath.Dir(profile),"engines"))
+   if e!=nil{showStartupError("Не удалось скачать или проверить движок: "+e.Error());return "",nil}
+   return exe,nil
+  }
+  if choice!=7{return "",nil}
   archive,e:=pickStartupFile("Выберите доверенный ZIP-пакет llama.cpp","ZIP (*.zip)\x00*.zip\x00\x00");if e!=nil||archive==""{return "",e}
   if dialogMessage("Установить движок из выбранного архива?\n\n"+archive+"\n\nТолько доверенный официальный Windows x64 CPU пакет. Будет создана новая папка; предыдущие версии не изменятся. Архив не запускается автоматически.","NEXUS — установка",0x00010124)!=6{return "",nil}
   profile,e:=startupProfilePath();if e!=nil{return "",e}

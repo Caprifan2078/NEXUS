@@ -35,7 +35,7 @@ func TestInstallLlamaZIP(t *testing.T){
  second,e:=InstallLlamaZIP(ctx,archive,root);if e!=nil||second==exe{t.Fatal(second,e)}
  for _,entry:=range []engineFixture{
   {"../escape.dll",fakePE(true),0600},{"bundle\\escape.dll",fakePE(true),0600},{"C:/escape.dll",fakePE(true),0600},
-  {"bundle/CON.dll",fakePE(true),0600},{"bundle/ggml.DLL",fakePE(true),0600},{"bundle/link.dll",[]byte("target"),os.ModeSymlink|0777},
+  {"bundle/CON.dll",fakePE(true),0600},{"bundle/CON .dll",fakePE(true),0600},{"bundle/ggml.DLL",fakePE(true),0600},{"bundle/link.dll",[]byte("target"),os.ModeSymlink|0777},
   {"other/llama-server.exe",fakePE(false),0600},{"bundle/bad.dll",[]byte("invalid PE"),0600},{"bundle/ggml.dll/child.txt",[]byte("collision"),0600},
  }{
   bad:=append(append([]engineFixture{},good...),entry)
@@ -47,6 +47,12 @@ func TestInstallLlamaZIP(t *testing.T){
  i:=strings.Index(string(corrupted),"license");if i<0{t.Fatal("fixture license absent")};corrupted[i]='X'
  badZIP:=filepath.Join(t.TempDir(),"bad.zip");if e=os.WriteFile(badZIP,corrupted,0600);e!=nil{t.Fatal(e)}
  if _,e=InstallLlamaZIP(ctx,badZIP,root);e==nil{t.Fatal("bad CRC accepted")}
+ // Central directory entry count is checked before invoking archive/zip.
+ oversized,e:=os.ReadFile(archive);if e!=nil{t.Fatal(e)}
+ pos:=len(oversized)-22
+ binary.LittleEndian.PutUint16(oversized[pos+8:],513);binary.LittleEndian.PutUint16(oversized[pos+10:],513)
+ bigZIP:=filepath.Join(t.TempDir(),"big.zip");if e=os.WriteFile(bigZIP,oversized,0600);e!=nil{t.Fatal(e)}
+ if _,e=InstallLlamaZIP(ctx,bigZIP,root);e==nil{t.Fatal("oversized directory accepted")}
  canceled,cancel:=context.WithCancel(ctx);cancel()
  if _,e=InstallLlamaZIP(canceled,archive,root);e==nil{t.Fatal("cancel ignored")}
  entries,e:=os.ReadDir(root);if e!=nil||len(entries)!=2{t.Fatal("previous installs changed or staging leaked",entries,e)}
