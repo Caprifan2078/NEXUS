@@ -56,6 +56,9 @@ func(s *ChatStore)recoveryCurrent()(recoveryRecord,int,error){
 }
 func(s *ChatStore)Recovery()(RecoveryState,error){
  s.mu.Lock();defer s.mu.Unlock()
+ if e:=s.directory(false);os.IsNotExist(e){return RecoveryState{},nil}else if e!=nil{return RecoveryState{},e}
+ // Serialize reads with the inactive-slot replacement and tombstone cleanup.
+ unlock,e:=lockRecoveryFile(filepath.Join(s.root,".recovery-lock"));if e!=nil{return RecoveryState{},e};defer unlock()
  r,_,e:=s.recoveryCurrent()
  return RecoveryState{Revision:r.Revision,Chat:r.Chat},e
 }

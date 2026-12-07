@@ -222,12 +222,13 @@
  const chatRestore=$('chatRestore'),chatBackupStatus=$('chatBackupStatus');
  const localStore=$('chatLocalStore'),localSave=$('chatLocalSave'),localRefresh=$('chatLocalRefresh'),localItems=$('chatLocalItems'),localLoad=$('chatLocalLoad'),localRemove=$('chatLocalRemove'),localStatus=$('chatLocalStatus');
  let localAvailable=false,localBusy=false,localLoaded=false;
- const recoveryEnable=$('chatRecoveryEnable'),recoveryLoad=$('chatRecoveryLoad'),recoveryClear=$('chatRecoveryClear'),recoveryStatus=$('chatRecoveryStatus');
+ const recoveryEnable=$('chatRecoveryEnable'),recoveryLoad=$('chatRecoveryLoad'),recoveryClear=$('chatRecoveryClear'),recoveryStatus=$('chatRecoveryStatus'),recoveryIndicator=$('chatRecoveryIndicator');
  let recoveryRevision='',recoveryKnown=false,recoveryExists=false,recoveryEnabled=false,recoveryWriting=false,recoveryTimer=null,recoveryLast='';
+ function recoveryNote(message){recoveryStatus.textContent=message;recoveryIndicator.textContent=message;recoveryIndicator.hidden=false}
  function recoveryControls(){
   const blocked=!localAvailable||!recoveryKnown||recoveryWriting||localBusy||!!active||discovering;
   recoveryEnable.disabled=blocked;recoveryEnable.textContent=recoveryEnabled?'Выключить автосохранение':'Включить автосохранение';
-  recoveryLoad.disabled=blocked||!recoveryExists;recoveryClear.disabled=blocked||!recoveryExists;
+  recoveryLoad.disabled=blocked||recoveryEnabled||!recoveryExists;recoveryClear.disabled=blocked||!recoveryExists;
  }
  function recoveryValue(){return {schema:'nexus-local-chat-v2',messages:history,draft:chatInput.value,recentContext:recentContext.checked}}
  async function readRecovery(){
@@ -238,8 +239,8 @@
   return state;
  }
  async function checkRecovery(){
-  try{await readRecovery();recoveryStatus.textContent=recoveryExists?'Есть запись восстановления.':'Нет записи восстановления.'}
-  catch(e){recoveryKnown=false;recoveryStatus.textContent=String(e.message||e)}
+  try{await readRecovery();recoveryNote(recoveryExists?'Есть запись восстановления.':'Нет записи восстановления.')}
+  catch(e){recoveryKnown=false;recoveryNote(String(e.message||e))}
  }
  async function writeRecovery(value){
   const result=await localChatRequest('recovery-save',{revision:recoveryRevision,chat:value});
@@ -255,32 +256,33 @@
   if(localBusy||chatRestoring){scheduleRecovery();return}
   let value,serialized;
   try{value=recoveryValue();validateChatBackup(value);serialized=JSON.stringify(value);if(serialized===recoveryLast)return}
-  catch(e){recoveryStatus.textContent='Не сохранено: '+String(e.message||e);return}
+  catch(e){recoveryNote('Не сохранено: '+String(e.message||e));return}
   recoveryWriting=true;localChatControls();
   try{
    await writeRecovery(JSON.parse(serialized));recoveryLast=serialized;
-   recoveryStatus.textContent='Автосохранено '+new Date().toLocaleTimeString('ru-RU')+'.';
-  }catch(e){recoveryEnabled=false;recoveryKnown=false;recoveryStatus.textContent='Автосохранение остановлено: '+String(e.message||e)+' Обновите список. Скачайте резервную копию.'}
+   recoveryNote('Автосохранено '+new Date().toLocaleTimeString('ru-RU')+'.');
+  }catch(e){recoveryEnabled=false;recoveryKnown=false;recoveryNote('Автосохранение остановлено: '+String(e.message||e)+' Обновите список. Скачайте резервную копию.')}
   finally{recoveryWriting=false;localChatControls();if(recoveryEnabled&&JSON.stringify(recoveryValue())!==recoveryLast)scheduleRecovery()}
  }
  recoveryEnable.onclick=()=>{
   if(recoveryEnable.disabled)return;
-  if(recoveryEnabled){recoveryEnabled=false;clearTimeout(recoveryTimer);recoveryStatus.textContent='Автосохранение выключено. Последняя запись сохранена.';recoveryControls();return}
+  if(recoveryEnabled){recoveryEnabled=false;clearTimeout(recoveryTimer);recoveryNote('Автосохранение выключено. Последняя запись сохранена.');recoveryControls();return}
   if(!window.confirm('Включить сохранение истории и черновика открытым текстом на этом компьютере?'+(recoveryExists?' Последняя запись будет заменяться. При необходимости сначала восстановите или экспортируйте её.':'')))return;
-  recoveryEnabled=true;recoveryLast='';recoveryStatus.textContent='Автосохранение включено.';recoveryControls();scheduleRecovery();
+  recoveryEnabled=true;recoveryLast='';recoveryNote('Автосохранение включено.');recoveryControls();scheduleRecovery();
  };
  recoveryLoad.onclick=()=>localOperation(async()=>{
-  const state=await readRecovery();if(!state.chat){recoveryStatus.textContent='Нет записи восстановления.';return}
+  if(recoveryEnabled)return;
+  const state=await readRecovery();if(!state.chat){recoveryNote('Нет записи восстановления.');return}
   const restored=validateChatBackup(state.chat);
   if((history.length||chatInput.value||docReady||docLoading)&&!window.confirm('Заменить текущий диалог записью восстановления?'))return;
   history=restored.messages;historyBytes=restored.total;recentContext.checked=restored.recent;chatInput.value=restored.draft;clearChatDocument();
   chatTranscript.replaceChildren();for(const item of history)addChatMessage(item);
-  recoveryStatus.textContent='Диалог восстановлен без запуска модели.';
+  recoveryNote('Диалог восстановлен без запуска модели.');
  });
  recoveryClear.onclick=()=>localOperation(async()=>{
   if(!window.confirm('Забыть последнюю запись восстановления? Ручные снимки сохранятся.'))return;
-  recoveryEnabled=false;clearTimeout(recoveryTimer);await writeRecovery(null);
-  recoveryLast='';recoveryStatus.textContent='Запись восстановления забыта. Это не гарантирует безопасное стирание данных на диске.';
+  recoveryEnabled=false;clearTimeout(recoveryTimer);try{await writeRecovery(null)}catch(e){recoveryKnown=false;recoveryNote('Не удалось забыть запись: '+String(e.message||e));return}
+  recoveryLast='';recoveryNote('Запись восстановления забыта. Это не гарантирует безопасное стирание данных на диске.');
  });
  async function localChatRequest(path,value){
   const response=await fetch('./chat-store-'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:JSON.stringify(value),credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(30000)});
@@ -308,7 +310,7 @@
   try{await action()}catch(e){localStatus.textContent=String(e.message||e)}
   finally{if(active===controller){active=null;localBusy=chatRestoring=false;controls();scheduleRecovery()}}
  }
- localRefresh.onclick=()=>localOperation(async()=>{await refreshLocalChats();await checkRecovery()});
+ localRefresh.onclick=()=>localOperation(async()=>{await refreshLocalChats();if(!recoveryEnabled)await checkRecovery()});
  localStore.addEventListener('toggle',()=>{if(localStore.open&&localAvailable&&!localLoaded&&!active&&!discovering)localOperation(refreshLocalChats)});
  localItems.onchange=localChatControls;
  localSave.onclick=()=>localOperation(async()=>{
