@@ -49,7 +49,7 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   fail:=func(status int,msg string){send(status,map[string]string{"error":msg})}
   if r.Host!=host||r.URL.RawQuery!=""||r.URL.RawPath!=""||r.URL.ForceQuery{fail(404,"Not found");return}
   if r.Method=="GET"&&r.URL.Path==path{w.Header().Set("Content-Type","text/html; charset=utf-8");_,_=w.Write(page);return}
-  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"benchmark"&&r.URL.Path!=path+"plan"&&r.URL.Path!=path+"chat"){fail(404,"Not found");return}
+  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"benchmark"&&r.URL.Path!=path+"plan"&&r.URL.Path!=path+"chat"&&r.URL.Path!=path+"pull"){fail(404,"Not found");return}
   header:=func(k,v string)bool{a:=r.Header.Values(k);return len(a)==1&&subtle.ConstantTimeCompare([]byte(a[0]),[]byte(v))==1}
   if !header("Origin",origin)||!header("X-Nexus-Session",token){fail(403,"Invalid local session");return}
   if !header("Content-Type","application/json")||len(r.TransferEncoding)!=0{fail(415,"Expected JSON");return}
@@ -60,10 +60,14 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   diagnostics:=r.URL.Path==path+"diagnostics"
   benchmark:=r.URL.Path==path+"benchmark"
   chat:=r.URL.Path==path+"chat"
+  pull:=r.URL.Path==path+"pull"
   var task,model string
   var messages []ChatMessage
   if discovery||diagnostics{
    if _,ok:=object(value);!ok{fail(400,"Invalid discovery request");return}
+  }else if pull{
+   m,ok:=object(value,"model");if !ok{fail(400,"Некорректная модель.");return}
+   model,ok=m["model"].(string);if !ok||!allowedPull(model){fail(400,"Модель отсутствует в каталоге.");return}
   }else if chat{
    model,messages,e=parseChatRequest(value);if e!=nil{fail(400,"Некорректный диалог.");return}
   }else if benchmark{
@@ -78,7 +82,17 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   // Keep the slot until the upstream request ends, even if the browser aborts.
   // Ollama may continue inference after transport cancellation.
   duration:=timeout;if (discovery||diagnostics)&&duration>5*time.Second{duration=5*time.Second}
+  if pull{
+   duration=PullTimeout
+   if e:=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(duration+15*time.Second));e!=nil{fail(503,"Загрузка моделей недоступна.");return}
+  }
   ctx,cancel:=context.WithTimeout(r.Context(),duration);defer cancel()
+  if pull{
+   loader,ok:=backend.(interface{Pull(context.Context,string)error})
+   if !ok{fail(501,"Загрузка моделей недоступна.");return}
+   if e:=loader.Pull(ctx,model);e!=nil{fail(502,"Не удалось подтвердить установку. Проверьте Ollama, интернет и свободное место.");return}
+   send(200,map[string]string{"model":model,"status":"installed"});return
+  }
   if discovery||diagnostics{
    if diagnostics{
     result,e:=backend.Diagnostics(ctx)
