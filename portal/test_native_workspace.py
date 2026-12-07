@@ -408,6 +408,21 @@ with tempfile.TemporaryDirectory() as chatdir, ThreadingHTTPServer(("127.0.0.1",
                         expect(page.locator("#chatLocalStatus")).to_contain_text("Снимок сохранён")
                         expect(page.locator("#chatLocalItems option")).to_have_count(1)
                         assert len(list(Path(chatdir).glob("*.json")))==1
+                        expect(page.locator("#chatRecoveryEnable")).to_be_enabled()
+                        assert not list(Path(chatdir).glob("recovery-*.json"))
+                        page.once("dialog",lambda d:d.accept())
+                        page.locator("#chatRecoveryEnable").click()
+                        expect(page.locator("#chatRecoveryStatus")).to_contain_text("Автосохранено")
+                        page.locator("#chatInput").fill("Автосохранённый черновик")
+                        import time
+                        deadline=time.monotonic()+10
+                        while time.monotonic()<deadline:
+                            records=[json.loads(p.read_bytes()) for p in Path(chatdir).glob("recovery-*.json")]
+                            if any(r["chat"] and r["chat"]["draft"]=="Автосохранённый черновик" for r in records):
+                                break
+                            page.wait_for_timeout(100)
+                        else:
+                            raise AssertionError("updated draft was not saved")
                         saved_url=url
                     else:
                         assert url!=saved_url
@@ -432,7 +447,35 @@ with tempfile.TemporaryDirectory() as chatdir, ThreadingHTTPServer(("127.0.0.1",
                         expect(page.locator("#chatLocalStatus")).to_contain_text("Снимок удалён")
                         expect(page.locator("#chatLocalItems option")).to_have_count(0)
                         expect(page.locator("#chatInput")).to_have_value("Черновик после перезапуска")
-                        assert not list(Path(chatdir).glob("*.json"))
+                        assert not [p for p in Path(chatdir).glob("*.json") if re.fullmatch(r"[a-f0-9]{32}\.json",p.name)]
+                        expect(page.locator("#chatRecoveryEnable")).to_have_text("Включить автосохранение")
+                        expect(page.locator("#chatRecoveryLoad")).to_be_enabled()
+                        page.once("dialog",lambda d:d.accept())
+                        page.locator("#chatRecoveryLoad").click()
+                        expect(page.locator("#chatInput")).to_have_value("Автосохранённый черновик")
+                        expect(page.locator("#chatRecoveryStatus")).to_contain_text("Диалог восстановлен")
+                        assert len(llama_calls)==before
+                        other=browser.new_page()
+                        other.goto(url+"#chat")
+                        expect(other.locator("#chatModel")).to_have_value("local-gguf")
+                        other.locator("#chatLocalStore > summary").click()
+                        expect(other.locator("#chatRecoveryEnable")).to_be_enabled()
+                        page.once("dialog",lambda d:d.accept())
+                        page.locator("#chatRecoveryEnable").click()
+                        page.locator("#chatInput").fill("Новая версия")
+                        expect(page.locator("#chatRecoveryStatus")).to_contain_text("Автосохранено")
+                        other.locator("#chatInput").fill("Устаревшая вкладка")
+                        other.once("dialog",lambda d:d.accept())
+                        other.locator("#chatRecoveryEnable").click()
+                        expect(other.locator("#chatRecoveryStatus")).to_contain_text("Автосохранение остановлено")
+                        expect(other.locator("#chatInput")).to_have_value("Устаревшая вкладка")
+                        other.close()
+                        page.once("dialog",lambda d:d.accept())
+                        page.locator("#chatRecoveryClear").click()
+                        expect(page.locator("#chatRecoveryStatus")).to_contain_text("Запись восстановления забыта")
+                        expect(page.locator("#chatRecoveryLoad")).to_be_disabled()
+                        expect(page.locator("#chatInput")).to_have_value("Новая версия")
+                        assert len(llama_calls)==before
                     assert not errors,errors
                     browser.close()
             finally:
@@ -441,4 +484,4 @@ with tempfile.TemporaryDirectory() as chatdir, ThreadingHTTPServer(("127.0.0.1",
                 except subprocess.TimeoutExpired:proc.kill();proc.wait(timeout=5)
     finally:
         server.shutdown();thread.join(timeout=3)
-print("PASS native chat snapshot persistence across independent process restarts")
+print("PASS native chat snapshots, opt-in recovery across restarts, stale tab rejection and forgetting")
