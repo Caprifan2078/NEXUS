@@ -39,7 +39,7 @@ func run()int{
  signals:=make(chan os.Signal,1);signal.Notify(signals,os.Interrupt);defer signal.Stop(signals)
  go func(){<-signals;_ = workspace.Close()}()
  fmt.Println(workspace.URL)
- if !*noOpen{if e=openBrowser(workspace.URL+"#audit");e!=nil{fmt.Fprintln(os.Stderr,"Open the printed local URL in your browser.")}}
+ if !*noOpen{if e=openBrowser(workspace.URL+"#chat");e!=nil{fmt.Fprintln(os.Stderr,"Open the printed local URL in your browser.")}}
  if e=workspace.Serve();e!=nil{fmt.Fprintln(os.Stderr,"Workspace stopped:",e);return 1}
  return 0
 }
