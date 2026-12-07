@@ -136,8 +136,38 @@
  };
  const chatModel=$('chatModel'),chatInput=$('chatInput'),chatSend=$('chatSend'),chatCancel=$('chatCancel'),chatNew=$('chatNew'),chatExport=$('chatExport'),chatRefresh=$('chatRefresh'),chatStatus=$('chatStatus'),chatTranscript=$('chatTranscript'),chatContext=$('chatContext');
  let history=[],chatController=null;
- const installModel=$('chatInstallModel'),installCommand=$('chatInstallCommand');
- installModel.onchange=()=>{installCommand.value='ollama pull '+installModel.value};
+ const installModel=$('chatInstallModel'),installCommand=$('chatInstallCommand'),installButton=$('chatInstall'),installCancel=$('chatInstallCancel'),installStatus=$('chatInstallStatus');
+ let installing=null;
+ installModel.onchange=()=>{installCommand.value='ollama pull '+installModel.value;installStatus.textContent='';updateChatControls()};
+ installCancel.onclick=()=>{if(installing)installing.abort()};
+ installButton.onclick=async()=>{
+  const selected=installModel.value;
+  if(active||discovering||!['qwen3:0.6b','qwen3:1.7b','qwen3:4b','qwen3:8b'].includes(selected)||Array.from(model.options).some(o=>o.value===selected))return;
+  if(!window.confirm('Скачать '+selected+' через Ollama? Потребуется интернет и свободное место на диске (до нескольких ГБ).'))return;
+  const controller=new AbortController();active=installing=controller;controls();
+  installStatus.textContent='Ollama устанавливает '+selected+'. Точный прогресс недоступен; ожидание может занять до 30 минут.';
+  let installed=false;
+  try{
+   const response=await fetch('./pull',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:JSON.stringify({model:selected}),credentials:'omit',cache:'no-store',signal:controller.signal});
+   const data=await response.json();
+   if(controller.signal.aborted)return;
+   if(!response.ok)throw Error(data.error||'Установка не подтверждена.');
+   if(data.status!=='installed'||data.model!==selected)throw Error('Установка не подтверждена.');
+   installed=true;
+  }catch(e){installStatus.textContent=controller.signal.aborted?'Ожидание отменено. Ollama может продолжать загрузку; обновите список позже.':String(e?.message||e)}
+  finally{
+   if(active===controller){
+    active=installing=null;controls();
+    if(!controller.signal.aborted){
+     await discover(true);
+     if(installed&&Array.from(model.options).some(o=>o.value===selected)){
+      model.value=selected;model.dispatchEvent(new Event('change'));
+      installStatus.textContent='Модель установлена и выбрана: '+selected+'.';
+     }else if(installed)installStatus.textContent='Ollama подтвердила установку, но обновить список не удалось. Нажмите «Обновить модели».';
+    }else invalidateRuntime('Состояние Ollama могло измениться. Обновите список моделей.');
+   }
+  }
+ };
  const byteLength=value=>new TextEncoder().encode(value).length;
  function chatRequest(){
   const messages=history.map(({role,content})=>({role,content})).concat({role:'user',content:chatInput.value});
@@ -150,6 +180,9 @@
   const names=Array.from(model.options,o=>o.value),oldNames=Array.from(chatModel.options,o=>o.value);
   if(names.length!==oldNames.length||names.some((n,i)=>n!==oldNames[i]))chatModel.replaceChildren(...Array.from(model.options,o=>new Option(o.text,o.value)));
   chatModel.value=model.value;chatModel.disabled=!!active||discovering;chatRefresh.disabled=!!active||discovering;
+  installModel.disabled=!!active||discovering;installCancel.disabled=!installing;
+  installButton.disabled=!!active||discovering||names.includes(installModel.value);
+  installButton.textContent=names.includes(installModel.value)?'Уже установлена':'Установить модель';
   const pending=!!chatController;
   chatInput.disabled=pending;chatCancel.disabled=!pending;
   chatNew.disabled=!!active||discovering||(!history.length&&!chatInput.value);
