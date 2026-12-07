@@ -129,7 +129,12 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#localPlannerSystemStatus")).to_contain_text("Mock RTX")
             expect(page.locator("#localPlannerSystemStatus")).to_contain_text("выделенная VRAM всего 8.0 GiB, текущая занятость неизвестна")
             expect(page.locator("#localPlannerSystemStatus")).to_contain_text("mock")
+            # A failed chat invalidates runtime telemetry. Refresh before testing
+            # the fixture's known empty runtime inventory.
+            expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("Состояние Ollama могло измениться")
+            page.locator("#localPlannerRefresh").click()
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("сейчас нет загруженных моделей")
+            expect(page.locator("#localPlannerGenerate")).to_be_enabled()
             expect(page.locator("#localPlannerComparisonExport")).to_be_disabled()
             expect(page.locator("#localPlannerBenchmark")).to_be_enabled()
             page.locator("#localPlannerBenchmark").click()
