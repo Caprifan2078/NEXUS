@@ -62,3 +62,22 @@ func TestCatalogRedirectAndSafeError(t *testing.T){
   })
  }
 }
+
+func TestCatalogCacheBeyondFirstPage(t *testing.T){
+ root:=t.TempDir();raw:=fixtureGGUF("late cache")
+ entry:=catalogEntry{CatalogModel:CatalogModel{ID:"test",MaxBytes:1024},source:catalog[0].source,digest:fmt.Sprintf("%x",sha256.Sum256(raw)),filename:"model.gguf",exactBytes:int64(len(raw))}
+ for i:=0;i<1100;i++{if e:=os.Mkdir(filepath.Join(root,fmt.Sprintf("test-%04d",i)),0700);e!=nil{t.Fatal(e)}}
+ f,e:=os.Open(root);if e!=nil{t.Fatal(e)};dirs,e:=f.ReadDir(-1);f.Close();if e!=nil{t.Fatal(e)}
+ want:=filepath.Join(root,dirs[1050].Name(),entry.filename);if e=os.WriteFile(want,raw,0600);e!=nil{t.Fatal(e)}
+ client:=&http.Client{Transport:downloadFixture(func(req *http.Request)(*http.Response,error){t.Fatal("verified cached model must not be downloaded again");return nil,io.ErrUnexpectedEOF})}
+ got,e:=downloadPersistentModel(context.Background(),client,entry,root,nil);if e!=nil||got!=want{t.Fatal(got,e,want)}
+}
+func TestCatalogCacheScanLimit(t *testing.T){
+ root:=t.TempDir();entry:=catalogEntry{CatalogModel:CatalogModel{ID:"test"},filename:"model.gguf"}
+ for i:=0;i<4097;i++{if e:=os.WriteFile(filepath.Join(root,fmt.Sprintf("other-%04d",i)),nil,0600);e!=nil{t.Fatal(e)}}
+ got,e:=findCatalogCache(context.Background(),entry,root,nil);if got!=""||e==nil||!strings.Contains(e.Error(),"limit exceeded"){t.Fatal(got,e)}
+}
+func TestCatalogCacheCanceledEmpty(t *testing.T){
+ ctx,cancel:=context.WithCancel(context.Background());cancel()
+ got,e:=findCatalogCache(ctx,catalogEntry{},t.TempDir(),nil);if got!=""||e!=context.Canceled{t.Fatal(got,e)}
+}
