@@ -16,13 +16,36 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
-    assert page.locator("#home .home-grid a").count()==8
+    assert page.locator("#home .home-grid a").count()==9
+    expect(page.locator("#homeAiDescription")).to_contain_text("В автономном HTML ИИ недоступен")
     page.locator("#toolSearch").fill("дубликаты")
     assert page.locator(".home-grid a:visible").count()==1
     page.locator("#toolSearch").fill("несуществующий инструмент")
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==8
+    assert page.locator(".home-grid a:visible").count()==9
+    page.locator("#home a[href='#texttools']").click()
+    expect(page.locator("#texttools")).to_be_visible()
+    source=page.locator("#textToolsInput")
+    sample="  Привет  мир\n  Ёж 🦔 "
+    source.fill(sample)
+    expect(page.locator("#textToolsWords")).to_have_text("3")
+    expect(page.locator("#textToolsChars")).to_have_text(str(len(sample)))
+    expect(page.locator("#textToolsBytes")).to_have_text(str(len(sample.encode("utf-8"))))
+    expect(page.locator("#textToolsLines")).to_have_text("2")
+    page.locator("#textToolsRun").click()
+    expect(page.locator("#textToolsOutput")).to_have_value("Привет  мир\nЁж 🦔")
+    expect(source).to_have_value(sample)
+    with page.expect_download() as d:page.locator("#textToolsSave").click()
+    assert Path(d.value.path()).read_bytes().decode("utf-8")=="Привет  мир\nЁж 🦔"
+    page.locator("#textToolsAction").select_option("upper")
+    expect(page.locator("#textToolsSave")).to_be_disabled()
+    page.locator("#textToolsRun").click()
+    expect(page.locator("#textToolsOutput")).to_have_value(sample.upper())
+    source.fill("new")
+    expect(page.locator("#textToolsOutput")).to_have_value("")
+    expect(page.locator("#textToolsSave")).to_be_disabled()
+    page.locator("nav a[href='#home']").click()
     page.locator("#home a[href='#convert']").click()
     expect(page.locator("#convert")).to_be_visible(timeout=5000)
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -725,7 +748,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         page.evaluate("()=>{File.prototype.arrayBuffer=window.originalPlanRead;delete window.originalPlanRead;delete window.finishPlanRead}")
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","audit"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","audit","texttools"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
