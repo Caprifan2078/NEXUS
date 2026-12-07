@@ -47,3 +47,35 @@ for(const c of ['a','ё','界','🦔','\u0001','"','\\'])for(const n of [0,1,819
  compare(c.repeat(n));
 }
 console.log('PASS chat context differential:',checked);
+
+const splitStart=source.indexOf(' function splitDocument(text,limit=DOC_PART_BYTES){');
+const splitEnd=source.indexOf('\n function showDocPart(',splitStart);
+const synthStart=source.indexOf(' function synthesisPieces(parts){');
+const synthEnd=source.indexOf('\n function synthesisRequest(',synthStart);
+assert.ok(splitStart>=0&&splitEnd>splitStart&&synthStart>=0&&synthEnd>synthStart);
+vm.runInContext('const DOC_PART_BYTES=4096;\n'+source.slice(splitStart,splitEnd)+'\n'+source.slice(synthStart,synthEnd),sandbox);
+function referencePieces(parts){
+ const out=[];
+ for(const part of parts){
+  let chunk='',used=0;
+  for(const ch of part.text){
+   const size=bytes(ch);
+   if(used+size>2048){out.push({part:part.number,truncated:part.truncated,text:chunk});chunk='';used=0}
+   chunk+=ch;used+=size;
+  }
+  if(chunk)out.push({part:part.number,truncated:part.truncated,text:chunk});
+ }
+ return out;
+}
+let piecesChecked=0;
+function comparePieces(parts){
+ const actual=sandbox.synthesisPieces(parts);
+ assert.equal(JSON.stringify(actual),JSON.stringify(referencePieces(parts)));
+ for(const p of actual)assert.ok(bytes(p.text)<=2048);
+ piecesChecked++;
+}
+for(const c of chars)for(const n of [0,1,2047,2048,2049,8192]){
+ comparePieces([{number:1,truncated:false,text:c.repeat(n)},{number:2,truncated:true,text:'x'.repeat(2047)+'🦔'+c}]);
+}
+for(let i=0;i<100;i++)comparePieces([{number:1,truncated:i%2===0,text:str(rnd(16000))},{number:2,truncated:false,text:str(rnd(4000))}]);
+console.log('PASS synthesis pieces differential:',piecesChecked);
