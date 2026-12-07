@@ -7,6 +7,7 @@ import (
  "os"
  "os/exec"
  "os/signal"
+ "path/filepath"
  "runtime"
  "syscall"
  "time"
@@ -37,6 +38,8 @@ func run()int{
  timeout:=flag.Int("timeout",120,"Model request deadline in seconds")
  noOpen:=flag.Bool("no-open",false,"Print local URL without opening browser")
  choose:=flag.Bool("choose-engine",false,"Open Windows engine and file selection dialogs")
+ chatDir:=flag.String("chat-store","","Optional local chat snapshot directory (default: user config)")
+ noChatStore:=flag.Bool("no-chat-store",false,"Disable local chat snapshots")
  flag.Parse()
  if flag.NArg()!=0||*timeout<1||*timeout>600||(*llamaExe=="")!=(*gguf=="")||(*gguf!=""&&*llamaPort!=0)||(*gguf==""&&*gpuLayers!=0)||*gpuLayers<0||*gpuLayers>999{flag.Usage();return 2}
  interactive:=*choose||runtime.GOOS=="windows"&&len(os.Args)==1
@@ -65,7 +68,13 @@ func run()int{
  }else{
   client,e:=localplanner.NewClient(*port,duration);if e!=nil{fmt.Fprintln(os.Stderr,e);return 2};backend=client
  }
- workspace,e:=localplanner.NewWorkspaceWithEngines(page,backend,*model,duration,localplanner.FindPDFExtractor(),localplanner.FindOCRExtractor());if e!=nil{fmt.Fprintln(os.Stderr,e);return 2}
+ var store *localplanner.ChatStore
+ if !*noChatStore{
+  dir:=*chatDir
+  if dir==""{if config,e:=os.UserConfigDir();e==nil{dir=filepath.Join(config,"NEXUS-AI-Workspace","chats")}}
+  if dir!=""{store=localplanner.NewChatStore(dir)}
+ }
+ workspace,e:=localplanner.NewWorkspaceWithStore(page,backend,*model,duration,localplanner.FindPDFExtractor(),localplanner.FindOCRExtractor(),store);if e!=nil{fmt.Fprintln(os.Stderr,e);return 2}
  defer workspace.Close()
  go func(){<-ctx.Done();_ = workspace.Close()}()
  fmt.Println(workspace.URL)

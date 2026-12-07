@@ -220,6 +220,52 @@
  const chatModel=$('chatModel'),chatInput=$('chatInput'),chatSend=$('chatSend'),chatCancel=$('chatCancel'),chatNew=$('chatNew'),chatExport=$('chatExport'),chatRefresh=$('chatRefresh'),chatStatus=$('chatStatus'),chatTranscript=$('chatTranscript'),chatContext=$('chatContext');
  let history=[],historyBytes=0,chatController=null,chatRestoring=false;
  const chatRestore=$('chatRestore'),chatBackupStatus=$('chatBackupStatus');
+ const localStore=$('chatLocalStore'),localSave=$('chatLocalSave'),localRefresh=$('chatLocalRefresh'),localItems=$('chatLocalItems'),localLoad=$('chatLocalLoad'),localStatus=$('chatLocalStatus');
+ let localAvailable=false,localBusy=false;
+ async function localChatRequest(path,value){
+  const response=await fetch('./chat-store-'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:JSON.stringify(value),credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(30000)});
+  if(!response.ok){let detail={};try{detail=await response.json()}catch(_){}throw Error(detail.error||'Хранилище недоступно.')}
+  return response.json();
+ }
+ async function refreshLocalChats(){
+  const data=await localChatRequest('list',{});
+  if(!Array.isArray(data.items)||data.items.length>20||!data.items.every(x=>x&&/^[a-f0-9]{32}$/.test(x.id)&&typeof x.savedAt==='string'&&Number.isFinite(Date.parse(x.savedAt))&&Number.isInteger(x.messages)&&x.messages>=0&&x.messages<=200))throw Error('Некорректный список снимков.');
+  const selected=localItems.value;
+  localItems.replaceChildren(...data.items.map(x=>new Option(new Date(x.savedAt).toLocaleString('ru-RU')+' · '+x.messages+' сообщений',x.id)));
+  if(data.items.some(x=>x.id===selected))localItems.value=selected;
+  localAvailable=true;localStore.hidden=false;localStatus.textContent='Снимков: '+data.items.length+' из 20.';
+ }
+ function localChatControls(){
+  localSave.disabled=!localAvailable||localBusy||!!active||discovering||(!history.length&&!chatInput.value)||localItems.options.length>=20;
+  localRefresh.disabled=localBusy||!!active||discovering;
+  localLoad.disabled=!localAvailable||localBusy||!!active||discovering||!localItems.value;
+  localItems.disabled=localBusy||!!active||discovering;
+ }
+ async function localOperation(action){
+  if(localBusy||active||discovering)return;
+  const controller=new AbortController();active=controller;localBusy=true;chatRestoring=true;controls();
+  try{await action()}catch(e){localStatus.textContent=String(e.message||e)}
+  finally{if(active===controller){active=null;localBusy=chatRestoring=false;controls()}}
+ }
+ localRefresh.onclick=()=>localOperation(refreshLocalChats);
+ localItems.onchange=localChatControls;
+ localSave.onclick=()=>localOperation(async()=>{
+  if(!history.length&&!chatInput.value)return;
+  const value={schema:'nexus-local-chat-v2',messages:history,draft:chatInput.value,recentContext:recentContext.checked};
+  validateChatBackup(value);
+  if(byteLength(JSON.stringify(value))>CHAT_BACKUP_BYTES)throw Error('Снимок превышает 16 МиБ.');
+  const result=await localChatRequest('save',value);
+  if(!result||!(/^[a-f0-9]{32}$/).test(result.id))throw Error('Сохранение не подтверждено.');
+  await refreshLocalChats();localItems.value=result.id;localStatus.textContent='Снимок сохранён на компьютере. Предыдущие снимки не изменены.';
+ });
+ localLoad.onclick=()=>localOperation(async()=>{
+  const id=localItems.value;if(!id)return;
+  const restored=validateChatBackup(await localChatRequest('load',{id}));
+  if((history.length||chatInput.value||docReady||docLoading)&&!window.confirm('Заменить текущий диалог сохранённым снимком?')){localStatus.textContent='Открытие отменено. Диалог не изменён.';return}
+  history=restored.messages;historyBytes=restored.total;recentContext.checked=restored.recent;chatInput.value=restored.draft;clearChatDocument();
+  chatTranscript.replaceChildren();for(const item of history)addChatMessage(item);
+  localStatus.textContent='Снимок открыт. Модель не запускалась.';chatStatus.textContent='Диалог восстановлен.';
+ });
  const CHAT_HISTORY_COUNT=200,CHAT_HISTORY_BYTES=2*1024*1024,CHAT_BACKUP_BYTES=16*1024*1024;
  function validChatText(text,max,allowEmpty=false){
   return typeof text==='string'&&(allowEmpty||!!text.trim())&&!/[\x00\uFFFD]/.test(text)&&!/[\uD800-\uDFFF]/u.test(text)&&byteLength(text)<=max;
@@ -499,7 +545,7 @@
   docPageStatus.textContent=docReady?'Часть '+(docPartIndex+1)+' из '+docParts.length:'';
   docBudget.textContent=docReady?'Фрагмент: '+byteLength(docExcerpt.value)+' байт. '+(fitsDraft(draftWithExcerpt())?'Помещается в текущий запрос.':'Не помещается: сократите фрагмент или включите сокращённый контекст.'):'';
   recentContext.disabled=!!active||discovering;
-  analysisControls();
+  analysisControls();localChatControls();
   for(const button of quickActions)button.disabled=!!active||discovering;
   chatNew.disabled=!!active||discovering||(!history.length&&!chatInput.value&&!docReady&&!docLoading);
   chatExport.disabled=(!history.length&&!chatInput.value)||pending||chatRestoring;
@@ -764,6 +810,7 @@
     status.textContent='Автоматизация с ИИ доступна только в режиме Ollama. Обычная проверка файлов работает.';
    }
   }catch(_){}
+  try{await refreshLocalChats()}catch(_){}
   controls();renderComparison();discover();
  }
  controls();initializeEngine();
