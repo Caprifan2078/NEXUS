@@ -283,6 +283,22 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             expect(page.locator("#kbResults article").first).to_contain_text("ранг по словам: 1")
             expect(page.locator("#kbResults article")).to_have_count(2)
             assert len(embed_calls)==3
+            # A busy response is temporary, not evidence that the cached
+            # document vectors are stale. A subsequent query verifies identity.
+            pattern="**/embed"
+            page.route(pattern,lambda route:route.fulfill(status=429,content_type="application/json",body=json.dumps({"error":"busy fixture"})))
+            try:
+                page.locator("#kbSemanticSearch").click()
+                expect(page.locator("#kbSemanticStatus")).to_contain_text("Индекс сохранён")
+                expect(page.locator("#kbSemanticSearch")).to_be_enabled()
+                expect(page.locator("#kbResults article")).to_have_count(0)
+                assert len(embed_calls)==3
+            finally:
+                page.unroute(pattern)
+            page.locator("#kbHybridSearch").click()
+            expect(page.locator("#kbSearchStatus")).to_contain_text("Комбинированное ранжирование")
+            expect(page.locator("#kbResults article h3").first).to_have_text("2. food.txt")
+            assert len(embed_calls)==4
             installed_models[-1]["digest"]="b"*64
             page.locator("#kbSemanticSearch").click()
             expect(page.locator("#kbSemanticStatus")).to_contain_text("Постройте индекс заново")
