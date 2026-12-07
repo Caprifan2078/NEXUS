@@ -36,14 +36,23 @@ func run()int{
  gpuLayers:=flag.Int("llama-gpu-layers",0,"GPU layers in managed mode (default CPU only)")
  timeout:=flag.Int("timeout",120,"Model request deadline in seconds")
  noOpen:=flag.Bool("no-open",false,"Print local URL without opening browser")
+ choose:=flag.Bool("choose-engine",false,"Open Windows engine and file selection dialogs")
  flag.Parse()
  if flag.NArg()!=0||*timeout<1||*timeout>600||(*llamaExe=="")!=(*gguf=="")||(*gguf!=""&&*llamaPort!=0)||(*gguf==""&&*gpuLayers!=0)||*gpuLayers<0||*gpuLayers>999{flag.Usage();return 2}
+ interactive:=*choose||runtime.GOOS=="windows"&&len(os.Args)==1
+ if interactive{
+  if *noOpen||*gguf!=""||*llamaPort!=0||*gpuLayers!=0||*model!=""{flag.Usage();return 2}
+  selected,e:=chooseEngine()
+  if e!=nil{fmt.Fprintln(os.Stderr,e);showStartupError("Не удалось открыть окно выбора движка.");return 2}
+  if selected.cancelled{return 0}
+  *llamaExe,*gguf=selected.executable,selected.gguf
+ }
  duration:=time.Duration(*timeout)*time.Second
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
  var backend localplanner.Backend
  if *gguf!=""{
   fmt.Fprintln(os.Stderr,"Loading local GGUF (CPU by default; no model download)...")
-  managed,e:=localplanner.StartManagedLlama(ctx,*llamaExe,*gguf,*gpuLayers,duration);if e!=nil{fmt.Fprintln(os.Stderr,e);return 2}
+  managed,e:=localplanner.StartManagedLlama(ctx,*llamaExe,*gguf,*gpuLayers,duration);if e!=nil{fmt.Fprintln(os.Stderr,e);if interactive{showStartupError("Не удалось загрузить GGUF. Проверьте совместимость llama-server, модели и объём памяти. Подробности в консоли.")};return 2}
   defer managed.Close();backend=managed.Client
  }else if *llamaPort!=0{
   client,e:=localplanner.NewLlamaClient(*llamaPort,duration);if e!=nil{fmt.Fprintln(os.Stderr,e);return 2};backend=client
