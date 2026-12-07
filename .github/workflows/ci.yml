@@ -241,6 +241,8 @@ jobs:
         run: node portal/notes_core.test.cjs
       - name: Test local document search
         run: node portal/document_search.test.cjs
+      - name: Test recent chat context against exact byte limits
+        run: node portal/chat_context.test.cjs
       - name: Test exact text comparison
         run: node portal/text_diff.test.cjs
       - name: Test validated audit plans
