@@ -17,6 +17,47 @@
  $('homeAiAction').textContent='Открыть ИИ-чат';$('homeAiAction').href='#chat';
  document.querySelector('nav a[href="#audit"]').textContent='Автоматизация файлов';
  $('chatOffline').hidden=true;$('chatPanel').hidden=false;
+ const readerInfo=$('pdfReaderInfo'),readerPanel=$('pdfReaderPanel'),readerFile=$('pdfReaderFile'),readerRun=$('pdfReaderRun'),readerCancel=$('pdfReaderCancel'),readerSave=$('pdfReaderSave'),readerStatus=$('pdfReaderStatus'),readerText=$('pdfReaderText');
+ let readerController=null,readerResult=null,readerAvailable=false;
+ function readerControls(){
+  const busy=!!readerController;
+  readerFile.disabled=busy;readerRun.disabled=busy||!readerAvailable||!readerFile.files.length;
+  readerCancel.disabled=!busy;readerSave.disabled=busy||readerResult===null;
+ }
+ async function checkPdfReader(){
+  try{
+   const r=await fetch('./pdf-status',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:'{}',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(5000)});
+   if(!r.ok)throw Error('Недоступно');
+   const data=await r.json();
+   if(data.available!==true)throw Error('Недоступно');
+   readerAvailable=true;readerInfo.textContent='Локальный движок Poppler доступен.';readerPanel.hidden=false;
+  }catch(_){readerInfo.textContent='Чтение PDF недоступно. Для нативного EXE установите Poppler (pdftotext в PATH) из доверенного источника и перезапустите NEXUS.'}
+  finally{readerControls()}
+ }
+ readerFile.onchange=()=>{readerResult=null;readerText.value='';readerStatus.textContent=readerFile.files.length?'Документ выбран. Нажмите «Извлечь текст».':'';readerControls()};
+ readerCancel.onclick=()=>{if(readerController)readerController.abort()};
+ readerRun.onclick=async()=>{
+  if(!readerAvailable||readerController||!readerFile.files.length)return;
+  const file=readerFile.files[0];readerResult=null;readerText.value='';
+  if(file.size<5||file.size>8*1024*1024){readerStatus.textContent='Лимит PDF: 8 МиБ.';readerControls();return}
+  const controller=new AbortController();readerController=controller;readerControls();readerStatus.textContent='Извлекаем текст…';
+  try{
+   const r=await fetch('./pdf-text',{method:'POST',headers:{'Content-Type':'application/pdf','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:file,credentials:'omit',cache:'no-store',signal:controller.signal});
+   const data=await r.json();
+   if(controller.signal.aborted)return;
+   if(!r.ok)throw Error(data.error||'Не удалось прочитать PDF.');
+   if(typeof data.text!=='string'||new TextEncoder().encode(data.text).length>524288)throw Error('Некорректный результат.');
+   readerResult=data.text;readerText.value=data.text.replace(/\f/g,'\n──────── Страница ────────\n');
+   readerStatus.textContent=data.text.trim()?'Текст извлечён. Обработано не более первых 100 страниц; качество зависит от текстового слоя.':'Текстовый слой не найден. Для сканов требуется OCR.';
+  }catch(e){readerStatus.textContent=controller.signal.aborted?'Ожидание отменено.':String(e?.message||e)}
+  finally{if(readerController===controller){readerController=null;readerControls()}}
+ };
+ readerSave.onclick=()=>{
+  if(readerResult===null||readerController)return;
+  const blob=new Blob([readerResult],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='nexus-pdf.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+ };
+ readerControls();checkPdfReader();
  const generationInfo=document.createElement('p');generationInfo.id='localPlannerGenerationInfo';generationInfo.className='help';generationInfo.setAttribute('role','status');status.after(generationInfo);
  const generationHints={
   400:'Проверьте текст задачи и выбранную модель.',

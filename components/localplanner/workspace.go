@@ -29,7 +29,7 @@ func (w *Workspace) Serve()error{e:=w.server.Serve(w.listener);if errors.Is(e,ht
 func (w *Workspace) Close()error{return w.server.Close()}
 
 // Start binds only loopback, and serves the embedded page and authenticated endpoints.
-func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.Duration)(*Workspace,error){
+func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.Duration,pdf ...*PDFExtractor)(*Workspace,error){
  if len(html)==0||len(html)>4<<20||backend==nil||timeout<time.Second||timeout>600*time.Second||preferred!=""&&!validName(preferred){return nil,errors.New("invalid workspace settings")}
  var secret [32]byte
  if _,e:=rand.Read(secret[:]);e!=nil{return nil,e}
@@ -37,6 +37,8 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
  listener,e:=net.Listen("tcp4","127.0.0.1:0");if e!=nil{return nil,e}
  host:=listener.Addr().String();origin:="http://"+host;path:="/session/"+token+"/"
  slots:=make(chan struct{},1)
+ pdfSlots:=make(chan struct{},1)
+ var reader *PDFExtractor;if len(pdf)>0{reader=pdf[0]}
  page:=append([]byte(nil),html...)
  handler:=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   w.Header().Set("Cache-Control","no-store")
@@ -49,13 +51,28 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   fail:=func(status int,msg string){send(status,map[string]string{"error":msg})}
   if r.Host!=host||r.URL.RawQuery!=""||r.URL.RawPath!=""||r.URL.ForceQuery{fail(404,"Not found");return}
   if r.Method=="GET"&&r.URL.Path==path{w.Header().Set("Content-Type","text/html; charset=utf-8");_,_=w.Write(page);return}
-  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"benchmark"&&r.URL.Path!=path+"plan"&&r.URL.Path!=path+"chat"&&r.URL.Path!=path+"pull"){fail(404,"Not found");return}
+  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"benchmark"&&r.URL.Path!=path+"plan"&&r.URL.Path!=path+"chat"&&r.URL.Path!=path+"pull"&&r.URL.Path!=path+"pdf-status"&&r.URL.Path!=path+"pdf-text"){fail(404,"Not found");return}
   header:=func(k,v string)bool{a:=r.Header.Values(k);return len(a)==1&&subtle.ConstantTimeCompare([]byte(a[0]),[]byte(v))==1}
   if !header("Origin",origin)||!header("X-Nexus-Session",token){fail(403,"Invalid local session");return}
+  if r.URL.Path==path+"pdf-text"{
+   if !header("Content-Type","application/pdf")||len(r.TransferEncoding)!=0{fail(415,"Expected PDF");return}
+   if reader==nil{fail(503,"Локальный движок PDF не установлен.");return}
+   if r.ContentLength<5||r.ContentLength>MaxPDFBytes{fail(413,"Лимит PDF: 8 МиБ.");return}
+   select{case pdfSlots<-struct{}{}:defer func(){<-pdfSlots}();default:fail(429,"PDF уже обрабатывается.");return}
+   data,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,MaxPDFBytes));if e!=nil||int64(len(data))!=r.ContentLength{fail(400,"Некорректный PDF.");return}
+   if e=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45*time.Second));e!=nil{fail(503,"PDF недоступен.");return}
+   result,e:=reader.Extract(r.Context(),data)
+   if e!=nil{fail(422,"Не удалось извлечь текст. Проверьте формат, ограничения и защиту PDF.");return}
+   send(200,map[string]string{"text":result});return
+  }
   if !header("Content-Type","application/json")||len(r.TransferEncoding)!=0{fail(415,"Expected JSON");return}
   if r.ContentLength<1||r.ContentLength>16<<10{fail(413,"Request too large");return}
   data,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,16<<10));if e!=nil||int64(len(data))!=r.ContentLength{fail(400,"Invalid body");return}
   value,e:=strictValue(data,16<<10);if e!=nil{fail(400,"Некорректный JSON.");return}
+  if r.URL.Path==path+"pdf-status"{
+   if _,ok:=object(value);!ok{fail(400,"Invalid request");return}
+   send(200,map[string]bool{"available":reader!=nil});return
+  }
   discovery:=r.URL.Path==path+"models"
   diagnostics:=r.URL.Path==path+"diagnostics"
   benchmark:=r.URL.Path==path+"benchmark"
