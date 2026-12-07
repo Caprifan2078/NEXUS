@@ -303,7 +303,10 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             # rolling context omits complete pairs, but the transcript survives.
             page.locator("#chatInput").fill("z"*8150)
             expect(page.locator("#chatSend")).to_be_disabled()
+            expected_bytes=8150+sum(len(m["content"].encode("utf-8")) for m in exported["messages"])
+            expect(page.locator("#chatContext")).to_contain_text(f"{expected_bytes} / 8192 байт")
             page.locator("#chatRecentContext").check()
+            expect(page.locator("#chatContext")).to_contain_text("8150 / 8192 байт")
             expect(page.locator("#chatContextWarning")).to_contain_text("4 ранних сообщений")
             expect(page.locator("#chatSend")).to_be_enabled()
             page.locator("#chatSend").click()
