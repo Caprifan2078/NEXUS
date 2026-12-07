@@ -3,6 +3,19 @@
  const $=id=>document.getElementById(id);
  const task=$('localPlannerTask'),editor=$('auditPlanText'),status=$('localPlannerStatus'),generate=$('localPlannerGenerate'),cancel=$('localPlannerCancel');
  const model=$('localPlannerModel'),refresh=$('localPlannerRefresh'),modelsStatus=$('localPlannerModelsStatus');
+ // This HTML is a server template, not a standalone AI client.
+ if(location.protocol==='file:'){
+  $('homeAiTitle').textContent='ИИ не запущен';
+  $('homeAiDescription').textContent='Эта AI-страница открыта как файл. Запустите NEXUS AI Workspace EXE и откройте локальную страницу, которую он создаст.';
+  modelsStatus.textContent='Открыто как HTML-файл. Для ИИ запустите NEXUS AI Workspace EXE.';
+  for(const id of ['localPlannerModel','localPlannerRefresh','localPlannerGenerate','localPlannerBenchmark','localPlannerQuality','localPlannerCancel','localPlannerTask'])$(id).disabled=true;
+  return;
+ }
+ $('workspaceMode').textContent='Рабочее пространство с локальным ИИ · файлы остаются в браузере';
+ $('homeAiTitle').textContent='Локальный ИИ-планировщик';
+ $('homeAiDescription').textContent='Опишите проверку файлов обычным языком. Выберите установленную модель Ollama, проверьте предложенный план и запустите его самостоятельно. Пока доступны три операции: копии, SHA-256 и поиск текста.';
+ $('homeAiAction').textContent='Открыть ИИ-планировщик';
+ document.querySelector('nav a[href="#audit"]').textContent='ИИ и проверка файлов';
  const generationInfo=document.createElement('p');generationInfo.id='localPlannerGenerationInfo';generationInfo.className='help';generationInfo.setAttribute('role','status');status.after(generationInfo);
  const generationHints={
   400:'Проверьте текст задачи и выбранную модель.',
