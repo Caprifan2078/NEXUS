@@ -28,7 +28,7 @@ type Workspace struct{
 func (w *Workspace) Serve()error{e:=w.server.Serve(w.listener);if errors.Is(e,http.ErrServerClosed){return nil};return e}
 func (w *Workspace) Close()error{return w.server.Close()}
 
-// Start binds only loopback, and serves the embedded page and four authenticated endpoints.
+// Start binds only loopback, and serves the embedded page and authenticated endpoints.
 func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.Duration)(*Workspace,error){
  if len(html)==0||len(html)>4<<20||backend==nil||timeout<time.Second||timeout>600*time.Second||preferred!=""&&!validName(preferred){return nil,errors.New("invalid workspace settings")}
  var secret [32]byte
@@ -49,7 +49,7 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   fail:=func(status int,msg string){send(status,map[string]string{"error":msg})}
   if r.Host!=host||r.URL.RawQuery!=""||r.URL.RawPath!=""||r.URL.ForceQuery{fail(404,"Not found");return}
   if r.Method=="GET"&&r.URL.Path==path{w.Header().Set("Content-Type","text/html; charset=utf-8");_,_=w.Write(page);return}
-  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"benchmark"&&r.URL.Path!=path+"plan"){fail(404,"Not found");return}
+  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"benchmark"&&r.URL.Path!=path+"plan"&&r.URL.Path!=path+"chat"){fail(404,"Not found");return}
   header:=func(k,v string)bool{a:=r.Header.Values(k);return len(a)==1&&subtle.ConstantTimeCompare([]byte(a[0]),[]byte(v))==1}
   if !header("Origin",origin)||!header("X-Nexus-Session",token){fail(403,"Invalid local session");return}
   if !header("Content-Type","application/json")||len(r.TransferEncoding)!=0{fail(415,"Expected JSON");return}
@@ -59,9 +59,13 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   discovery:=r.URL.Path==path+"models"
   diagnostics:=r.URL.Path==path+"diagnostics"
   benchmark:=r.URL.Path==path+"benchmark"
+  chat:=r.URL.Path==path+"chat"
   var task,model string
+  var messages []ChatMessage
   if discovery||diagnostics{
    if _,ok:=object(value);!ok{fail(400,"Invalid discovery request");return}
+  }else if chat{
+   model,messages,e=parseChatRequest(value);if e!=nil{fail(400,"Некорректный диалог.");return}
   }else if benchmark{
    m,ok:=object(value,"model");if !ok{fail(400,"Некорректная модель.");return}
    var valid bool;model,valid=m["model"].(string);if !valid||!validName(model){fail(400,"Некорректная модель.");return}
@@ -87,6 +91,13 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
    var selected any
    for _,name:=range names{if name==preferred{selected=name}}
    send(200,map[string]any{"models":names,"preferred":selected});return
+  }
+  if chat{
+   chatBackend,ok:=backend.(interface{Chat(context.Context,string,[]ChatMessage)(ChatReply,error)})
+   if !ok{fail(501,"Чат недоступен в этой сборке.");return}
+   result,e:=chatBackend.Chat(ctx,model,messages)
+   if e!=nil||!validChatReply(result.Text){fail(502,"Не удалось получить ответ локальной модели.");return}
+   send(200,result);return
   }
   if benchmark{
    result,e:=backend.Benchmark(ctx,model)
