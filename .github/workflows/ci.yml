@@ -245,6 +245,8 @@ jobs:
         run: node portal/chat_context.test.cjs
       - name: Test knowledge BM25 score and ranking equivalence
         run: node portal/knowledge_rank.test.cjs
+      - name: Test incremental knowledge index and cancellation
+        run: node portal/knowledge_index.test.cjs
       - name: Test exact text comparison
         run: node portal/text_diff.test.cjs
       - name: Test validated audit plans
