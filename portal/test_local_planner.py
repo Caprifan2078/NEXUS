@@ -71,9 +71,13 @@ def generate(task,model,**kwargs):
 
 analysis_calls=[]
 analysis_fail_once=True
+synthesis_calls=[]
 chat_calls=[]
 def chat_fixture(messages, model, **kwargs):
     global analysis_fail_once
+    if messages[-1]["content"].startswith("Составь краткое итоговое заключение"):
+        synthesis_calls.append(messages)
+        return {"text":"<img src=x> итог по частям 1–3", "truncated":False}
     if messages[-1]["content"].startswith("Задача: тест анализа\n"):
         analysis_calls.append(messages)
         if "часть 2 из 3" in messages[-1]["content"] and analysis_fail_once:
@@ -119,7 +123,7 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             assert "Срок договора 30 дней." in page.locator("#chatInput").input_value()
             assert not chat_calls
             page.locator("#chatInput").fill("")
-            page.locator("#chatDocument summary").click()
+            page.locator("#chatDocument > summary").click()
             page.locator("#chatDocFile").set_input_files({"name":"private.txt","mimeType":"text/plain","buffer":"Текст документа".encode("utf-8")})
             expect(page.locator("#chatDocExcerpt")).to_have_value("Текст документа")
             expect(page.locator("#chatDocStatus")).to_contain_text("Ничего не отправлено")
@@ -157,6 +161,18 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             with page.expect_download() as d:page.locator("#docAnalysisSave").click()
             full=json.loads(Path(d.value.path()).read_bytes())
             assert full["complete"] is True and [x["number"] for x in full["parts"]]==[1,2,3]
+            expect(page.locator("#docAnalysisSynthesize")).to_be_enabled()
+            page.once("dialog",lambda d:d.accept())
+            page.locator("#docAnalysisSynthesize").click()
+            expect(page.locator("#docAnalysisStatus")).to_contain_text("Заключение составлено")
+            expect(page.locator("#docAnalysisSummary")).to_contain_text("итог по частям 1–3")
+            expect(page.locator("#docAnalysisConclusion img")).to_have_count(0)
+            assert len(synthesis_calls)==1 and len(synthesis_calls[0])==1
+            assert all("Часть "+str(i)+":" in synthesis_calls[0][0]["content"] for i in (1,2,3))
+            with page.expect_download() as d:page.locator("#docAnalysisSave").click()
+            report=json.loads(Path(d.value.path()).read_bytes())
+            assert report["synthesis"]["processedBlocks"]==3 and report["synthesis"]["truncatedParts"]==[]
+            assert len(report["parts"])==3
             assert not chat_calls
             page.locator("#docAnalysis summary").click()
             page.locator("#chatDocNext").click()
@@ -180,7 +196,7 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#chatDocStatus")).to_contain_text("Не удалось открыть")
             expect(page.locator("#chatDocInsert")).to_be_disabled()
             assert not chat_calls
-            page.locator("#chatDocument summary").click()
+            page.locator("#chatDocument > summary").click()
             page.locator("#chatInput").fill("Привет")
             page.locator("#chatSend").click()
             expect(page.locator("#chatStatus")).to_have_text("Ответ получен.")
