@@ -53,7 +53,7 @@ func TestWorkspace(t *testing.T){
   {"chat",`{"model":"test:local","messages":[{"role":"user","content":"a"},{"role":"assistant","content":"b"}]}`,origin,token,"",400},
   {"chat",`{"model":"test:local","messages":[{"role":"user","content":"hello","tool_calls":[]}]}`,origin,token,"",400},
   {"chat",`{"model":"cloud:latest","messages":[{"role":"user","content":"hello"}]}`,origin,token,"",400},
-  {"chat",`{"model":"test:local","messages":[{"role":"user","content":"${PLACEHOLDER}"}]}`,origin,token,"",400},
+  {"chat",`{"model":"test:local","messages":[{"role":"user","content":"`+strings.Repeat("a",8193)+`"}]}`,origin,token,"",400},
   {"models","{}","https://example.invalid",token,"",403},
   {"benchmark",`{"model":"cloud:latest"}`,origin,token,"",400},
   {"benchmark",`{"model":"test:local","extra":true}`,origin,token,"",400},
