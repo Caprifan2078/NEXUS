@@ -97,22 +97,12 @@ func StartManagedLlama(parent context.Context,executable,model string,gpu int,re
  go func(){_ = cmd.Wait();close(m.done)}()
  ready:=false;defer func(){if !ready{m.Close()}}()
  ctx,cancel:=context.WithTimeout(parent,120*time.Second);defer cancel()
- ticker:=time.NewTicker(250*time.Millisecond);defer ticker.Stop()
- for{
-  select{case <-ctx.Done():return nil,errors.New("GGUF startup cancelled or timed out")
-  case <-m.done:return nil,errors.New("llama-server exited during startup; check runtime and model compatibility")
-  case <-ticker.C:
-   probe,stop:=context.WithTimeout(ctx,2*time.Second)
-   names,e:=client.Models(probe)
-   protected:=e==nil&&len(names)==1&&names[0]==managedAlias&&managedAuthRequired(probe,client.transport)
-   stop()
-   if protected{
-    select{case <-m.done:return nil,errors.New("llama-server stopped");default:}
-    ready=true
-    return m,nil
-   }
-  }
- }
+ if e=waitManagedReady(ctx,m.done,func(probe context.Context)bool{
+  names,e:=client.Models(probe)
+  return e==nil&&len(names)==1&&names[0]==managedAlias&&managedAuthRequired(probe,client.transport)
+ });e!=nil{return nil,e}
+ ready=true
+ return m,nil
 }
 // Close stops only the child started by this object; it never kills by name/port.
 func(m *ManagedLlama)Close(){
