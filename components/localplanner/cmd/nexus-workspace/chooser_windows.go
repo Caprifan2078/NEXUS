@@ -1,10 +1,13 @@
 package main
 
 import (
+ "context"
  "errors"
  "fmt"
  "os"
+ "path/filepath"
  "runtime"
+ "time"
  "nexus.local/localplanner"
  "syscall"
  "unicode/utf16"
@@ -56,8 +59,22 @@ func(windowsStartupDialogs)engine()(engineChoice,error){
  }
 }
 func(windowsStartupDialogs)file(executable bool)(string,error){
- title,filter:="Выберите локальную модель GGUF","Модели GGUF (*.gguf)\x00*.gguf\x00\x00"
- if executable{title="Выберите доверенный llama-server.exe";filter="llama-server.exe\x00llama-server.exe\x00\x00"}
+ if !executable{return pickStartupFile("Выберите локальную модель GGUF","Модели GGUF (*.gguf)\x00*.gguf\x00\x00")}
+ switch dialogMessage("Выберите источник llama.cpp.\n\nДа — выбрать уже установленный llama-server.exe.\nНет — установить из скачанного официального ZIP (Windows x64 CPU).\nОтмена — вернуться.\n\nОфициальные пакеты: github.com/ggml-org/llama.cpp/releases. NEXUS не проверяет подпись издателя.","NEXUS — движок",0x00010123){
+ case 6:return pickStartupFile("Выберите доверенный llama-server.exe","llama-server.exe\x00llama-server.exe\x00\x00")
+ case 7:
+  archive,e:=pickStartupFile("Выберите доверенный ZIP-пакет llama.cpp","ZIP (*.zip)\x00*.zip\x00\x00");if e!=nil||archive==""{return "",e}
+  if dialogMessage("Установить движок из выбранного архива?\n\n"+archive+"\n\nТолько доверенный официальный Windows x64 CPU пакет. Будет создана новая папка; предыдущие версии не изменятся. Архив не запускается автоматически.","NEXUS — установка",0x00010124)!=6{return "",nil}
+  profile,e:=startupProfilePath();if e!=nil{return "",e}
+  ctx,cancel:=context.WithTimeout(context.Background(),2*time.Minute);defer cancel()
+  exe,e:=localplanner.InstallLlamaZIP(ctx,archive,filepath.Join(filepath.Dir(profile),"engines"))
+  if e!=nil{showStartupError("Не удалось установить пакет llama.cpp: "+e.Error());return "",nil}
+  return exe,nil
+ case 2:return "",nil
+ default:return "",errors.New("engine source dialog failed")
+ }
+}
+func pickStartupFile(title,filter string)(string,error){
  buf:=make([]uint16,32768)
  filterBuf:=utf16.Encode([]rune(filter))
  titlePtr,_:=syscall.UTF16PtrFromString(title)
