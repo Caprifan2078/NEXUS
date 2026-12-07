@@ -155,15 +155,21 @@ func DownloadCatalogGGUFWithProgress(ctx context.Context,id,root string,progress
 
 func findCatalogCache(ctx context.Context,entry catalogEntry,root string,progress func(ModelDownloadProgress))(string,error){
  // Cache directories never overwrite old files, including damaged copies.
- // Lstat rejects symlinks in the managed cache when looking for reusable files.
- f,e:=os.Open(root);if e!=nil{return "",e}
- dirs,e:=f.ReadDir(1024);_ = f.Close()
- if e!=nil&&e!=io.EOF{return "",e}
- for _,d:=range dirs{
-  if ctx.Err()!=nil{return "",ctx.Err()}
-  if !d.IsDir()||!strings.HasPrefix(d.Name(),entry.ID+"-"){continue}
-  file:=filepath.Join(root,d.Name(),entry.filename)
-  info,e:=os.Lstat(file);if e==nil&&info.Mode().IsRegular()&&verifyCatalogFileProgress(ctx,file,entry,progress){if ctx.Err()!=nil{return "",ctx.Err()};notifyModelProgress(progress,ModelDownloadProgress{Phase:"complete",Bytes:info.Size(),Total:info.Size()});return file,nil}
+ // Read in bounded batches rather than silently ignoring entries after 1024.
+ f,e:=os.Open(root);if e!=nil{return "",e};defer f.Close()
+ const maxEntries=4096
+ scanned:=0
+ for {
+  if e=ctx.Err();e!=nil{return "",e}
+  dirs,readErr:=f.ReadDir(64)
+  if readErr!=nil&&readErr!=io.EOF{return "",readErr}
+  for _,d:=range dirs{
+   if e=ctx.Err();e!=nil{return "",e}
+   if scanned==maxEntries{return "",errors.New("model cache directory limit exceeded; select a smaller cache directory")};scanned++
+   if !d.IsDir()||!strings.HasPrefix(d.Name(),entry.ID+"-"){continue}
+   file:=filepath.Join(root,d.Name(),entry.filename)
+   info,e:=os.Lstat(file);if e==nil&&info.Mode().IsRegular()&&verifyCatalogFileProgress(ctx,file,entry,progress){if ctx.Err()!=nil{return "",ctx.Err()};notifyModelProgress(progress,ModelDownloadProgress{Phase:"complete",Bytes:info.Size(),Total:info.Size()});return file,nil}
+  }
+  if readErr==io.EOF{return "",ctx.Err()}
  }
- return "",nil
 }
