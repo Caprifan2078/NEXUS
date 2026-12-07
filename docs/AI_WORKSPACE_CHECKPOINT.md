@@ -20,3 +20,9 @@
 1. Confirm the Windows timer-resolution regression fix in CI; extend independent quality evaluation to more models.
 2. Add progress/cancel and resumable model downloads; opt-in persistent chat history.
 3. Evaluate larger models and real BGE-M3 retrieval against independent datasets.
+
+## Additional verified development cycle
+- 14d0f6e: 10/10 active checks, run 47756020700; Windows timer-resolution fix verified.
+- 8aee629: 10/10 active checks, run 47816112769. Native explicit chat snapshots tested across separate executable launches; damaged snapshots and confirmed deletion; plaintext, max 20, no autosave. Multiple independent processes may race the inventory limit.
+- fe7cc92: 10/10 active checks, run 47816692755. Actual byte progress, native Windows Shell progress dialog, cancel/error cleanup tests. Physical dialog interaction not verified; no partial resume yet.
+- This comparison commit adds three real pinned models on one CPU runner, 16 synthetic exact-answer prompts, fixed greedy temperature/seed, Qwen3 nonthinking mode for controlled prompts only. It also checks ordinary production chat separately. Results are not yet established. No training or redistribution of weights.
