@@ -15,18 +15,19 @@ import(
  "strings"
 )
 var partialID=regexp.MustCompile("^[a-z0-9-]{1,40}$")
+var errInvalidPartialManifest=errors.New("invalid partial manifest")
 
 func partialManifestPrefix(entry catalogEntry)string{
  return entry.source+"\n"+entry.digest+"\n"+strconv.FormatInt(entry.exactBytes,10)+"\n"
 }
 func readPartialManifest(path string,entry catalogEntry)(string,error){
  f,e:=openRegularPartial(path,os.O_RDONLY);if e!=nil{return "",e};defer f.Close()
- info,e:=f.Stat();if e!=nil||info.Size()>2048{return "",errors.New("invalid partial manifest")}
- raw,e:=io.ReadAll(io.LimitReader(f,2049));if e!=nil||int64(len(raw))!=info.Size(){return "",errors.New("invalid partial manifest")}
+ info,e:=f.Stat();if e!=nil{return "",e};if info.Size()>2048{return "",errInvalidPartialManifest}
+ raw,e:=io.ReadAll(io.LimitReader(f,2049));if e!=nil{return "",e};if int64(len(raw))!=info.Size(){return "",errors.New("partial manifest changed during read")}
  prefix:=partialManifestPrefix(entry)
- if !strings.HasPrefix(string(raw),prefix){return "",errors.New("partial belongs to another revision")}
+ if !strings.HasPrefix(string(raw),prefix){return "",fmt.Errorf("%w: belongs to another revision",errInvalidPartialManifest)}
  tag:=strings.TrimPrefix(string(raw),prefix)
- if strongModelETag(http.Header{"Etag":[]string{tag}})!=tag||tag==""{return "",errors.New("invalid partial validator")}
+ if strongModelETag(http.Header{"Etag":[]string{tag}})!=tag||tag==""{return "",fmt.Errorf("%w: invalid validator",errInvalidPartialManifest)}
  return tag,nil
 }
 // Reject links and nonregular files. The cache belongs to the current OS user.
@@ -70,14 +71,18 @@ func downloadPersistentModel(ctx context.Context,client *http.Client,entry catal
   return cached,e
  }
  tag,metaErr:=readPartialManifest(meta,entry)
+ // Missing or demonstrably invalid metadata can be reset; transient I/O
+ // or permission failures must never delete a potentially valid prefix.
+ if metaErr!=nil&&!os.IsNotExist(metaErr)&&!errors.Is(metaErr,errInvalidPartialManifest){return "",errors.New("cannot read partial manifest; check access and retry")}
  var out *os.File
  var offset int64
  if metaErr==nil{
   out,e=openRegularPartial(part,os.O_RDWR)
   if e==nil{
    info,statErr:=out.Stat()
-   if statErr==nil&&info.Size()>0&&info.Size()<=entry.exactBytes{offset=info.Size()}else{out.Close();out=nil}
-  }
+   if statErr!=nil{out.Close();return "",errors.New("cannot inspect partial model; check access and retry")}
+   if info.Size()>0&&info.Size()<=entry.exactBytes{offset=info.Size()}else{out.Close();out=nil}
+  }else if !os.IsNotExist(e){return "",errors.New("cannot open partial model; check access and retry")}
  }
  if offset==0{
   if e=resetPartial(part,meta);e!=nil{return "",e}
