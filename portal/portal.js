@@ -494,7 +494,15 @@
    const q=result.vectors[0],found=kbVectors.vectors.map((v,i)=>({part:kbIndex[i],score:v.reduce((s,x,j)=>s+x*q[j],0)}));
    found.sort((a,b)=>b.score-a.score||a.part.doc-b.part.doc||a.part.start-b.part.start);
    renderKBHits(hybrid?fuseKBHits(rankKBLexical(terms),found):found,terms,hybrid?'hybrid':'semantic');kbSemanticStatus.textContent='Поиск завершён. Ранжирование не гарантирует правильный ответ.';
-  }catch(e){if(!controller.signal.aborted){kbVectors=null;kbSemanticStatus.textContent='Поиск не завершён: '+String(e.message||e)+'. Постройте индекс заново.'}}
+  }catch(e){
+   if(!controller.signal.aborted){
+    if(e?.retryableEmbedding===true){
+     kbSemanticStatus.textContent='Поиск не завершён: '+String(e.message||e)+'. Индекс сохранён; повторите поиск.';
+    }else{
+     kbVectors=null;kbSemanticStatus.textContent='Поиск не завершён: '+String(e.message||e)+'. Постройте индекс заново.';
+    }
+   }
+  }
   finally{if(controller.signal.aborted)kbSemanticStatus.textContent='Поиск отменён.';kbSemanticJob=null;kbControls()}
  };
  kbSemanticSearch.onclick=()=>searchKBSemantic(false);
