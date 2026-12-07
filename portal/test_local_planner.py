@@ -72,9 +72,20 @@ def generate(task,model,**kwargs):
 analysis_calls=[]
 analysis_fail_once=True
 synthesis_calls=[]
+long_synthesis_calls=[]
+long_synthesis_fail_once=True
 chat_calls=[]
 def chat_fixture(messages, model, **kwargs):
-    global analysis_fail_once
+    global analysis_fail_once,long_synthesis_fail_once
+    prompt=messages[-1]["content"]
+    if prompt.startswith("Задача: длинный анализ\n"):
+        return {"text":"д"*1500, "truncated":"часть 2 из 3" in prompt}
+    if prompt.startswith("Составь краткое итоговое заключение по задаче: длинный анализ"):
+        long_synthesis_calls.append(messages)
+        if "Предыдущее заключение:\nитог\n" in prompt and long_synthesis_fail_once:
+            long_synthesis_fail_once=False
+            raise ValueError("fixture failure during synthesis")
+        return {"text":"итог","truncated":False}
     if messages[-1]["content"].startswith("Составь краткое итоговое заключение"):
         synthesis_calls.append(messages)
         return {"text":"<img src=x> итог по частям 1–3", "truncated":False}
@@ -173,6 +184,30 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             report=json.loads(Path(d.value.path()).read_bytes())
             assert report["synthesis"]["processedBlocks"]==3 and report["synthesis"]["truncatedParts"]==[]
             assert len(report["parts"])==3
+            page.locator("#docAnalysisTask").fill("длинный анализ")
+            page.once("dialog",lambda d:d.accept())
+            page.locator("#docAnalysisRun").click()
+            expect(page.locator("#docAnalysisStatus")).to_contain_text("всех 3 частей")
+            expect(page.locator("#docAnalysisConclusion")).to_be_hidden()
+            page.once("dialog",lambda d:d.accept())
+            page.locator("#docAnalysisSynthesize").click()
+            expect(page.locator("#docAnalysisStatus")).to_contain_text("Заключение не обновлено")
+            expect(page.locator("#docAnalysisConclusion")).to_be_hidden()
+            expect(page.locator("#docAnalysisResults article")).to_have_count(3)
+            assert len(long_synthesis_calls)>=2
+            with page.expect_download() as d:page.locator("#docAnalysisSave").click()
+            failed=json.loads(Path(d.value.path()).read_bytes())
+            assert failed["complete"] is True and "synthesis" not in failed
+            page.once("dialog",lambda d:d.accept())
+            page.locator("#docAnalysisSynthesize").click()
+            expect(page.locator("#docAnalysisStatus")).to_contain_text("Заключение составлено")
+            expect(page.locator("#docAnalysisCoverage")).to_contain_text("части 2")
+            with page.expect_download() as d:page.locator("#docAnalysisSave").click()
+            merged=json.loads(Path(d.value.path()).read_bytes())
+            assert merged["synthesis"]["steps"]>=2
+            assert merged["synthesis"]["processedBlocks"]==merged["synthesis"]["totalBlocks"]==6
+            assert merged["synthesis"]["truncatedParts"]==[2]
+            assert len(merged["parts"])==3
             assert not chat_calls
             page.locator("#docAnalysis summary").click()
             page.locator("#chatDocNext").click()
