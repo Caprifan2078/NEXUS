@@ -16,14 +16,14 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
-    assert page.locator("#home .home-grid a").count()==12
+    assert page.locator("#home .home-grid a").count()==13
     expect(page.locator("#homeAiDescription")).to_contain_text("В автономном HTML ИИ недоступен")
     page.locator("#toolSearch").fill("дубликаты")
     assert page.locator(".home-grid a:visible").count()==1
     page.locator("#toolSearch").fill("несуществующий инструмент")
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==12
+    assert page.locator(".home-grid a:visible").count()==13
     page.locator("#home a[href='#images']").click()
     png=page.evaluate("""() => {
         const c=document.createElement('canvas');c.width=8;c.height=4;
@@ -62,6 +62,38 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#imageFile").set_input_files({"name":"bad.jpg","mimeType":"image/jpeg","buffer":b"bad"})
     expect(page.locator("#imageSourceInfo")).to_contain_text("Не удалось открыть")
     expect(page.locator("#imageRun")).to_be_disabled()
+    page.locator("nav a[href='#pdf']").click()
+    second=page.evaluate("""() => {
+        const c=document.createElement('canvas');c.width=4;c.height=8;
+        const ctx=c.getContext('2d');ctx.fillStyle='#00ff00';ctx.fillRect(0,0,4,8);
+        return Array.from(Uint8Array.from(atob(c.toDataURL('image/png').split(',')[1]),x=>x.charCodeAt(0)));
+    }""")
+    page.locator("#pdfFiles").set_input_files([{"name":"wide.png","mimeType":"image/png","buffer":bytes(png)},{"name":"tall.png","mimeType":"image/png","buffer":bytes(second)}])
+    page.locator("#pdfOrder").select_option("1")
+    page.locator("#pdfUp").click()
+    expect(page.locator("#pdfOrder option").first).to_have_text("1. tall.png")
+    page.locator("#pdfRun").click()
+    expect(page.locator("#pdfSave")).to_be_enabled()
+    expect(page.locator("#pdfStatus")).to_contain_text("2 стр.")
+    with page.expect_download() as d:page.locator("#pdfSave").click()
+    pdf=Path(d.value.path()).read_bytes()
+    assert pdf.startswith(b"%PDF-1.4") and b"/Count 2" in pdf
+    assert pdf.index(b"/MediaBox [0 0 595.28 841.89]")<pdf.index(b"/MediaBox [0 0 841.89 595.28]")
+    assert b"/Width 4 /Height 8" in pdf and b"/Width 8 /Height 4" in pdf
+    # Every cross-reference entry must address the correct indirect object.
+    start=int(pdf.rsplit(b"startxref\n",1)[1].splitlines()[0])
+    assert pdf[start:start+4]==b"xref"
+    entries=pdf[start:].splitlines()
+    assert entries[1]==b"0 9"
+    for i,entry in enumerate(entries[3:11],1):
+        pos=int(entry[:10])
+        assert pdf[pos:].startswith(f"{i} 0 obj\n".encode())
+    page.locator("#pdfOrientation").select_option("portrait")
+    expect(page.locator("#pdfSave")).to_be_disabled()
+    page.locator("#pdfFiles").set_input_files([{"name":"ok.png","mimeType":"image/png","buffer":bytes(png)},{"name":"broken.jpg","mimeType":"image/jpeg","buffer":b"bad"}])
+    page.locator("#pdfRun").click()
+    expect(page.locator("#pdfStatus")).to_contain_text("Ошибка страницы 2")
+    expect(page.locator("#pdfSave")).to_be_disabled()
     page.locator("nav a[href='#home']").click()
     page.locator("#home a[href='#jsonview']").click()
     expect(page.locator("#jsonview")).to_be_visible()
@@ -826,7 +858,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         page.evaluate("()=>{File.prototype.arrayBuffer=window.originalPlanRead;delete window.originalPlanRead;delete window.finishPlanRead}")
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","audit","texttools","extract","jsonview","images","chat"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","audit","texttools","extract","jsonview","images","pdf","chat"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

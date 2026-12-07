@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','audit','texttools','extract','jsonview','chat','images'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','audit','texttools','extract','jsonview','chat','images','pdf'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -185,6 +185,99 @@
  };
  imgSave.onclick=()=>{if(imgResult&&!imgBusy)download(imgResult,'nexus-image.'+({'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[imgResult.type]))};
  imageControls();
+ const pdfFiles=$('pdfFiles'),pdfOrder=$('pdfOrder'),pdfUp=$('pdfUp'),pdfDown=$('pdfDown'),pdfOrientation=$('pdfOrientation'),pdfQuality=$('pdfQuality'),pdfRun=$('pdfRun'),pdfCancel=$('pdfCancel'),pdfSave=$('pdfSave'),pdfStatus=$('pdfStatus');
+ let pdfSelection=[],pdfResult=null,pdfJob=null;
+ function pdfControls(){
+  const busy=!!pdfJob,i=pdfOrder.selectedIndex;
+  pdfFiles.disabled=pdfOrder.disabled=pdfOrientation.disabled=pdfQuality.disabled=busy;
+  pdfUp.disabled=busy||i<=0;pdfDown.disabled=busy||i<0||i>=pdfSelection.length-1;
+  pdfRun.disabled=busy||!pdfSelection.length;pdfCancel.disabled=!busy||pdfJob.cancelled;pdfSave.disabled=busy||!pdfResult;
+ }
+ function invalidatePdf(){pdfResult=null;pdfStatus.textContent=pdfSelection.length?'Выбрано страниц: '+pdfSelection.length+'.':'Выберите файлы.';pdfControls()}
+ function renderPdfOrder(index=0){
+  pdfOrder.replaceChildren(...pdfSelection.map((f,i)=>new Option((i+1)+'. '+f.name,String(i))));
+  pdfOrder.selectedIndex=pdfSelection.length?index:-1;invalidatePdf();
+ }
+ pdfFiles.onchange=()=>{
+  if(pdfJob)return;
+  const files=Array.from(pdfFiles.files);pdfSelection=[];
+  if(files.length>30||files.some(f=>f.size>12*1024*1024)||files.reduce((n,f)=>n+f.size,0)>64*1024*1024){
+   renderPdfOrder();pdfStatus.textContent='Превышен лимит количества или размера файлов.';return;
+  }
+  pdfSelection=files;renderPdfOrder();
+ };
+ function movePdf(delta){
+  if(pdfJob)return;const i=pdfOrder.selectedIndex,j=i+delta;
+  if(i<0||j<0||j>=pdfSelection.length)return;
+  [pdfSelection[i],pdfSelection[j]]=[pdfSelection[j],pdfSelection[i]];renderPdfOrder(j);
+ }
+ pdfOrder.onchange=pdfControls;pdfUp.onclick=()=>movePdf(-1);pdfDown.onclick=()=>movePdf(1);
+ pdfOrientation.onchange=invalidatePdf;pdfQuality.oninput=invalidatePdf;
+ pdfCancel.onclick=()=>{if(pdfJob){pdfJob.cancelled=true;pdfStatus.textContent='Отмена обработки…';pdfControls()}};
+ // PDF 1.4, ASCII object syntax and binary JPEG streams. Offsets are measured
+ // in bytes; filenames and other user-controlled text never enter PDF syntax.
+ function buildImagePdf(pages,orientation){
+  const enc=new TextEncoder(),parts=[],offsets=[0];let length=0;
+  const append=value=>{const bytes=typeof value==='string'?enc.encode(value):value;parts.push(bytes);length+=bytes.byteLength};
+  const object=(id,body)=>{offsets[id]=length;append(id+' 0 obj\n');for(const part of body)append(part);append('\nendobj\n')};
+  const kids=pages.map((_,i)=>(3+3*i)+' 0 R').join(' ');
+  append('%PDF-1.4\n');append(new Uint8Array([37,226,227,207,211,10]));
+  object(1,['<< /Type /Catalog /Pages 2 0 R >>']);
+  object(2,['<< /Type /Pages /Count '+pages.length+' /Kids ['+kids+'] >>']);
+  const num=n=>String(Math.round(n*1000)/1000);
+  pages.forEach((page,i)=>{
+   const id=3+3*i,wide=orientation==='landscape'||orientation==='auto'&&page.w>page.h;
+   const pw=wide?841.89:595.28,ph=wide?595.28:841.89,margin=28.35;
+   const scale=Math.min((pw-2*margin)/page.w,(ph-2*margin)/page.h),w=page.w*scale,h=page.h*scale;
+   const content='q\n'+num(w)+' 0 0 '+num(h)+' '+num((pw-w)/2)+' '+num((ph-h)/2)+' cm\n/Im0 Do\nQ\n';
+   object(id,['<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+pw+' '+ph+'] /Resources << /XObject << /Im0 '+(id+1)+' 0 R >> >> /Contents '+(id+2)+' 0 R >>']);
+   object(id+1,['<< /Type /XObject /Subtype /Image /Width '+page.w+' /Height '+page.h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+page.data.byteLength+' >>\nstream\n',page.data,'\nendstream']);
+   object(id+2,['<< /Length '+enc.encode(content).byteLength+' >>\nstream\n',content,'endstream']);
+  });
+  const xref=length;
+  append('xref\n0 '+offsets.length+'\n0000000000 65535 f \n');
+  for(let i=1;i<offsets.length;i++)append(String(offsets[i]).padStart(10,'0')+' 00000 n \n');
+  append('trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
+  return new Blob(parts,{type:'application/pdf'});
+ }
+ pdfRun.onclick=async()=>{
+  if(pdfJob||!pdfSelection.length)return;
+  invalidatePdf();const quality=Number(pdfQuality.value),orientation=pdfOrientation.value;
+  if(!Number.isInteger(quality)||quality<30||quality>95||!['auto','portrait','landscape'].includes(orientation)){pdfStatus.textContent='Проверьте параметры PDF.';return}
+  const job={cancelled:false},files=pdfSelection.slice(),pages=[];pdfJob=job;pdfControls();
+  let total=0,index=0;
+  try{
+   for(const file of files){
+    if(job.cancelled)return;
+    pdfStatus.textContent='Обработка страницы '+(index+1)+' из '+files.length+'…';
+    let bitmap=null,canvas=null;
+    try{
+     const bytes=await file.arrayBuffer();if(job.cancelled)return;
+     if(bytes.byteLength!==file.size)throw Error('Размер файла изменился.');
+     const header=imageHeader(bytes);
+     bitmap=await createImageBitmap(new Blob([bytes],{type:header.mime}));if(job.cancelled)return;
+     if(!((bitmap.width===header.w&&bitmap.height===header.h)||(bitmap.width===header.h&&bitmap.height===header.w)))throw Error('Размер изображения не соответствует заголовку.');
+     const scale=Math.min(1,2400/Math.max(bitmap.width,bitmap.height)),w=Math.max(1,Math.round(bitmap.width*scale)),h=Math.max(1,Math.round(bitmap.height*scale));
+     canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+     const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas недоступен.');
+     ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.imageSmoothingQuality='high';ctx.drawImage(bitmap,0,0,w,h);
+     const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality/100));if(job.cancelled)return;
+     if(!blob||blob.type!=='image/jpeg')throw Error('Не удалось кодировать JPEG.');
+     total+=blob.size;if(total>64*1024*1024)throw Error('Результат превышает 64 МиБ JPEG-данных.');
+     const data=new Uint8Array(await blob.arrayBuffer());if(job.cancelled)return;
+     pages.push({w,h,data});
+    }finally{if(bitmap)bitmap.close();if(canvas)canvas.width=canvas.height=1}
+    index++;
+    await new Promise(resolve=>setTimeout(resolve,0));
+   }
+   if(job.cancelled)return;
+   pdfResult=buildImagePdf(pages,orientation);
+   pdfStatus.textContent='Готово: '+pages.length+' стр. · '+pdfResult.size+' байт.';
+  }catch(e){pdfResult=null;pdfStatus.textContent='Ошибка страницы '+(index+1)+': '+String(e.message||e)}
+  finally{if(job.cancelled){pdfResult=null;pdfStatus.textContent='Обработка отменена. PDF не создан.'}pdfJob=null;pdfControls()}
+ };
+ pdfSave.onclick=()=>{if(pdfResult&&!pdfJob)download(pdfResult,'nexus-scans.pdf')};
+ pdfControls();
  let notebook={version:1,notes:[]},noteId=null,noteDirty=false,bookDirty=false,noteBusy=false,backupPending=false;
  const noteMsg=s=>$('noteStatus').textContent=s;
  function noteControls(){
