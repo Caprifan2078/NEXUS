@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/real-catalog-smoke.yml'
       - 'components/localplanner/real_catalog_test.go'
+      - 'components/localplanner/model_catalog.go'
   workflow_dispatch:
 permissions:
   contents: read

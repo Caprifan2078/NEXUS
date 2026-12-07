@@ -7,6 +7,7 @@ import(
  "errors"
  "fmt"
  "io"
+ "net"
  "net/http"
  "net/url"
  "os"
@@ -53,9 +54,32 @@ func allowedModelURL(u *url.URL)bool{
  if u==nil||u.Scheme!="https"||u.User!=nil||u.Port()!=""||u.Fragment!=""{return false}
  switch strings.ToLower(u.Hostname()){
  case "huggingface.co":return strings.HasPrefix(u.Path,"/Qwen/")&&strings.Contains(u.Path,"/resolve/")
- case "cdn-lfs.huggingface.co","cdn-lfs.hf.co","cdn-lfs-us-1.hf.co","cdn-lfs-eu-1.hf.co","cas-bridge.xethub.hf.co":return true
+ case "cdn-lfs.huggingface.co","cdn-lfs.hf.co","cdn-lfs-us-1.hf.co","cdn-lfs-eu-1.hf.co","cas-bridge.xethub.hf.co","transfer.xethub.hf.co","transfer.xethub-eu.hf.co","us.aws.cdn.hf.co","us.gcp.cdn.hf.co":return true
  default:return false
  }
+}
+type modelRedirectError struct{host string}
+func(e *modelRedirectError)Error()string{return "unapproved model redirect host: "+e.host}
+func checkModelRedirect(req *http.Request,via []*http.Request)error{
+ if len(via)>4{return errors.New("model redirect limit exceeded")}
+ if !allowedModelURL(req.URL){
+  host:=req.URL.Hostname()
+  // Never report signed URLs, paths, query strings or user information.
+  if len(host)>253||strings.IndexFunc(host,func(r rune)bool{return !(r>='a'&&r<='z'||r>='A'&&r<='Z'||r>='0'&&r<='9'||r=='.'||r=='-')})>=0{host="[invalid]"}
+  return &modelRedirectError{host:host}
+ }
+ return nil
+}
+func modelConnectionError(e error)error{
+ var redirect *modelRedirectError
+ if errors.As(e,&redirect){return redirect}
+ if errors.Is(e,context.Canceled){return errors.New("model download canceled")}
+ if errors.Is(e,context.DeadlineExceeded){return errors.New("model download timed out")}
+ var dns *net.DNSError
+ if errors.As(e,&dns){return errors.New("model download DNS resolution failed")}
+ var ne net.Error
+ if errors.As(e,&ne)&&ne.Timeout(){return errors.New("model download timed out")}
+ return errors.New("model download connection failed")
 }
 func verifyCatalogFile(ctx context.Context,file string,entry catalogEntry)bool{
  f,e:=os.Open(file);if e!=nil{return false};defer f.Close()
@@ -83,8 +107,9 @@ func downloadModelFile(ctx context.Context,client *http.Client,entry catalogEntr
  req,e:=http.NewRequestWithContext(ctx,http.MethodGet,entry.source,nil)
  if e!=nil||!allowedModelURL(req.URL){return "",errors.New("invalid model download source")}
  req.Header.Set("Accept-Encoding","identity")
- response,e:=client.Do(req);if e!=nil{return "",errors.New("model download failed")};defer response.Body.Close()
- if response.StatusCode!=200||response.ContentLength>entry.MaxBytes||entry.exactBytes>0&&response.ContentLength>=0&&response.ContentLength!=entry.exactBytes||response.Header.Get("Content-Encoding")!=""&&response.Header.Get("Content-Encoding")!="identity"{return "",errors.New("unexpected model response")}
+ response,e:=client.Do(req);if e!=nil{return "",modelConnectionError(e)};defer response.Body.Close()
+ if response.StatusCode!=200{return "",fmt.Errorf("model download HTTP status %d",response.StatusCode)}
+ if response.ContentLength>entry.MaxBytes||entry.exactBytes>0&&response.ContentLength>=0&&response.ContentLength!=entry.exactBytes||response.Header.Get("Content-Encoding")!=""&&response.Header.Get("Content-Encoding")!="identity"{return "",errors.New("unexpected model response")}
  stage,e:=os.MkdirTemp(root,".model-download-");if e!=nil{return "",e}
  success:=false;defer func(){if !success{_ = os.RemoveAll(stage)}}()
  dest:=filepath.Join(stage,entry.filename)
@@ -105,7 +130,7 @@ func DownloadCatalogGGUF(ctx context.Context,id,root string)(string,error){
  for _,entry:=range catalog{
   if entry.ID!=id{continue}
   transport:=http.DefaultTransport.(*http.Transport).Clone();transport.Proxy=nil;transport.DisableCompression=true;defer transport.CloseIdleConnections()
-  client:=&http.Client{Transport:transport,Timeout:29*time.Minute,CheckRedirect:func(req *http.Request,via []*http.Request)error{if len(via)>4||!allowedModelURL(req.URL){return errors.New("unapproved model redirect")};return nil}}
+  client:=&http.Client{Transport:transport,Timeout:29*time.Minute,CheckRedirect:checkModelRedirect}
   return downloadModelFile(ctx,client,entry,root)
  }
  return "",errors.New("unknown catalog model")

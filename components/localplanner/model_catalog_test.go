@@ -43,3 +43,22 @@ func TestCatalogCacheAndDownload(t *testing.T){
  canceled,cancel:=context.WithCancel(ctx);cancel()
  if _,e=downloadModelFile(canceled,client,entry,root);e==nil{t.Fatal("cancel ignored")}
 }
+
+func TestCatalogRedirectAndSafeError(t *testing.T){
+ raw:=fixtureGGUF("redirect fixture")
+ entry:=catalogEntry{CatalogModel:CatalogModel{ID:"test",MaxBytes:1024},source:catalog[0].source,digest:fmt.Sprintf("%x",sha256.Sum256(raw)),filename:"model.gguf",exactBytes:int64(len(raw))}
+ for _,host:=range []string{"us.aws.cdn.hf.co","us.gcp.cdn.hf.co","transfer.xethub.hf.co","transfer.xethub-eu.hf.co","cas-bridge.xethub.hf.co","evil.example"}{
+  t.Run(host,func(t *testing.T){
+   calls:=0
+   client:=&http.Client{CheckRedirect:checkModelRedirect,Transport:downloadFixture(func(r *http.Request)(*http.Response,error){
+    calls++
+    if calls==1{return &http.Response{StatusCode:302,Header:http.Header{"Location":[]string{"https://"+host+"/private/path?token=secret"}},Body:io.NopCloser(strings.NewReader("")),Request:r},nil}
+    return &http.Response{StatusCode:200,ContentLength:int64(len(raw)),Header:make(http.Header),Body:io.NopCloser(bytes.NewReader(raw)),Request:r},nil
+   })}
+   file,e:=downloadModelFile(context.Background(),client,entry,t.TempDir())
+   if host=="evil.example"{
+    if e==nil||calls!=1||strings.Contains(e.Error(),"secret")||strings.Contains(e.Error(),"private")||!strings.Contains(e.Error(),host){t.Fatal(e,calls)}
+   }else if e!=nil||calls!=2||!verifyCatalogFile(context.Background(),file,entry){t.Fatal(file,e,calls)}
+  })
+ }
+}
