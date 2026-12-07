@@ -166,3 +166,6 @@ The optional browser workspace (native EXE and Python fallback) also exposes a q
 
 ### Opt-in chat recovery (Preview)
 Native workspace supports per-session opt-in autosave, independent of manual snapshots. A one-second idle debounce stores complete chat pairs and the draft in plaintext. Two alternating records, revision checks and OS file locking prevent stale browser tabs and competing processes from overwriting newer recovery data. Reopening requires explicit user action; no automatic inference. Forgetting publishes a null record and clears the previous slot when possible; this is not secure disk erasure. Recent unsaved edits may be lost after a crash. Recovery is supported on Windows and Linux; other platforms fail closed on writes.
+
+### Bounded model transfer recovery
+A broken model transfer can retry once in the same download, using the original pinned revision, a strong ETag and exact Content-Range for the missing suffix. A full HTTP 200 response is never appended. The final complete SHA-256 and GGUF checks remain mandatory. A weak/missing or changed validator, inconsistent range, second interruption or user cancellation aborts and removes staging data. No cross-launch partial cache yet. Qwen2.5 1.5B exact length is now pinned to the independently verified 1117320736 bytes.

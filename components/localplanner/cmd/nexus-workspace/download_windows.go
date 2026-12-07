@@ -75,6 +75,7 @@ func downloadWithWindowsProgress(model localplanner.CatalogModel,root string)(st
    switch p.Phase{
    case "connecting":phase="Подключаемся к официальному источнику…"
    case "downloading":phase="Скачиваем веса модели…"
+   case "resuming":phase="Восстанавливаем соединение и докачиваем модель…"
    case "verifying":phase="Проверяем целостность и сохраняем…"
    case "complete":phase="Модель проверена."
    }

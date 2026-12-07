@@ -28,7 +28,7 @@ type catalogEntry struct{
 }
 var catalog=[]catalogEntry{
  {CatalogModel{"qwen25-05b","Qwen2.5 0.5B Instruct","Q4_K_M","Apache-2.0","Минимальная нагрузка; простые вопросы и короткие тексты. Качество сложных задач ограничено.",0.4914,500000000},"https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/df5bf01389a39c743ab467d734bf501681e041c5/qwen2.5-0.5b-instruct-q4_k_m.gguf","74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db","qwen2.5-0.5b-instruct-q4_k_m.gguf",491400032},
- {CatalogModel{"qwen25-15b","Qwen2.5 1.5B Instruct","Q4_K_M","Apache-2.0","Компромисс по размеру и возможностям; скорость зависит от CPU и RAM.",1.12,1150000000},"https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/dd26da440ef0330c47919d1ecae0966d24022222/qwen2.5-1.5b-instruct-q4_k_m.gguf","6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e","qwen2.5-1.5b-instruct-q4_k_m.gguf",0},
+ {CatalogModel{"qwen25-15b","Qwen2.5 1.5B Instruct","Q4_K_M","Apache-2.0","Компромисс по размеру и возможностям; скорость зависит от CPU и RAM.",1.12,1150000000},"https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/dd26da440ef0330c47919d1ecae0966d24022222/qwen2.5-1.5b-instruct-q4_k_m.gguf","6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e","qwen2.5-1.5b-instruct-q4_k_m.gguf",1117320736},
  {CatalogModel{"qwen3-4b","Qwen3 4B","Q4_K_M","Apache-2.0","Более тяжёлый вариант; reasoning может расходовать лимит ответа. Нужен запас памяти сверх размера файла.",2.4973,2500000000},"https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/a9a60d009fa7ff9606305047c2bf77ac25dbec49/Qwen3-4B-Q4_K_M.gguf","7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5","Qwen3-4B-Q4_K_M.gguf",2497280256},
 }
 func CatalogModels()[]CatalogModel{
@@ -126,8 +126,17 @@ func downloadModelFileProgress(ctx context.Context,client *http.Client,entry cat
  total:=response.ContentLength;if total<=0{total=entry.exactBytes}
  counter:=newModelProgressWriter(io.MultiWriter(out,h),"downloading",total,progress)
  n,copyErr:=io.Copy(counter,io.LimitReader(engineContextReader{ctx,response.Body},entry.MaxBytes+1));counter.emit()
+ // One bounded retry, only when the received representation has a strong
+ // validator and the pinned model has an exact length. Never append a 200.
+ if ctx.Err()==nil&&counter.writeErr==nil&&n>0&&n<entry.exactBytes&&total==entry.exactBytes{
+  if tag:=strongModelETag(response.Header);tag!=""{
+   _ = response.Body.Close()
+   more,retryErr:=resumeModelTransfer(ctx,client,entry,n,tag,counter)
+   n+=more;copyErr=retryErr;counter.emit()
+  }
+ }
  if ctx.Err()!=nil{_ = out.Close();return "",ctx.Err()}
- if copyErr!=nil{_ = out.Close();if counter.writeErr!=nil{return "",errors.New("model write failed; check free disk space and permissions")};return "",errors.New("model download interrupted")}
+ if copyErr!=nil{_ = out.Close();if counter.writeErr!=nil{return "",errors.New("model write failed; check free disk space and permissions")};return "",errors.New("model download interrupted; verified range retry unavailable or unsuccessful")}
  if n<=24||n>entry.MaxBytes||entry.exactBytes>0&&n!=entry.exactBytes||response.ContentLength>=0&&n!=response.ContentLength{_ = out.Close();return "",errors.New("model length mismatch")}
  notifyModelProgress(progress,ModelDownloadProgress{Phase:"verifying",Bytes:n,Total:n})
  if hex.EncodeToString(h.Sum(nil))!=entry.digest{_ = out.Close();return "",errors.New("model SHA-256 mismatch")}
