@@ -83,3 +83,37 @@ func TestPersistentCompletePrefixAndManifest(t *testing.T){
   })
  }
 }
+
+func TestPersistentRangeHTTPFailurePolicy(t *testing.T){
+ raw:=fixtureGGUF("temporary range failure")
+ entry:=catalogEntry{CatalogModel:CatalogModel{ID:"test",MaxBytes:1024},source:catalog[0].source,digest:fmt.Sprintf("%x",sha256.Sum256(raw)),filename:"model.gguf",exactBytes:int64(len(raw))}
+ tag:="\"revision\"";offset:=len(raw)/2
+ for _,tc:=range []struct{status int;keep bool}{{408,true},{429,true},{500,true},{502,true},{503,true},{504,true},{200,false},{404,false},{412,false},{416,false}}{
+  t.Run(fmt.Sprint(tc.status),func(t *testing.T){
+   root:=t.TempDir();dir:=filepath.Join(root,".partial-"+entry.ID+"-"+entry.digest)
+   if e:=os.Mkdir(dir,0700);e!=nil{t.Fatal(e)}
+   part:=filepath.Join(dir,"model.part");meta:=filepath.Join(dir,"manifest")
+   if e:=os.WriteFile(part,raw[:offset],0600);e!=nil{t.Fatal(e)}
+   if e:=writePartialManifest(meta,entry,tag);e!=nil{t.Fatal(e)}
+   calls:=0
+   failed:=&http.Client{Transport:downloadFixture(func(req *http.Request)(*http.Response,error){
+    calls++;if req.Header.Get("Range")!=fmt.Sprintf("bytes=%d-",offset)||req.Header.Get("If-Range")!=tag{t.Fatal("range headers missing")}
+    return &http.Response{StatusCode:tc.status,Header:make(http.Header),Body:io.NopCloser(strings.NewReader("untrusted body")),Request:req},nil
+   })}
+   if file,e:=downloadPersistentModel(context.Background(),failed,entry,root,nil);e==nil||file!=""||calls!=1{t.Fatal("unexpected publication or retry",file,e,calls)}
+   if !tc.keep{
+    for _,p:=range []string{part,meta}{if _,e:=os.Stat(p);!os.IsNotExist(e){t.Fatal("invalid partial retained",p,e)}}
+    return
+   }
+   got,e:=os.ReadFile(part);if e!=nil||!bytes.Equal(got,raw[:offset]){t.Fatal("partial was lost or modified",e)}
+   if gotTag,e:=readPartialManifest(meta,entry);e!=nil||gotTag!=tag{t.Fatal("manifest lost",e)}
+   successful:=&http.Client{Transport:downloadFixture(func(req *http.Request)(*http.Response,error){
+    calls++;if req.Header.Get("Range")!=fmt.Sprintf("bytes=%d-",offset)||req.Header.Get("If-Range")!=tag{t.Fatal("retry restarted full download")}
+    h:=make(http.Header);h.Set("ETag",tag);h.Set("Content-Range",fmt.Sprintf("bytes %d-%d/%d",offset,len(raw)-1,len(raw)))
+    return &http.Response{StatusCode:206,ContentLength:int64(len(raw)-offset),Header:h,Body:io.NopCloser(bytes.NewReader(raw[offset:])),Request:req},nil
+   })}
+   file,e:=downloadPersistentModel(context.Background(),successful,entry,root,nil)
+   if e!=nil||calls!=2||!verifyCatalogFile(context.Background(),file,entry){t.Fatal("resume failed",file,e,calls)}
+  })
+ }
+}
