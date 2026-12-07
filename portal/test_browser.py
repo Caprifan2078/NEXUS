@@ -13,10 +13,21 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         else:r.continue_()
     page.route("**/*",route)
     entry=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else ROOT/"portal/index.html"
+    def open_tool(name):
+        if page.viewport_size["width"]<=680:
+            page.locator("#mobileNav").select_option(name)
+        else:
+            page.locator(f"nav a[href='#{name}']").click()
+        expect(page.locator("#"+name)).to_be_visible(timeout=5000)
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
     assert page.locator("#home .home-grid a").count()==14
+    expect(page.locator("#mobileNav")).to_be_visible()
+    expect(page.locator("nav")).to_be_hidden()
+    assert page.locator("#mobileNav option").count()==16
+    expect(page.locator("#mobileNav")).to_have_value("home")
+    assert page.locator("#home").bounding_box()["y"]<260
     expect(page.locator("#homeAiDescription")).to_contain_text("В автономном HTML ИИ недоступен")
     page.locator("#toolSearch").fill("дубликаты")
     assert page.locator(".home-grid a:visible").count()==1
@@ -24,7 +35,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
     assert page.locator(".home-grid a:visible").count()==14
-    page.locator("nav a[href='#knowledge']").click()
+    open_tool("knowledge")
     inputs=[{"name":"a.txt","mimeType":"text/plain","buffer":"договор оплата срок".encode("utf-8")},{"name":"b.txt","mimeType":"text/plain","buffer":"оплата поставка".encode("utf-8")},{"name":"c.txt","mimeType":"text/plain","buffer":b"payment contract"}]
     page.locator("#kbFiles").set_input_files(inputs)
     page.locator("#kbImport").click()
@@ -58,7 +69,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#kbQuery").fill("несуществующее")
     page.locator("#kbSearch").click()
     expect(page.locator("#kbResults article")).to_have_count(0)
-    page.locator("nav a[href='#home']").click()
+    open_tool("home")
     page.locator("#home a[href='#images']").click()
     png=page.evaluate("""() => {
         const c=document.createElement('canvas');c.width=8;c.height=4;
@@ -97,7 +108,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#imageFile").set_input_files({"name":"bad.jpg","mimeType":"image/jpeg","buffer":b"bad"})
     expect(page.locator("#imageSourceInfo")).to_contain_text("Не удалось открыть")
     expect(page.locator("#imageRun")).to_be_disabled()
-    page.locator("nav a[href='#pdf']").click()
+    open_tool("pdf")
     second=page.evaluate("""() => {
         const c=document.createElement('canvas');c.width=4;c.height=8;
         const ctx=c.getContext('2d');ctx.fillStyle='#00ff00';ctx.fillRect(0,0,4,8);
@@ -129,7 +140,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#pdfRun").click()
     expect(page.locator("#pdfStatus")).to_contain_text("Ошибка страницы 2")
     expect(page.locator("#pdfSave")).to_be_disabled()
-    page.locator("nav a[href='#home']").click()
+    open_tool("home")
     page.locator("#home a[href='#jsonview']").click()
     expect(page.locator("#jsonview")).to_be_visible()
     raw=r'{"id":9007199254740993,"id":1e+999,"text":"a \" b","a":[],"b":{}}'
@@ -150,19 +161,19 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#jsonInput").fill("["*129+"0"+"]"*129)
     page.locator("#jsonPretty").click()
     expect(page.locator("#jsonStatus")).to_contain_text("вложенность")
-    page.locator("nav a[href='#extract']").click()
+    open_tool("extract")
     page.locator("#extractFile").set_input_files({"name":"test.txt","mimeType":"text/plain","buffer":"Привет 🦔".encode("utf-8")})
     expect(page.locator("#extractOutput")).to_have_value("Привет 🦔")
     with page.expect_download() as d:page.locator("#extractSave").click()
     assert Path(d.value.path()).read_bytes()=="Привет 🦔".encode("utf-8")
     page.locator("#extractEdit").click()
     expect(page.locator("#textToolsInput")).to_have_value("Привет 🦔")
-    page.locator("nav a[href='#extract']").click()
+    open_tool("extract")
     page.locator("#extractFile").set_input_files({"name":"bad.docx","mimeType":"application/octet-stream","buffer":b"bad"})
     expect(page.locator("#extractStatus")).to_contain_text("Не удалось открыть")
     expect(page.locator("#extractOutput")).to_have_value("")
     expect(page.locator("#extractSave")).to_be_disabled()
-    page.locator("nav a[href='#home']").click()
+    open_tool("home")
     page.locator("#home a[href='#texttools']").click()
     expect(page.locator("#texttools")).to_be_visible()
     source=page.locator("#textToolsInput")
@@ -184,7 +195,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     source.fill("new")
     expect(page.locator("#textToolsOutput")).to_have_value("")
     expect(page.locator("#textToolsSave")).to_be_disabled()
-    page.locator("nav a[href='#home']").click()
+    open_tool("home")
     page.locator("#home a[href='#convert']").click()
     expect(page.locator("#convert")).to_be_visible(timeout=5000)
     page.locator("#source").fill("id;name\n001;Анна\n002;Борис")
@@ -240,7 +251,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator("#source").input_value()=="manual,edit"
     page.locator("#source").fill("x,y\n=1,2")
     page.locator("#to").select_option("tsv")
-    page.locator("nav a[href='#rename']").click()
+    open_tool("rename")
     page.locator("#files").set_input_files([{"name":"А.txt","mimeType":"text/plain","buffer":b"alpha"},{"name":"B.txt","mimeType":"text/plain","buffer":b"beta"}])
     page.locator("#prefix").fill("Копия_");page.locator("#number").check();page.locator("#preview").click()
     assert page.locator("#renameRows tbody tr").count()==2
@@ -251,7 +262,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         assert z.read(z.namelist()[0])==b"alpha" and z.read(z.namelist()[1])==b"beta"
     page.locator("#prefix").fill("../");page.locator("#preview").click()
     assert page.locator("#zipBtn").is_disabled()
-    page.locator("nav a[href='#duplicates']").click()
+    open_tool("duplicates")
     page.locator("#dupFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":b"alpha"},{"name":"copy.txt","mimeType":"text/plain","buffer":b"alpha"},{"name":"other.txt","mimeType":"text/plain","buffer":b"bravo"},{"name":"empty.txt","mimeType":"text/plain","buffer":b""},{"name":"empty-copy.txt","mimeType":"text/plain","buffer":b""}])
     page.locator("#dupScan").click()
     expect(page.locator("#dupSave")).to_be_enabled(timeout=30000)
@@ -264,7 +275,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert sorted(g["size"] for g in report["groups"])==[0,5]
     page.locator("#dupFiles").set_input_files([])
     assert page.locator("#dupSave").is_disabled()
-    page.locator("nav a[href='#integrity']").click()
+    open_tool("integrity")
     page.locator("#hashFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":b"alpha"},{"name":"b.txt","mimeType":"text/plain","buffer":b"beta"}])
     page.locator("#hashRun").click()
     expect(page.locator("#hashSave")).to_be_enabled(timeout=30000)
@@ -277,7 +288,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#hashRun").click()
     expect(page.locator("#hashSave")).to_be_enabled(timeout=30000)
     assert [r.inner_text() for r in page.locator("#hashRows tbody tr td:nth-child(2)").all()]==["Изменён","Новый","Отсутствует"]
-    page.locator("nav a[href='#convert']").click()
+    open_tool("convert")
     assert page.locator("#source").input_value()=="x,y\n=1,2"
     expect(page.locator("#integrity")).to_be_hidden(timeout=5000)
     page.go_back()
@@ -290,7 +301,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#hashManifest").set_input_files({"name":"manifest.json","mimeType":"application/json","buffer":manifest})
     page.locator("#hashRun").click()
     expect(page.locator("#hashSave")).to_be_enabled(timeout=30000)
-    page.locator("nav a[href='#textdiff']").click()
+    open_tool("textdiff")
     page.locator("#diffBefore").fill("Привет\nстарый")
     page.locator("#diffAfter").fill("Привет\n<svg onload=alert(1)>")
     page.locator("#diffRun").click()
@@ -302,7 +313,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert (report["added"],report["removed"],report["unchanged"])==(1,1,1)
     page.locator("#diffAfter").fill("Другой текст")
     assert page.locator("#diffSave").is_disabled()
-    page.locator("nav a[href='#docsearch']").click()
+    open_tool("docsearch")
     page.locator("#docFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":"Привет\nМИР".encode()},{"name":"b.txt","mimeType":"text/plain","buffer":"мир".encode()}])
     page.locator("#docQuery").fill("мир")
     page.locator("#docRun").click()
@@ -313,7 +324,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert report["matchedLines"]==2
     page.locator("#docCase").check()
     assert page.locator("#docSave").is_disabled()
-    page.locator("nav a[href='#notes']").click()
+    open_tool("notes")
     page.locator("#noteTitle").fill("Договор")
     page.locator("#noteBody").fill("Привет <svg onload=alert(1)>")
     assert page.locator("#noteExport").is_disabled()
@@ -354,7 +365,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         return buf.getvalue()
     ns="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     xml=f'<w:document xmlns:w="{ns}"><w:body><w:p><w:r><w:t>Дого</w:t></w:r><w:r><w:t>вор</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Договор в таблице</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>'
-    page.locator("nav a[href='#docsearch']").click()
+    open_tool("docsearch")
     class NonSeekable(io.BytesIO):
         def seek(self,*args):raise io.UnsupportedOperation("seek")
     descriptor_stream=NonSeekable()
@@ -365,12 +376,12 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     corrupt_descriptor[descriptor.index(b"PK\x07\x08")+4]^=1
     corrupt_local=bytearray(descriptor)
     corrupt_local[14]=1
-    page.locator("nav a[href='#extract']").click()
+    open_tool("extract")
     page.locator("#extractFile").set_input_files({"name":"word.docx","mimeType":"application/vnd.openxmlformats-officedocument.wordprocessingml.document","buffer":descriptor})
     expect(page.locator("#extractOutput")).to_have_value("Договор\nДоговор в таблице")
     with page.expect_download() as d:page.locator("#extractSave").click()
     assert Path(d.value.path()).read_bytes().decode("utf-8")=="Договор\nДоговор в таблице"
-    page.locator("nav a[href='#docsearch']").click()
+    open_tool("docsearch")
     stored=docx_fixture(xml,zipfile.ZIP_STORED)
     corrupted=stored.replace("Дого".encode(),"Дега".encode(),1)
     assert corrupted!=stored and len(corrupted)==len(stored)
@@ -389,7 +400,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#docFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":"Привет\nМИР".encode()},{"name":"b.txt","mimeType":"text/plain","buffer":"мир".encode()}])
     page.locator("#docQuery").fill("мир")
     # Search-to-notes workflow: source metadata, draft protection and no implicit save.
-    page.locator("nav a[href='#docsearch']").click()
+    open_tool("docsearch")
     page.locator("#docCase").uncheck()
     page.locator("#docRun").click()
     expect(page.locator("#docSave")).to_be_enabled(timeout=30000)
@@ -400,13 +411,13 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert "МИР" in page.locator("#noteBody").input_value()
     assert page.locator("#noteList option").count()==1
     page.locator("#noteBody").fill("Несохранённый черновик")
-    page.locator("nav a[href='#docsearch']").click()
+    open_tool("docsearch")
     page.once("dialog",lambda d:d.dismiss())
     page.locator("#docRows .clip-note").last.click()
     expect(page.locator("#docsearch")).to_be_visible(timeout=5000)
-    page.locator("nav a[href='#notes']").click()
+    open_tool("notes")
     assert page.locator("#noteBody").input_value()=="Несохранённый черновик"
-    page.locator("nav a[href='#docsearch']").click()
+    open_tool("docsearch")
     page.once("dialog",lambda d:d.accept())
     page.locator("#docRows .clip-note").last.click()
     assert "b.txt" in page.locator("#noteBody").input_value()
@@ -443,7 +454,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert next(n for n in partial["notes"] if n["id"]=="partial-new")["body"]=="Новый текст"
     page.locator("#noteBackupConfirm").click()
     # Reports stay local, open as editable drafts, and do not save automatically.
-    page.locator("nav a[href='#textdiff']").click()
+    open_tool("textdiff")
     page.locator("#diffBefore").fill("old")
     page.locator("#diffAfter").fill("new")
     expect(page.locator("#diffNote")).to_be_disabled()
@@ -453,7 +464,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert "Сравнение версий текста"==page.locator("#noteTitle").input_value()
     assert "Показано записей: 2 из 2." in page.locator("#noteBody").input_value()
     assert page.locator("#noteList option").count()==3
-    page.locator("nav a[href='#duplicates']").click()
+    open_tool("duplicates")
     page.locator("#dupFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":b"same"},{"name":"b.txt","mimeType":"text/plain","buffer":b"same"}])
     expect(page.locator("#dupNote")).to_be_disabled()
     page.locator("#dupScan").click()
@@ -468,13 +479,13 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert "лишних копий: 1" in page.locator("#noteBody").input_value()
     page.locator("#noteSave").click()
     assert page.locator("#noteList option").count()==4
-    page.locator("nav a[href='#duplicates']").click()
+    open_tool("duplicates")
     page.locator("#dupFiles").set_input_files([])
     expect(page.locator("#dupNote")).to_be_disabled()
-    page.locator("nav a[href='#textdiff']").click()
+    open_tool("textdiff")
     page.locator("#diffAfter").fill("edited")
     expect(page.locator("#diffNote")).to_be_disabled()
-    page.locator("nav a[href='#integrity']").click()
+    open_tool("integrity")
     page.locator("#hashManifest").set_input_files({"name":"manifest.json","mimeType":"application/json","buffer":manifest})
     page.locator("#hashFiles").set_input_files([])
     expect(page.locator("#hashNote")).to_be_disabled()
@@ -497,7 +508,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert any(n["title"]=="Проверка целостности" for n in updated["notes"])
     page.locator("#noteBackupConfirm").click()
     # Search statistics retain coverage even when an earlier document fills the snippet budget.
-    page.locator("nav a[href='#docsearch']").click()
+    open_tool("docsearch")
     page.locator("#docFiles").set_input_files([{"name":"dense.txt","mimeType":"text/plain","buffer":b"x\n"*501},{"name":"later.txt","mimeType":"text/plain","buffer":b"x"},{"name":"none.txt","mimeType":"text/plain","buffer":b"none"},{"name":"bad.txt","mimeType":"text/plain","buffer":b"\xff"}])
     page.locator("#docQuery").fill("x")
     expect(page.locator("#docNote")).to_be_disabled()
@@ -514,12 +525,12 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert "later.txt" in page.locator("#noteBody").input_value()
     assert "совпадений: 1; фрагментов: 0" in page.locator("#noteBody").input_value()
     page.locator("#noteSave").click()
-    page.locator("nav a[href='#docsearch']").click()
+    open_tool("docsearch")
     page.locator("#docQuery").fill("different")
     expect(page.locator("#docNote")).to_be_disabled()
     assert page.locator("#docStats tbody tr").count()==0
     # Export schema contains only column diagnostics, not raw cells or converted text.
-    page.locator("nav a[href='#convert']").click()
+    open_tool("convert")
     page.locator("#source").fill("id,name\n001,SECRET_CELL_VALUE\n002,")
     page.locator("#to").select_option("json")
     expect(page.locator("#qualityReport")).to_be_disabled()
@@ -538,12 +549,12 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     assert page.locator("#noteList option").count()==7
     with page.expect_download() as d:page.locator("#noteExport").click()
     page.locator("#noteBackupConfirm").click()
-    page.locator("nav a[href='#convert']").click()
+    open_tool("convert")
     page.locator("#source").fill("edited")
     expect(page.locator("#qualityReport")).to_be_disabled()
     expect(page.locator("#qualityNote")).to_be_disabled()
     # One explicit selection drives three read-only engines; errors remain visible.
-    page.locator("nav a[href='#audit']").click()
+    open_tool("audit")
     expect(page.locator("#auditSave")).to_be_disabled()
     page.locator("#auditFiles").set_input_files([{"name":"a.txt","mimeType":"text/plain","buffer":b"hello"},{"name":"b.txt","mimeType":"text/plain","buffer":b"hello"},{"name":"c.txt","mimeType":"text/plain","buffer":b"other"}])
     page.locator("#auditQuery").fill("hello")
@@ -893,11 +904,18 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         page.evaluate("()=>{File.prototype.arrayBuffer=window.originalPlanRead;delete window.originalPlanRead;delete window.finishPlanRead}")
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
+        if width==390:
+            expect(page.locator("#mobileNav")).to_be_visible()
+            expect(page.locator("nav")).to_be_hidden()
+        else:
+            expect(page.locator("#mobileNav")).to_be_hidden()
+            expect(page.locator("nav")).to_be_visible()
         for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","audit","texttools","extract","jsonview","images","pdf","chat","knowledge"):
-            page.locator(f"nav a[href='#{name}']").click()
+            open_tool(name)
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert page.locator("nav a[aria-current=page]").count()==1
+            expect(page.locator("#mobileNav")).to_have_value(name)
             page.screenshot(path=f"portal-{'standalone' if len(sys.argv)>1 else 'source'}-{width}-{name}.png",full_page=True)
         if width==390:
             assert page.locator("#hashRows tbody tr").first.evaluate("(e)=>getComputedStyle(e).display")=="grid"

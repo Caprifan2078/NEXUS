@@ -1,0 +1,41 @@
+name: Real GGUF smoke
+on:
+  push:
+    paths:
+      - '.github/workflows/real-gguf-smoke.yml'
+      - 'components/localplanner/real_llama_test.go'
+      - 'components/localplanner/llama_*.go'
+      - 'components/localplanner/llama.go'
+      - 'components/localplanner/managed_*.go'
+      - 'components/localplanner/gguf_header*.go'
+      - 'components/localplanner/chat.go'
+      - 'components/localplanner/planner.go'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: real-gguf-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  real-gguf-windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: components/localplanner/go.mod
+          cache: false
+      - name: Fetch and verify tiny real model (no credentials)
+        shell: pwsh
+        run: |
+          $model = Join-Path $env:RUNNER_TEMP "stories260K.gguf"
+          curl.exe --fail --location --max-time 120 --max-filesize 2097152 --proto "=https" --proto-redir "=https" --output $model "https://huggingface.co/ggml-org/tiny-llamas/resolve/def3e2dd70df35ecbf6403ea347de4c5977220c1/stories260K.gguf"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash -Algorithm SHA256 $model).Hash.ToLowerInvariant() -ne "047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b") { throw "GGUF checksum mismatch" }
+          "NEXUS_REAL_GGUF=$model" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Real engine install, generation, chat and cleanup
+        working-directory: components/localplanner
+        run: go test -count=1 -v -timeout 9m -run "^TestRealLlamaSmoke$" .

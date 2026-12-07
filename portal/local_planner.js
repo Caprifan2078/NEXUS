@@ -16,6 +16,7 @@
  $('homeAiDescription').textContent='Общайтесь с установленной моделью Ollama: задавайте вопросы, переводите и обрабатывайте текст. Для автоматизации файлов используйте отдельный сценарий проверки.';
  $('homeAiAction').textContent='Открыть ИИ-чат';$('homeAiAction').href='#chat';
  document.querySelector('nav a[href="#audit"]').textContent='Автоматизация файлов';
+ $('mobileNav').querySelector('option[value="audit"]').textContent='Автоматизация файлов';
  $('chatOffline').hidden=true;$('chatPanel').hidden=false;
  const readerInfo=$('pdfReaderInfo'),readerPanel=$('pdfReaderPanel'),readerFile=$('pdfReaderFile'),readerRun=$('pdfReaderRun'),readerCancel=$('pdfReaderCancel'),readerSave=$('pdfReaderSave'),readerStatus=$('pdfReaderStatus'),readerText=$('pdfReaderText');
  let readerController=null,readerResult=null,readerAvailable=false;

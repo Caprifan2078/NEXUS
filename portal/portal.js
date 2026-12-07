@@ -2,8 +2,17 @@
 (()=>{
  const $=id=>document.getElementById(id);
  const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','audit','texttools','extract','jsonview','chat','images','pdf','knowledge'];
+ const mobileNav=$('mobileNav');
+ let mobileGroup=mobileNav;
+ for(const node of document.querySelectorAll('nav > *')){
+  if(node.classList.contains('nav-group')){
+   mobileGroup=document.createElement('optgroup');mobileGroup.label=node.textContent;mobileNav.append(mobileGroup);
+  }else if(node.tagName==='A'){mobileGroup.append(new Option(node.textContent,node.hash.slice(1)))}
+ }
+ mobileNav.onchange=()=>{if(sections.includes(mobileNav.value))location.hash=mobileNav.value};
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
+  mobileNav.value=active;
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
  }
  window.addEventListener('hashchange',navigate);navigate();
