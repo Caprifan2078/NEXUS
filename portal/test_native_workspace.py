@@ -275,10 +275,18 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             assert len(embed_calls)==2
             assert embed_calls[0]["input"]==["машина","яблоко"]
             assert embed_calls[1]["input"]==["автомобиль"]
+            page.locator("#kbQuery").fill("яблоко автомобиль")
+            page.locator("#kbHybridSearch").click()
+            expect(page.locator("#kbSearchStatus")).to_contain_text("Комбинированное ранжирование")
+            expect(page.locator("#kbResults article h3").first).to_have_text("2. food.txt")
+            expect(page.locator("#kbResults article").first).to_contain_text("ранг по словам: 1")
+            expect(page.locator("#kbResults article")).to_have_count(2)
+            assert len(embed_calls)==3
             installed_models[-1]["digest"]="b"*64
             page.locator("#kbSemanticSearch").click()
             expect(page.locator("#kbSemanticStatus")).to_contain_text("Постройте индекс заново")
             expect(page.locator("#kbSemanticSearch")).to_be_disabled()
+            expect(page.locator("#kbHybridSearch")).to_be_disabled()
             expect(page.locator("#kbResults article")).to_have_count(0)
             page.locator("#kbQuery").fill("машина")
             page.locator("#kbSearch").click()

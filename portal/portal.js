@@ -281,7 +281,7 @@
  const kbFiles=$('kbFiles'),kbImport=$('kbImport'),kbCancel=$('kbCancel'),kbExport=$('kbExport'),kbRestore=$('kbRestore'),kbStatus=$('kbStatus'),kbDocuments=$('kbDocuments'),kbRemove=$('kbRemove'),kbQuery=$('kbQuery'),kbSearch=$('kbSearch'),kbSearchStatus=$('kbSearchStatus'),kbResults=$('kbResults');
  const kbEncoder=new TextEncoder(),KB_TEXT=4*1024*1024,KB_BACKUP=8*1024*1024,KB_COUNT=30,KB_PARTS=12000;
  let kbDocs=[],kbIndex=[],kbJob=null,kbAI=false,kbEmbed=null,kbSemanticJob=null,kbVectors=null;
- const kbSemanticBuild=$('kbSemanticBuild'),kbSemanticSearch=$('kbSemanticSearch'),kbSemanticCancel=$('kbSemanticCancel'),kbSemanticStatus=$('kbSemanticStatus');
+ const kbSemanticBuild=$('kbSemanticBuild'),kbHybridSearch=$('kbHybridSearch'),kbSemanticSearch=$('kbSemanticSearch'),kbSemanticCancel=$('kbSemanticCancel'),kbSemanticStatus=$('kbSemanticStatus');
  const kbBytes=s=>kbEncoder.encode(s).length;
  function kbValidText(s){return typeof s==='string'&&s.trim()&&!/[\x00\uFFFD]/.test(s)&&!Array.from(s.matchAll(/[\uD800-\uDFFF]/gu)).length}
  function kbValidate(value){
@@ -325,7 +325,7 @@
  function kbControls(){
   const busy=!!kbJob||!!kbSemanticJob;
   kbSemanticBuild.disabled=busy||!kbEmbed||!kbIndex.length||kbIndex.length>128;
-  kbSemanticSearch.disabled=busy||!kbVectors||!kbQuery.value.trim();
+  kbHybridSearch.disabled=kbSemanticSearch.disabled=busy||!kbVectors||!kbQuery.value.trim();
   kbSemanticCancel.disabled=!kbSemanticJob||kbSemanticJob.signal.aborted;
   kbQuery.disabled=!!kbSemanticJob;
   kbFiles.disabled=kbRestore.disabled=kbDocuments.disabled=busy;
@@ -378,10 +378,7 @@
  kbRemove.onclick=()=>{const i=kbDocuments.selectedIndex;if(i<0||kbJob||!window.confirm('Удалить документ из базы? Исходный файл не изменится.'))return;kbTransaction(async()=>({docs:kbDocs.filter((_,n)=>n!==i)}))};
  kbExport.onclick=()=>{if(!kbJob&&kbDocs.length)download(new Blob([JSON.stringify({schema:'nexus-knowledge-v1',documents:kbDocs})],{type:'application/json'}),'nexus-knowledge.json')};
  // Exact Unicode word retrieval; BM25 scores are relative, not probabilities.
- kbSearch.onclick=()=>{
-  if(kbJob||kbSemanticJob)return;kbClearResults();
-  const terms=[...new Set(kbTokens(kbQuery.value))];
-  if(!terms.length||terms.length>12||kbQuery.value.length>160){kbSearchStatus.textContent='Введите от 1 до 12 разных слов.';return}
+ function rankKBLexical(terms){
   const n=kbIndex.length,avg=kbIndex.reduce((a,x)=>a+x.length,0)/Math.max(n,1),df=new Map(terms.map(t=>[t,kbIndex.filter(x=>x.freq.has(t)).length]));
   const found=[];
   for(const part of kbIndex){
@@ -393,13 +390,31 @@
    if(matched)found.push({part,score,matched});
   }
   found.sort((a,b)=>b.matched-a.matched||b.score-a.score||a.part.doc-b.part.doc||a.part.start-b.part.start);
-  renderKBHits(found,terms);
+  return found;
+ }
+ kbSearch.onclick=()=>{
+  if(kbJob||kbSemanticJob)return;kbClearResults();
+  const terms=[...new Set(kbTokens(kbQuery.value))];
+  if(!terms.length||terms.length>12||kbQuery.value.length>160){kbSearchStatus.textContent='Введите от 1 до 12 разных слов.';return}
+  renderKBHits(rankKBLexical(terms),terms);
  };
- function renderKBHits(found,terms,semantic=false){
-  kbSearchStatus.textContent=(semantic?'Ранжирование по смыслу. ':'')+'Найдено фрагментов: '+found.length+'. Показано: '+Math.min(20,found.length)+'.';
+ // Reciprocal rank fusion: scores from different retrieval methods are not comparable.
+ function fuseKBHits(lexical,semantic){
+  const hits=new Map();
+  for(const [list,kind] of [[lexical,'lexical'],[semantic,'semantic']]){
+   list.forEach((hit,i)=>{
+    const part=hit.part;
+    if(!hits.has(part))hits.set(part,{part,score:0,lexicalRank:null,semanticRank:null});
+    const item=hits.get(part);item[kind+'Rank']=i+1;item.score+=1/(60+i+1);
+   });
+  }
+  return [...hits.values()].sort((a,b)=>b.score-a.score||(a.lexicalRank??Infinity)-(b.lexicalRank??Infinity)||a.part.doc-b.part.doc||a.part.start-b.part.start);
+ }
+ function renderKBHits(found,terms,mode='lexical'){
+  kbSearchStatus.textContent=(mode==='hybrid'?'Комбинированное ранжирование. ':mode==='semantic'?'Ранжирование по смыслу. ':'')+'Найдено фрагментов: '+found.length+'. Показано: '+Math.min(20,found.length)+'.';
   for(const hit of found.slice(0,20)){
    const p=hit.part,d=kbDocs[p.doc],card=document.createElement('article'),title=document.createElement('h3'),body=document.createElement('p'),meta=document.createElement('p'),send=document.createElement('button');
-   title.textContent=(p.doc+1)+'. '+d.name;meta.className='help';meta.textContent='Позиции UTF-16 '+(p.start+1)+'–'+p.end+(semantic?' · близость '+hit.score.toFixed(3):' · слов запроса: '+hit.matched+'/'+terms.length);
+   title.textContent=(p.doc+1)+'. '+d.name;meta.className='help';meta.textContent='Позиции UTF-16 '+(p.start+1)+'–'+p.end+(mode==='hybrid'?' · ранг по словам: '+(hit.lexicalRank??'—')+' · ранг по смыслу: '+(hit.semanticRank??'—'):mode==='semantic'?' · близость '+hit.score.toFixed(3):' · слов запроса: '+hit.matched+'/'+terms.length);
    body.textContent=p.snippet;body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';
    send.className='secondary kb-chat';send.type='button';send.textContent='Добавить в черновик ИИ';send.hidden=!kbAI;
    send.onclick=()=>window.dispatchEvent(new CustomEvent('nexus-knowledge-draft',{detail:{query:kbQuery.value,name:d.name,doc:p.doc+1,start:p.start+1,end:p.end,text:p.snippet}}));
@@ -437,18 +452,22 @@
   }catch(e){if(!controller.signal.aborted)kbSemanticStatus.textContent='Индекс не построен: '+String(e.message||e)}
   finally{if(controller.signal.aborted){kbVectors=null;kbSemanticStatus.textContent='Построение отменено.'}kbSemanticJob=null;kbControls()}
  };
- kbSemanticSearch.onclick=async()=>{
+ async function searchKBSemantic(hybrid){
   if(kbJob||kbSemanticJob||!kbVectors||!kbEmbed||!kbQuery.value.trim()||kbQuery.value.length>160)return;
-  const controller=new AbortController();kbSemanticJob=controller;kbControls();kbClearResults();kbSemanticStatus.textContent='Поиск по смыслу…';
+  const terms=[...new Set(kbTokens(kbQuery.value))];
+  if(hybrid&&(!terms.length||terms.length>12)){kbSemanticStatus.textContent='Для комбинированного поиска введите от 1 до 12 разных слов.';return}
+  const controller=new AbortController();kbSemanticJob=controller;kbControls();kbClearResults();kbSemanticStatus.textContent=hybrid?'Комбинированный поиск…':'Поиск по смыслу…';
   try{
    const result=validateVectors(await kbEmbed([kbQuery.value],controller.signal),1,kbVectors.digest);
    if(controller.signal.aborted)return;
    const q=result.vectors[0],found=kbVectors.vectors.map((v,i)=>({part:kbIndex[i],score:v.reduce((s,x,j)=>s+x*q[j],0)}));
    found.sort((a,b)=>b.score-a.score||a.part.doc-b.part.doc||a.part.start-b.part.start);
-   renderKBHits(found,[],true);kbSemanticStatus.textContent='Поиск завершён. Близость — не вероятность правильного ответа.';
+   renderKBHits(hybrid?fuseKBHits(rankKBLexical(terms),found):found,terms,hybrid?'hybrid':'semantic');kbSemanticStatus.textContent='Поиск завершён. Ранжирование не гарантирует правильный ответ.';
   }catch(e){if(!controller.signal.aborted){kbVectors=null;kbSemanticStatus.textContent='Поиск не завершён: '+String(e.message||e)+'. Постройте индекс заново.'}}
   finally{if(controller.signal.aborted)kbSemanticStatus.textContent='Поиск отменён.';kbSemanticJob=null;kbControls()}
  };
+ kbSemanticSearch.onclick=()=>searchKBSemantic(false);
+ kbHybridSearch.onclick=()=>searchKBSemantic(true);
  window.addEventListener('nexus-knowledge-embed-ready',event=>{
   if(typeof event.detail!=='function')return;kbEmbed=event.detail;$('kbSemantic').hidden=false;kbControls();
  });

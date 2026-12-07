@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.locator("#kbQuery").fill("payment")
     page.locator("#kbSearch").click()
     expect(page.locator("#kbResults article h3").first).to_have_text("3. c.txt")
-    page.locator("#knowledge details summary").click()
+    page.locator("#kbManage summary").click()
     page.locator("#kbDocuments").select_option("2")
     page.once("dialog",lambda d:d.accept())
     page.locator("#kbRemove").click()
