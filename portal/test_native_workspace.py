@@ -305,3 +305,60 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
         server.shutdown()
         thread.join(timeout=3)
 print("PASS native EXE workspace and real browser with mock Ollama")
+
+# A separate local endpoint verifies the alternative engine without any Ollama
+# requests or actual model downloads.
+llama_calls=[]
+class Llama(Ollama):
+    def do_GET(self):
+        if self.path!="/v1/models":
+            self.send_error(404)
+            return
+        self.send_json({"data":[{"id":"local-gguf","object":"model"}]})
+    def do_POST(self):
+        if self.path!="/v1/chat/completions":
+            self.send_error(404)
+            return
+        body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        llama_calls.append(body)
+        self.send_json({"model":"local-gguf","choices":[{"finish_reason":"stop",
+                        "message":{"role":"assistant","content":"Ответ GGUF"}}]})
+
+with ThreadingHTTPServer(("127.0.0.1",0),Llama) as server:
+    thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+    process=subprocess.Popen([str(exe),"-no-open","-llama-port",str(server.server_port),"-timeout","10"],
+                             stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf-8")
+    lines=queue.Queue()
+    threading.Thread(target=lambda:lines.put(process.stdout.readline()),daemon=True).start()
+    try:
+        url=lines.get(timeout=15).strip()
+        assert url.startswith("http://127.0.0.1:"),url
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch()
+            page=browser.new_page()
+            errors=[];requests=[]
+            page.on("pageerror",lambda e:errors.append(str(e)))
+            page.on("request",lambda r:requests.append(r.url))
+            page.goto(url+"#chat")
+            expect(page.locator("#chatEngineInfo")).to_contain_text("llama.cpp")
+            expect(page.locator("#chatModel")).to_have_value("local-gguf")
+            expect(page.locator("#chatSetup")).to_be_hidden()
+            page.locator("#chatInput").fill("Привет")
+            page.locator("#chatSend").click()
+            expect(page.locator("#chatTranscript")).to_contain_text("Ответ GGUF")
+            assert llama_calls==[{"model":"local-gguf","messages":[{"role":"user","content":"Привет"}],"stream":False,"max_tokens":1024}]
+            page.locator("nav a[href='#audit']").click()
+            expect(page.locator("#localPlannerGenerate")).to_be_disabled()
+            expect(page.locator("#localPlannerBenchmark")).to_be_disabled()
+            expect(page.locator("#localPlannerQuality")).to_be_disabled()
+            page.locator("nav a[href='#knowledge']").click()
+            expect(page.locator("#kbSemantic")).to_be_hidden()
+            assert all(u.startswith(url.split("/session/")[0]+"/") for u in requests),requests
+            assert not errors,errors
+            browser.close()
+    finally:
+        process.terminate()
+        try:process.wait(timeout=5)
+        except subprocess.TimeoutExpired:process.kill();process.wait(timeout=5)
+        server.shutdown();thread.join(timeout=3)
+print("PASS llama.cpp alternative engine and native browser (mock GGUF server)")
