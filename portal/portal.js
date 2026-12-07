@@ -1,16 +1,42 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','audit'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','audit','texttools'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
  }
  window.addEventListener('hashchange',navigate);navigate();
  const tools=Array.from(document.querySelectorAll('.home-grid a'));
- function filterTools(){const q=$('toolSearch').value.toLowerCase().trim().split(/\s+/).filter(Boolean);let count=0;for(const a of tools){const hay=(a.textContent+' '+a.dataset.keywords).toLowerCase();a.hidden=!q.every(t=>hay.includes(t));if(!a.hidden)count++} $('toolCount').textContent=count?'Найдено: '+count+' из '+tools.length:'Ничего не найдено. Измените запрос.'}
+ function filterTools(){const q=$('toolSearch').value.toLowerCase().trim().split(/\s+/).filter(Boolean);let count=0;for(const a of tools){const hay=(a.textContent+' '+a.dataset.keywords).toLowerCase();a.hidden=!q.every(t=>hay.includes(t));if(!a.hidden)count++} for(const group of document.querySelectorAll('.home-group'))group.hidden=!Array.from(group.querySelectorAll('a')).some(a=>!a.hidden); $('toolCount').textContent=count?'Найдено: '+count+' из '+tools.length:'Ничего не найдено. Измените запрос.'}
  $('toolSearch').addEventListener('input',filterTools);
  $('toolSearch').addEventListener('keydown',e=>{if(e.key==='Escape'){$('toolSearch').value='';filterTools()}else if(e.key==='Enter'){const visible=tools.filter(a=>!a.hidden);if(visible.length===1){e.preventDefault();visible[0].click()}}});
+ const textInput=$('textToolsInput'),textAction=$('textToolsAction'),textOutput=$('textToolsOutput');
+ let textResult=null;
+ function invalidateTextResult(){textResult=null;textOutput.value='';$('textToolsSave').disabled=true;$('textToolsStatus').textContent='';}
+ function updateTextStats(){
+  invalidateTextResult();const value=textInput.value;
+  if(value.length>100000){$('textToolsStatus').textContent='Лимит: 100 000 символов.';return}
+  $('textToolsChars').textContent=String(Array.from(value).length);
+  $('textToolsWords').textContent=String((value.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu)||[]).length);
+  $('textToolsLines').textContent=String(value?value.split('\n').length:0);
+  $('textToolsBytes').textContent=String(new TextEncoder().encode(value).length);
+ }
+ textInput.addEventListener('input',updateTextStats);textAction.addEventListener('change',invalidateTextResult);
+ $('textToolsRun').onclick=()=>{
+  invalidateTextResult();const value=textInput.value;
+  if(value.length>100000){$('textToolsStatus').textContent='Лимит: 100 000 символов.';return}
+  switch(textAction.value){
+   case 'trim':textResult=value.split('\n').map(s=>s.trim()).join('\n');break;
+   case 'spaces':textResult=value.replace(/[ \t]+/g,' ');break;
+   case 'upper':textResult=value.toUpperCase();break;
+   case 'lower':textResult=value.toLowerCase();break;
+   default:$('textToolsStatus').textContent='Неизвестное действие.';return;
+  }
+  textOutput.value=textResult;$('textToolsSave').disabled=false;$('textToolsStatus').textContent='Копия готова. Исходный текст не изменён.';
+ };
+ $('textToolsSave').onclick=()=>{if(textResult!==null)download(new Blob([textResult],{type:'text/plain;charset=utf-8'}),'nexus-text.txt')};
+ updateTextStats();
  let notebook={version:1,notes:[]},noteId=null,noteDirty=false,bookDirty=false,noteBusy=false,backupPending=false;
  const noteMsg=s=>$('noteStatus').textContent=s;
  function noteControls(){
