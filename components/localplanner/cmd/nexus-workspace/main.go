@@ -40,12 +40,14 @@ func run()int{
  flag.Parse()
  if flag.NArg()!=0||*timeout<1||*timeout>600||(*llamaExe=="")!=(*gguf=="")||(*gguf!=""&&*llamaPort!=0)||(*gguf==""&&*gpuLayers!=0)||*gpuLayers<0||*gpuLayers>999{flag.Usage();return 2}
  interactive:=*choose||runtime.GOOS=="windows"&&len(os.Args)==1
+ remember:=false
  if interactive{
   if *noOpen||*gguf!=""||*llamaPort!=0||*gpuLayers!=0||*model!=""{flag.Usage();return 2}
   selected,e:=chooseEngine()
   if e!=nil{fmt.Fprintln(os.Stderr,e);showStartupError("Не удалось открыть окно выбора движка.");return 2}
   if selected.cancelled{return 0}
   *llamaExe,*gguf=selected.executable,selected.gguf
+  remember=selected.remember
  }
  duration:=time.Duration(*timeout)*time.Second
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
@@ -54,6 +56,10 @@ func run()int{
   fmt.Fprintln(os.Stderr,"Loading local GGUF (CPU by default; no model download)...")
   managed,e:=localplanner.StartManagedLlama(ctx,*llamaExe,*gguf,*gpuLayers,duration);if e!=nil{fmt.Fprintln(os.Stderr,e);if interactive{showStartupError("Не удалось загрузить GGUF. Проверьте совместимость llama-server, модели и объём памяти. Подробности в консоли.")};return 2}
   defer managed.Close();backend=managed.Client
+  if remember{
+   path,e:=startupProfilePath();if e==nil{e=writeStartupProfile(path,startupSelection{executable:*llamaExe,gguf:*gguf})}
+   if e!=nil{fmt.Fprintln(os.Stderr,"Could not save GGUF profile");showStartupError("Модель запущена, но не удалось сохранить пути для следующего запуска.")}
+  }
  }else if *llamaPort!=0{
   client,e:=localplanner.NewLlamaClient(*llamaPort,duration);if e!=nil{fmt.Fprintln(os.Stderr,e);return 2};backend=client
  }else{

@@ -3,7 +3,9 @@ package main
 import (
  "errors"
  "fmt"
+ "os"
  "runtime"
+ "nexus.local/localplanner"
  "syscall"
  "unicode/utf16"
  "unsafe"
@@ -77,9 +79,41 @@ func(windowsStartupDialogs)file(executable bool)(string,error){
  if selected==""{return "",errors.New("empty selected path")}
  return selected,nil
 }
+func describeGGUF(selection startupSelection)(startupSelection,string,error){
+ info,e:=localplanner.InspectManagedGGUF(selection.executable,selection.gguf)
+ if e!=nil{return startupSelection{},"",e}
+ selection.executable,selection.gguf=info.Executable,info.Model
+ text:=fmt.Sprintf("Движок: %s\n\nМодель: %s\nРазмер файла: %.2f ГиБ\nРежим: CPU, контекст 8192 токенов.\n\nРазмер файла не равен необходимой RAM. Используйте только доверенные файлы.",info.Executable,info.Model,float64(info.SizeBytes)/(1<<30))
+ return selection,text,nil
+}
 func chooseEngine()(startupSelection,error){
  runtime.LockOSThread();defer runtime.UnlockOSThread()
- return selectStartup(windowsStartupDialogs{})
+ options:=startupOptions{
+  recent:func()(startupSelection,bool,error){
+   path,e:=startupProfilePath();if e!=nil{return startupSelection{},false,nil}
+   saved,e:=readStartupProfile(path);if os.IsNotExist(e){return startupSelection{},false,nil}
+   if e!=nil{showStartupError("Сохранённые настройки GGUF недоступны. Выберите файлы заново.");return startupSelection{},false,nil}
+   selected,description,e:=describeGGUF(saved)
+   if e!=nil{showStartupError("Сохранённая модель или движок недоступны. Выберите файлы заново.");return startupSelection{},false,nil}
+   switch dialogMessage(description+"\n\nДа — запустить эти файлы.\nНет — забыть сохранённые пути и выбрать другие.\nОтмена — вернуться к выбору движка.","NEXUS — предыдущая модель",0x00010123){
+   case 6:return selected,true,nil
+   case 7:if e=os.Remove(path);e!=nil&&!os.IsNotExist(e){showStartupError("Не удалось удалить сохранённые пути.")};return startupSelection{},false,nil
+   case 2:return startupSelection{cancelled:true},false,nil
+   default:return startupSelection{},false,errors.New("profile selection dialog failed")
+   }
+  },
+  confirm:func(selection startupSelection)(startupSelection,bool,error){
+   selected,description,e:=describeGGUF(selection)
+   if e!=nil{showStartupError("Выбранные файлы не прошли проверку. Выберите доверенный llama-server.exe и корректный GGUF.");return startupSelection{},false,nil}
+   switch dialogMessage(description+"\n\nДа — запустить и запомнить пути после успешной загрузки.\nНет — запустить без сохранения.\nОтмена — вернуться к выбору движка.","NEXUS — подтверждение GGUF",0x00010123){
+   case 6:selected.remember=true;return selected,true,nil
+   case 7:return selected,true,nil
+   case 2:return startupSelection{},false,nil
+   default:return startupSelection{},false,errors.New("GGUF confirmation dialog failed")
+   }
+  },
+ }
+ return selectStartupWithOptions(windowsStartupDialogs{},options)
 }
 func showStartupError(text string){
  dialogMessage(text,"NEXUS — ошибка запуска",0x00010010)

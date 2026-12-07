@@ -38,6 +38,14 @@ func managedPaths(executable,model string)(string,string,error){
  if _,e=io.ReadFull(f,magic[:]);e!=nil||string(magic[:])!="GGUF"{return "","",errors.New("invalid GGUF signature")}
  return exe,gguf,nil
 }
+// InspectManagedGGUF is a lightweight preflight, not a model parser or RAM estimate.
+type ManagedGGUFInfo struct{Executable,Model string; SizeBytes int64}
+func InspectManagedGGUF(executable,model string)(ManagedGGUFInfo,error){
+ exe,gguf,e:=managedPaths(executable,model);if e!=nil{return ManagedGGUFInfo{},e}
+ if strings.ContainsAny(exe,"\r\n\t\x00")||strings.ContainsAny(gguf,"\r\n\t\x00"){return ManagedGGUFInfo{},errors.New("unsupported path characters")}
+ info,e:=os.Stat(gguf);if e!=nil||!info.Mode().IsRegular(){return ManagedGGUFInfo{},errors.New("GGUF unavailable")}
+ return ManagedGGUFInfo{Executable:exe,Model:gguf,SizeBytes:info.Size()},nil
+}
 func managedEnvironment(env []string,key string)[]string{
  out:=make([]string,0,len(env)+1)
  for _,entry:=range env{
