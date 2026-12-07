@@ -115,6 +115,7 @@
  const systemStatus=$('localPlannerSystemStatus'),runtimeStatus=$('localPlannerRuntimeStatus'),modelFit=$('localPlannerModelFit');
  const benchmark=$('localPlannerBenchmark'),benchmarkStatus=$('localPlannerBenchmarkStatus'),benchmarkHistoryStatus=$('localPlannerBenchmarkHistory');
  const quality=$('localPlannerQuality'),qualityStatus=$('localPlannerQualityStatus');
+ let llamaMode=false;
  let active=null,editorRevision=0,discovering=false,inventory=new Map(),runtimeInventory=new Map(),runtimeInventoryKnown=false,benchmarkHistory=new Map(),qualityHistory=new Map(),runtimeObservedAt=null;
  const comparison=document.createElement('details');
  const comparisonTitle=document.createElement('summary');comparisonTitle.textContent='Сравнение локальных моделей';
@@ -483,7 +484,7 @@
   if(names.length!==oldNames.length||names.some((n,i)=>n!==oldNames[i]))chatModel.replaceChildren(...Array.from(model.options,o=>new Option(o.text,o.value)));
   chatModel.value=model.value;chatModel.disabled=!!active||discovering;chatRefresh.disabled=!!active||discovering;
   installModel.disabled=!!active||discovering;installCancel.disabled=!installing;
-  installButton.disabled=!!active||discovering||names.includes(installModel.value);
+  installButton.disabled=llamaMode||!!active||discovering||names.includes(installModel.value);
   installButton.textContent=names.includes(installModel.value)?'Уже установлена':'Установить модель';
   const pending=!!chatController;
   chatInput.disabled=pending||chatRestoring;chatCancel.disabled=!pending;
@@ -600,7 +601,7 @@
   }catch(e){if(active===controller)chatStatus.textContent=controller.signal.aborted?'Ожидание отменено. Сообщение сохранено в поле ввода; модель может ещё обрабатывать запрос.':String(e?.message||e)}
   finally{if(active===controller){active=chatController=null;cancel.disabled=true;controls();if(completed)await discover(true);else invalidateRuntime('Состояние Ollama могло измениться. Обновите список для актуальной диагностики.')}}
  };
- function controls(){model.disabled=!!active||discovering;refresh.disabled=!!active||discovering;generate.disabled=!!active||discovering||!model.value;benchmark.disabled=!!active||discovering||!model.value;quality.disabled=!!active||discovering||!model.value;comparisonExport.disabled=!!active||discovering||!comparisonRows().some(r=>r.speed||r.quality);updateChatControls()}
+ function controls(){model.disabled=!!active||discovering;refresh.disabled=!!active||discovering;generate.disabled=llamaMode||!!active||discovering||!model.value;benchmark.disabled=llamaMode||!!active||discovering||!model.value;quality.disabled=llamaMode||!!active||discovering||!model.value;comparisonExport.disabled=!!active||discovering||!comparisonRows().some(r=>r.speed||r.quality);updateChatControls()}
  function gib(bytes){return (bytes/1073741824).toFixed(1)+' GiB'}
  function renderSystem(system,loadedModels,runtimeKnown,runtimeNote){
   runtimeInventory=new Map();runtimeInventoryKnown=false;runtimeObservedAt=null;
@@ -669,7 +670,7 @@
  }
  async function discover(preserveBenchmark=false){
   if(active||discovering)return;
-  discovering=true;const previous=model.value;controls();modelsStatus.textContent='Проверка локальной Ollama…';if(!preserveBenchmark)benchmarkStatus.textContent='Обновление списка: прежний результат измерения сброшен.';
+  discovering=true;const previous=model.value;controls();modelsStatus.textContent=llamaMode?'Проверка локального llama-server…':'Проверка локальной Ollama…';if(!preserveBenchmark)benchmarkStatus.textContent='Обновление списка: прежний результат измерения сброшен.';
   inventory=new Map();runtimeInventory=new Map();runtimeInventoryKnown=false;runtimeObservedAt=null;
   runtimeStatus.textContent='Обновление состояния Ollama…';modelFit.textContent='Обновление диагностики…';renderComparison();
   try{
@@ -688,8 +689,8 @@
    }
    model.replaceChildren(new Option('Выберите модель',''));
    for(const name of names)model.add(new Option(name,name));
-   model.value=names.includes(previous)?previous:names.includes(data.preferred)?data.preferred:'';
-   modelsStatus.textContent=names.length?'Доступно локальных моделей: '+names.length+'.':'Нет доступных локальных моделей. Установите модель в Ollama и обновите список.';
+   model.value=names.includes(previous)?previous:names.includes(data.preferred)?data.preferred:llamaMode&&names.length===1?names[0]:'';
+   modelsStatus.textContent=names.length?'Доступно локальных моделей: '+names.length+'.':llamaMode?'Модель llama-server не найдена. Проверьте запуск GGUF и обновите список.':'Нет доступных локальных моделей. Установите модель в Ollama и обновите список.';
    if(!names.length)$('chatSetup').open=true;
    renderFit();
   }catch(e){$('chatSetup').open=true;model.replaceChildren(new Option('Выберите модель',''));inventory.clear();runtimeInventory.clear();runtimeInventoryKnown=false;runtimeObservedAt=null;systemStatus.textContent='Не удалось получить диагностику оборудования.';runtimeStatus.textContent='Состояние загруженных моделей недоступно.';modelsStatus.textContent=String(e.message||e);renderFit()}
@@ -751,7 +752,19 @@
  };
  model.onchange=()=>{controls();renderFit();benchmarkStatus.textContent='Выбрана другая модель. Запустите тест для неё. История измерений сохранена для сравнения.';qualityStatus.textContent='Выбрана другая модель. Запустите проверку качества.';status.textContent='Модель изменена. Существующий черновик не изменён.'};
  refresh.onclick=()=>{benchmarkHistory.clear();qualityHistory.clear();qualityStatus.textContent='История качества сброшена; запустите проверку снова.';renderBenchmarkHistory();renderComparison();discover()};
- controls();renderComparison();discover();
+ async function initializeEngine(){
+  try{
+   const r=await fetch('./engine',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:'{}',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(3000)});
+   if(r.ok&&(await r.json()).engine==='llama.cpp'){
+    llamaMode=true;$('chatSetup').hidden=true;$('chatEngineInfo').hidden=false;
+    $('chatEngineInfo').textContent='Движок: llama.cpp. Запустите локальный llama-server с GGUF и коротким alias. Установка моделей, автоматизация, измерения и эмбеддинги Ollama в этом режиме отключены.';
+    $('homeAiDescription').textContent='Локальный ИИ через llama.cpp: чат и анализ документов без Ollama.';
+    status.textContent='Автоматизация с ИИ доступна только в режиме Ollama. Обычная проверка файлов работает.';
+   }
+  }catch(_){}
+  controls();renderComparison();discover();
+ }
+ controls();initializeEngine();
  editor.addEventListener('input',()=>editorRevision++);
  $('auditPlanApply').addEventListener('click',()=>editorRevision++);
  generate.onclick=async()=>{
