@@ -167,8 +167,40 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#chatInput")).to_have_value("fail")
             expect(page.locator("#chatTranscript .chat-message")).to_have_count(4)
             with page.expect_download() as d:page.locator("#chatExport").click()
-            exported=json.loads(Path(d.value.path()).read_bytes())
+            saved_chat=Path(d.value.path()).read_bytes()
+            exported=json.loads(saved_chat)
             assert len(exported["messages"])==4
+            assert exported["schema"]=="nexus-local-chat-v2" and exported["draft"]=="fail" and exported["recentContext"] is False
+            before_restore=len(chat_calls)
+            page.locator("#chatBackup summary").click()
+            page.locator("#chatRestore").set_input_files({"name":"broken.json","mimeType":"application/json","buffer":b'{"schema":"nexus-local-chat-v1","messages":[{"role":"system","content":"bad"}]}'})
+            expect(page.locator("#chatBackupStatus")).to_contain_text("Диалог не изменён")
+            expect(page.locator("#chatInput")).to_have_value("fail")
+            expect(page.locator("#chatTranscript .chat-message")).to_have_count(4)
+            page.once("dialog",lambda d:d.dismiss())
+            page.locator("#chatRestore").set_input_files({"name":"valid.json","mimeType":"application/json","buffer":saved_chat})
+            expect(page.locator("#chatBackupStatus")).to_contain_text("Восстановление отменено")
+            page.once("dialog",lambda d:d.accept())
+            page.locator("#chatRestore").set_input_files({"name":"valid.json","mimeType":"application/json","buffer":saved_chat})
+            expect(page.locator("#chatBackupStatus")).to_contain_text("Восстановлено сообщений: 4")
+            expect(page.locator("#chatInput")).to_have_value("fail")
+            expect(page.locator("#chatTranscript img")).to_have_count(0)
+            assert len(chat_calls)==before_restore
+            # A fresh browser page restores v1 and v2 without model requests.
+            restored_page=browser.new_page()
+            restored_page.goto(server.url+"#chat")
+            expect(restored_page.locator("#chatModel")).to_have_value("mock:local")
+            restored_page.locator("#chatBackup summary").click()
+            old=json.dumps({"schema":"nexus-local-chat-v1","messages":exported["messages"]}).encode("utf-8")
+            restored_page.locator("#chatRestore").set_input_files({"name":"v1.json","mimeType":"application/json","buffer":old})
+            expect(restored_page.locator("#chatTranscript .chat-message")).to_have_count(4)
+            expect(restored_page.locator("#chatInput")).to_have_value("")
+            restored_page.once("dialog",lambda d:d.accept())
+            restored_page.locator("#chatRestore").set_input_files({"name":"v2.json","mimeType":"application/json","buffer":saved_chat})
+            expect(restored_page.locator("#chatInput")).to_have_value("fail")
+            expect(restored_page.locator("#chatTranscript img")).to_have_count(0)
+            assert len(chat_calls)==before_restore
+            restored_page.close()
             # A near-limit message does not fit with previous history. Explicit
             # rolling context omits complete pairs, but the transcript survives.
             page.locator("#chatInput").fill("z"*8150)

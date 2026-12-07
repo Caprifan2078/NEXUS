@@ -216,7 +216,32 @@
   try{anchor.click()}finally{anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
  };
  const chatModel=$('chatModel'),chatInput=$('chatInput'),chatSend=$('chatSend'),chatCancel=$('chatCancel'),chatNew=$('chatNew'),chatExport=$('chatExport'),chatRefresh=$('chatRefresh'),chatStatus=$('chatStatus'),chatTranscript=$('chatTranscript'),chatContext=$('chatContext');
- let history=[],chatController=null;
+ let history=[],historyBytes=0,chatController=null,chatRestoring=false;
+ const chatRestore=$('chatRestore'),chatBackupStatus=$('chatBackupStatus');
+ const CHAT_HISTORY_COUNT=200,CHAT_HISTORY_BYTES=2*1024*1024,CHAT_BACKUP_BYTES=16*1024*1024;
+ function validChatText(text,max,allowEmpty=false){
+  return typeof text==='string'&&(allowEmpty||!!text.trim())&&!/[\x00\uFFFD]/.test(text)&&!/[\uD800-\uDFFF]/u.test(text)&&byteLength(text)<=max;
+ }
+ function chatCanGrow(draft){
+  return history.length+2<=CHAT_HISTORY_COUNT&&historyBytes+byteLength(draft)+32768<=CHAT_HISTORY_BYTES;
+ }
+ function validateChatBackup(value){
+  const hasKeys=(object,keys)=>object!==null&&typeof object==='object'&&!Array.isArray(object)&&Object.keys(object).length===keys.length&&keys.every(k=>Object.hasOwn(object,k));
+  const v1=value?.schema==='nexus-local-chat-v1',v2=value?.schema==='nexus-local-chat-v2';
+  if(!(v1&&hasKeys(value,['schema','messages'])||v2&&hasKeys(value,['schema','messages','draft','recentContext'])))throw Error('Неизвестный формат диалога.');
+  if(!Array.isArray(value.messages)||value.messages.length%2!==0||value.messages.length>CHAT_HISTORY_COUNT)throw Error('Некорректное количество сообщений.');
+  const messages=[];let total=0;
+  for(let i=0;i<value.messages.length;i++){
+   const m=value.messages[i],user=i%2===0;
+   if(!hasKeys(m,user?['role','content']:['role','content','model','truncated'])||m.role!==(user?'user':'assistant')||!validChatText(m.content,user?8192:32768))throw Error('Некорректное сообщение №'+(i+1)+'.');
+   if(!user&&(typeof m.model!=='string'||!m.model.trim()||m.model.length>256||/[\x00-\x1f\uFFFD]/.test(m.model)||/[\uD800-\uDFFF]/u.test(m.model)||typeof m.truncated!=='boolean'))throw Error('Некорректные данные модели.');
+   total+=byteLength(m.content);if(total>CHAT_HISTORY_BYTES)throw Error('История превышает 2 МиБ.');
+   messages.push(user?{role:'user',content:m.content}:{role:'assistant',content:m.content,model:m.model,truncated:m.truncated});
+  }
+  const draft=v2?value.draft:'',recent=v2?value.recentContext:false;
+  if(!validChatText(draft,32768,true)||draft.length>8192||typeof recent!=='boolean')throw Error('Некорректный черновик или настройка контекста.');
+  return {messages,total,draft,recent};
+ }
  const installModel=$('chatInstallModel'),installCommand=$('chatInstallCommand'),installButton=$('chatInstall'),installCancel=$('chatInstallCancel'),installStatus=$('chatInstallStatus');
  let installing=null;
  installModel.onchange=()=>{installCommand.value='ollama pull '+installModel.value;installStatus.textContent='';updateChatControls()};
@@ -322,7 +347,7 @@
   chatInput.value=value;updateChatControls();chatInput.focus();
  };
  function chatRequest(draft=chatInput.value){
-  let messages=history.map(({role,content})=>({role,content})).concat({role:'user',content:draft});
+  let messages=(recentContext.checked?history.slice(-14):history).map(({role,content})=>({role,content})).concat({role:'user',content:draft});
   const body={model:model.value,messages};
   if(recentContext.checked){
    // Drop only complete oldest user/assistant pairs, never the current draft.
@@ -341,7 +366,8 @@
   installButton.disabled=!!active||discovering||names.includes(installModel.value);
   installButton.textContent=names.includes(installModel.value)?'Уже установлена':'Установить модель';
   const pending=!!chatController;
-  chatInput.disabled=pending;chatCancel.disabled=!pending;
+  chatInput.disabled=pending||chatRestoring;chatCancel.disabled=!pending;
+  chatRestore.disabled=!!active||discovering;
   docFile.disabled=!!active||discovering;docExcerpt.disabled=!!active||discovering||!docReady;
   docClear.disabled=!!active||discovering||(!docReady&&!docLoading&&!docFile.value);
   docInsert.disabled=!!active||discovering||!docReady||!docExcerpt.value.trim()||!fitsDraft(draftWithExcerpt());
@@ -353,13 +379,14 @@
   recentContext.disabled=!!active||discovering;
   for(const button of quickActions)button.disabled=!!active||discovering;
   chatNew.disabled=!!active||discovering||(!history.length&&!chatInput.value&&!docReady&&!docLoading);
-  chatExport.disabled=!history.length||pending;
+  chatExport.disabled=(!history.length&&!chatInput.value)||pending||chatRestoring;
   const body=chatRequest(),fits=chatFits(body);
-  chatSend.disabled=!!active||discovering||!model.value||!chatInput.value.trim()||!fits||/[\x00\uFFFD]/.test(chatInput.value);
+  const canGrow=chatCanGrow(chatInput.value);
+  chatSend.disabled=!!active||discovering||!model.value||!validChatText(chatInput.value,8192)||!fits||!canGrow;
   $('chatModelStatus').textContent=modelsStatus.textContent;
   const omitted=history.length+1-body.messages.length;
   chatContext.textContent='Контекст запроса: '+body.messages.reduce((n,m)=>n+byteLength(m.content),0)+' / 8192 байт · '+body.messages.length+' / 15 сообщений.'+(fits?'':' Сократите сообщение или включите сокращённый контекст.');
-  $('chatContextWarning').textContent=omitted?'В запрос не войдут '+omitted+' ранних сообщений. Они остаются в истории; модель может не помнить их содержание.':'';
+  $('chatContextWarning').textContent=(omitted?'В запрос не войдут '+omitted+' ранних сообщений. Они остаются в истории; модель может не помнить их содержание. ':'')+(!canGrow?'Лимит хранения истории достигнут (с учётом места для следующего ответа). Скачайте диалог и начните новый.':'');
  }
  function addChatMessage(item){
   const node=document.createElement('article');node.className='chat-message';node.dataset.role=item.role;
@@ -383,17 +410,40 @@
  chatNew.onclick=()=>{
   if(active||discovering)return;
   if((history.length||chatInput.value||docReady||docLoading)&&!window.confirm('Очистить диалог и начать новый?'))return;
-  history=[];recentContext.checked=false;chatInput.value='';clearChatDocument();chatTranscript.replaceChildren();chatStatus.textContent='Новый диалог.';updateChatControls();chatInput.focus();
+  history=[];historyBytes=0;recentContext.checked=false;chatInput.value='';clearChatDocument();chatTranscript.replaceChildren();chatStatus.textContent='Новый диалог.';updateChatControls();chatInput.focus();
  };
  chatExport.onclick=()=>{
-  if(!history.length||chatController)return;
-  const blob=new Blob([JSON.stringify({schema:'nexus-local-chat-v1',messages:history},null,2)],{type:'application/json'});
-  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='nexus-chat.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  if((!history.length&&!chatInput.value)||chatController||chatRestoring)return;
+  const value={schema:'nexus-local-chat-v2',messages:history,draft:chatInput.value,recentContext:recentContext.checked};
+  try{
+   validateChatBackup(value);
+   const blob=new Blob([JSON.stringify(value)],{type:'application/json'});
+   if(blob.size>CHAT_BACKUP_BYTES)throw Error('Резервная копия превышает 16 МиБ.');
+   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='nexus-chat.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+   chatBackupStatus.textContent='Скачивание запущено. Проверьте сохранённый JSON.';
+  }catch(e){chatBackupStatus.textContent='Не удалось сохранить: '+String(e.message||e);$('chatBackup').open=true}
+ };
+ chatRestore.onchange=async()=>{
+  const file=chatRestore.files[0];chatRestore.value='';
+  if(!file||active||discovering)return;
+  const controller=new AbortController();active=controller;chatRestoring=true;controls();
+  chatBackupStatus.textContent='Проверяем резервную копию…';
+  try{
+   if(file.size>CHAT_BACKUP_BYTES)throw Error('Резервная копия превышает 16 МиБ.');
+   const bytes=await file.arrayBuffer();if(bytes.byteLength!==file.size)throw Error('Размер файла изменился.');
+   const restored=validateChatBackup(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)));
+   if((history.length||chatInput.value||docReady||docLoading)&&!window.confirm('Заменить текущий диалог и черновик?')){chatBackupStatus.textContent='Восстановление отменено. Диалог не изменён.';return}
+   history=restored.messages;historyBytes=restored.total;recentContext.checked=restored.recent;chatInput.value=restored.draft;clearChatDocument();
+   chatTranscript.replaceChildren();for(const item of history)addChatMessage(item);
+   chatBackupStatus.textContent='Восстановлено сообщений: '+history.length+'. Модель не запускалась.';
+   chatStatus.textContent='Диалог восстановлен. Проверьте выбранную модель и черновик.';
+  }catch(e){chatBackupStatus.textContent='Диалог не изменён: '+String(e.message||e)}
+  finally{if(active===controller){active=null;chatRestoring=false;controls()}}
  };
  chatCancel.onclick=()=>{if(chatController)chatController.abort()};
  chatSend.onclick=async()=>{
   const body=chatRequest();
-  if(active||discovering||!body.model||!chatInput.value.trim()||!chatFits(body)||/[\x00\uFFFD]/.test(chatInput.value))return;
+  if(active||discovering||!body.model||!validChatText(chatInput.value,8192)||!chatFits(body)||!chatCanGrow(chatInput.value))return;
   const controller=new AbortController();active=chatController=controller;let completed=false;
   controls();cancel.disabled=false;
   invalidateRuntime('Выполняется диалог: состояние загруженных моделей может измениться.');
@@ -403,10 +453,10 @@
    const data=await response.json();
    if(active!==controller||controller.signal.aborted)return;
    if(!response.ok)throw Error(data.error||'Ошибка локального чата.');
-   if(!data||typeof data.text!=='string'||!data.text.trim()||byteLength(data.text)>32768||typeof data.truncated!=='boolean'||/[\x00\uFFFD]/.test(data.text))throw Error('Некорректный ответ модели.');
+   if(!data||!validChatText(data.text,32768)||typeof data.truncated!=='boolean')throw Error('Некорректный ответ модели.');
    const user=body.messages[body.messages.length-1],assistant={role:'assistant',content:data.text,model:body.model,truncated:data.truncated};
    if(!history.length)chatTranscript.replaceChildren();
-   history.push(user,assistant);addChatMessage(user);addChatMessage(assistant);chatInput.value='';completed=true;
+   history.push(user,assistant);historyBytes+=byteLength(user.content)+byteLength(assistant.content);addChatMessage(user);addChatMessage(assistant);chatInput.value='';completed=true;
    chatStatus.textContent=data.truncated?'Ответ ограничен лимитом токенов.':'Ответ получен.';
   }catch(e){if(active===controller)chatStatus.textContent=controller.signal.aborted?'Ожидание отменено. Сообщение сохранено в поле ввода; модель может ещё обрабатывать запрос.':String(e?.message||e)}
   finally{if(active===controller){active=chatController=null;cancel.disabled=true;controls();if(completed)await discover(true);else invalidateRuntime('Состояние Ollama могло измениться. Обновите список для актуальной диагностики.')}}
