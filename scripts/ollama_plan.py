@@ -109,7 +109,7 @@ def normalize_plan(text):
 
 def local_request(method, path, body=None, *, port=11434, timeout=120):
     # No DNS, proxy discovery, redirects, user-supplied URLs or remote hosts.
-    if path not in ("/api/tags", "/api/ps", "/api/chat", "/api/generate") or method not in ("GET", "POST"):
+    if path not in ("/api/tags", "/api/ps", "/api/chat", "/api/generate", "/api/pull") or method not in ("GET", "POST"):
         raise PlanError("Unsupported endpoint")
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
@@ -643,6 +643,21 @@ def generate_plan(task, model, *, port=11434, timeout=120):
             if attempt or time.monotonic() >= deadline:
                 raise
     raise PlanError("Invalid audit plan")
+
+
+PULL_CATALOG = frozenset(("qwen3:0.6b", "qwen3:1.7b", "qwen3:4b", "qwen3:8b"))
+PULL_TIMEOUT = 1800
+
+def pull_model(model, *, port=11434):
+    if type(model) is not str or model not in PULL_CATALOG:
+        raise PlanError("Model not in installation catalog")
+    if any(x["name"] == model for x in list_local_models(port=port, timeout=5)):
+        return
+    reply = local_request("POST", "/api/pull", {"model": model, "stream": False}, port=port, timeout=PULL_TIMEOUT)
+    if type(reply) is not dict or reply.get("status") != "success" or reply.get("error") is not None:
+        raise PlanError("Model installation not confirmed")
+    if not any(x["name"] == model for x in list_local_models(port=port, timeout=5)):
+        raise PlanError("Model not found after installation")
 
 
 def validate_chat_messages(messages):
