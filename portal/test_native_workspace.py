@@ -174,6 +174,38 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             expect(page.locator("#chatModel")).to_have_value("qwen3:0.6b")
             expect(page.locator("#chatInstall")).to_be_disabled()
             assert len(pull_calls)==1
+            page.locator("nav a[href='#pdf']").click()
+            if sys.platform.startswith("linux"):
+                expect(page.locator("#pdfReaderPanel")).to_be_visible()
+                stream=b"BT /F1 12 Tf 20 250 Td (NEXUS local PDF) Tj ET\n"
+                objects=[b"<< /Type /Catalog /Pages 2 0 R >>",
+                         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+                         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                         b"<< /Length "+str(len(stream)).encode()+b" >>\nstream\n"+stream+b"endstream"]
+                pdf=bytearray(b"%PDF-1.4\n"); offsets=[0]
+                for i,obj in enumerate(objects,1):
+                    offsets.append(len(pdf))
+                    pdf.extend(f"{i} 0 obj\n".encode()+obj+b"\nendobj\n")
+                start=len(pdf)
+                pdf.extend(f"xref\n0 {len(offsets)}\n0000000000 65535 f \n".encode())
+                for offset in offsets[1:]:
+                    pdf.extend(f"{offset:010d} 00000 n \n".encode())
+                pdf.extend(f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode())
+                prior=len(chat_calls)+len(calls)
+                page.locator("#pdfReaderFile").set_input_files({"name":"private.pdf","mimeType":"application/pdf","buffer":bytes(pdf)})
+                assert not any(u.endswith("/pdf-text") for u in requests)
+                page.locator("#pdfReaderRun").click()
+                expect(page.locator("#pdfReaderText")).to_contain_text("NEXUS local PDF")
+                expect(page.locator("#pdfReaderSave")).to_be_enabled()
+                with page.expect_download() as d:page.locator("#pdfReaderSave").click()
+                assert b"NEXUS local PDF" in Path(d.value.path()).read_bytes()
+                assert len(chat_calls)+len(calls)==prior
+                page.locator("#pdfReaderFile").set_input_files({"name":"broken.pdf","mimeType":"application/pdf","buffer":b"%PDF-1.4\nbroken"})
+                expect(page.locator("#pdfReaderSave")).to_be_disabled()
+                page.locator("#pdfReaderRun").click()
+                expect(page.locator("#pdfReaderStatus")).to_contain_text("Не удалось извлечь")
+                expect(page.locator("#pdfReaderSave")).to_be_disabled()
             origin=url.split("/session/")[0]+"/"
             assert all(u.startswith(origin) for u in requests),requests
             assert not errors,errors

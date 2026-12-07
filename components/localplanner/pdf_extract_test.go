@@ -4,6 +4,9 @@ import (
  "bytes"
  "context"
  "fmt"
+ "io"
+ "net/http"
+ "time"
  "strings"
  "testing"
 )
@@ -36,6 +39,28 @@ func TestPDFExtraction(t *testing.T){
  }
  ctx,cancel:=context.WithCancel(context.Background());cancel()
  if _,err=p.Extract(ctx,samplePDF());err==nil{t.Fatal("accepted cancelled request")}
+}
+func TestPDFWorkspaceTransport(t *testing.T){
+ p:=FindPDFExtractor();if p==nil{t.Skip("optional Poppler dependency not installed")}
+ w,e:=NewWorkspace([]byte("page"),mockWorkspaceBackend{},"",time.Second,p);if e!=nil{t.Fatal(e)}
+ defer w.Close();go w.Serve()
+ origin:=strings.Split(w.URL,"/session/")[0];token:=strings.Split(w.URL,"/")[4]
+ client:=&http.Client{Timeout:10*time.Second}
+ post:=func(path,media,secret string,data []byte)(int,string){
+  req,e:=http.NewRequest("POST",w.URL+path,bytes.NewReader(data));if e!=nil{t.Fatal(e)}
+  req.Header.Set("Content-Type",media);req.Header.Set("Origin",origin);req.Header.Set("X-Nexus-Session",secret)
+  r,e:=client.Do(req);if e!=nil{t.Fatal(e)};defer r.Body.Close()
+  raw,e:=io.ReadAll(r.Body);if e!=nil{t.Fatal(e)}
+  return r.StatusCode,string(raw)
+ }
+ code,body:=post("pdf-status","application/json",token,[]byte("{}"));if code!=200||!strings.Contains(body,"\"available\":true"){t.Fatal(code,body)}
+ for _,tc:=range []struct{media,secret string;data []byte;code int}{
+  {"application/pdf","wrong",samplePDF(),403},
+  {"application/json",token,samplePDF(),415},
+  {"application/pdf",token,[]byte("%PDF-broken"),422},
+  {"application/pdf",token,[]byte("bad"),413},
+ }{if code,_:=post("pdf-text",tc.media,tc.secret,tc.data);code!=tc.code{t.Fatal(code,tc.code)}}
+ code,body=post("pdf-text","application/pdf",token,samplePDF());if code!=200||!strings.Contains(body,"NEXUS first page")||!strings.Contains(body,"Second page"){t.Fatal(code,body)}
 }
 func TestBoundedPDFOutput(t *testing.T){
  w:=&boundedPDFOutput{limit:4}

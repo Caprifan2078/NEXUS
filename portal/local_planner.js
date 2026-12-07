@@ -11,7 +11,7 @@
   for(const id of ['localPlannerModel','localPlannerRefresh','localPlannerGenerate','localPlannerBenchmark','localPlannerQuality','localPlannerCancel','localPlannerTask'])$(id).disabled=true;
   return;
  }
- $('workspaceMode').textContent='Рабочее пространство с локальным ИИ · файлы остаются в браузере';
+ $('workspaceMode').textContent='Рабочее пространство с локальным ИИ · данные обрабатываются на вашем ПК';
  $('homeAiTitle').textContent='Локальный ИИ-помощник';
  $('homeAiDescription').textContent='Общайтесь с установленной моделью Ollama: задавайте вопросы, переводите и обрабатывайте текст. Для автоматизации файлов используйте отдельный сценарий проверки.';
  $('homeAiAction').textContent='Открыть ИИ-чат';$('homeAiAction').href='#chat';
@@ -47,7 +47,7 @@
    if(controller.signal.aborted)return;
    if(!r.ok)throw Error(data.error||'Не удалось прочитать PDF.');
    if(typeof data.text!=='string'||new TextEncoder().encode(data.text).length>524288)throw Error('Некорректный результат.');
-   readerResult=data.text;readerText.value=data.text.replace(/\f/g,'\n──────── Страница ────────\n');
+   readerResult=data.text;readerText.value=data.text.replace(/\f$/,'').replace(/\f/g,'\n──────── Следующая страница ────────\n');
    readerStatus.textContent=data.text.trim()?'Текст извлечён. Обработано не более первых 100 страниц; качество зависит от текстового слоя.':'Текстовый слой не найден. Для сканов требуется OCR.';
   }catch(e){readerStatus.textContent=controller.signal.aborted?'Ожидание отменено.':String(e?.message||e)}
   finally{if(readerController===controller){readerController=null;readerControls()}}
