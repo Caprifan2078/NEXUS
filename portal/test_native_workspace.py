@@ -13,6 +13,7 @@ from planner_quality import CASES
 
 quality_cases={case[3]:case[4] for case in CASES}
 calls=[]
+chat_calls=[]
 benchmark_calls=[]
 class Ollama(BaseHTTPRequestHandler):
     def log_message(self,*_):
@@ -42,6 +43,10 @@ class Ollama(BaseHTTPRequestHandler):
             return
         if self.path!="/api/chat":
             self.send_error(404)
+            return
+        if "format" not in body:
+            chat_calls.append(body)
+            self.send_json({"done":True,"done_reason":"length" if body["messages"][-1]["content"]=="continue" else "stop","message":{"role":"assistant","content":"Локальный ответ"}})
             return
         calls.append(body)
         task=body["messages"][-1]["content"]
@@ -131,6 +136,24 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             assert [body["messages"][-1]["content"] for body in calls[1:]]==[case[3] for case in CASES]
             assert page.locator("#auditPlanText").input_value()==old_plan
             assert page.locator("#localPlannerTask").input_value()=="find hello"
+            expect(page.locator("#auditSave")).to_be_enabled()
+            page.locator("nav a[href='#chat']").click()
+            expect(page.locator("#chat")).to_be_visible()
+            expect(page.locator("#chatModel")).to_have_value("mock:local")
+            page.locator("#chatInput").fill("hello")
+            expect(page.locator("#chatSend")).to_be_enabled()
+            page.locator("#chatSend").click()
+            expect(page.locator("#chatTranscript .chat-message")).to_have_count(2)
+            page.locator("#chatInput").fill("continue")
+            expect(page.locator("#chatSend")).to_be_enabled()
+            page.locator("#chatSend").click()
+            expect(page.locator("#chatTranscript .chat-message")).to_have_count(4)
+            expect(page.locator("#chatStatus")).to_contain_text("ограничен лимитом")
+            assert chat_calls[-1]["messages"]==[{"role":"user","content":"hello"},{"role":"assistant","content":"Локальный ответ"},{"role":"user","content":"continue"}]
+            assert chat_calls[-1]["options"]["num_predict"]==1024
+            assert "tools" not in chat_calls[-1] and "format" not in chat_calls[-1]
+            assert "private.txt" not in json.dumps(chat_calls)
+            assert page.locator("#auditPlanText").input_value()==old_plan
             expect(page.locator("#auditSave")).to_be_enabled()
             origin=url.split("/session/")[0]+"/"
             assert all(u.startswith(origin) for u in requests),requests
