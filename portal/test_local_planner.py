@@ -69,7 +69,14 @@ def generate(task,model,**kwargs):
             raise ValueError("fixture timeout")
     return {"schema":SCHEMA,"steps":[{"tool":"search","query":"hello","caseSensitive":False}]}
 
-with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(models),benchmark=benchmark,diagnose=diagnose) as server:
+chat_calls=[]
+def chat_fixture(messages, model, **kwargs):
+    chat_calls.append((messages,model))
+    if messages[-1]["content"]=="fail":
+        raise ValueError("fixture internal error")
+    return {"text":"<img src=x onerror=alert(1)> ответ", "truncated":False}
+
+with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(models),benchmark=benchmark,diagnose=diagnose,chat=chat_fixture) as server:
     thread=threading.Thread(target=server.serve_forever,daemon=True)
     thread.start()
     try:
@@ -81,9 +88,36 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             page.on("pageerror",lambda e: errors.append(str(e)))
             page.on("request",lambda r: requests.append(r.url))
             page.goto(server.url+"#home")
-            expect(page.locator("#homeAiTitle")).to_have_text("Локальный ИИ-планировщик")
+            expect(page.locator("#homeAiTitle")).to_have_text("Локальный ИИ-помощник")
             expect(page.locator("#workspaceMode")).to_contain_text("с локальным ИИ")
             page.locator("#homeAiAction").click()
+            expect(page.locator("#chat")).to_be_visible()
+            expect(page.locator("#chatModel")).to_have_value("mock:local")
+            page.locator("#chatInput").fill("Привет")
+            page.locator("#chatSend").click()
+            expect(page.locator("#chatStatus")).to_have_text("Ответ получен.")
+            expect(page.locator("#chatTranscript .chat-message")).to_have_count(2)
+            expect(page.locator("#chatTranscript img")).to_have_count(0)
+            expect(page.locator("#chatTranscript")).to_contain_text("<img src=x onerror=alert(1)> ответ")
+            page.locator("#chatInput").fill("Продолжи")
+            expect(page.locator("#chatSend")).to_be_enabled()
+            page.locator("#chatSend").click()
+            expect(page.locator("#chatTranscript .chat-message")).to_have_count(4)
+            assert [m["role"] for m in chat_calls[-1][0]]==["user","assistant","user"]
+            assert chat_calls[-1][0][0]["content"]=="Привет"
+            page.locator("#chatInput").fill("fail")
+            expect(page.locator("#chatSend")).to_be_enabled()
+            page.locator("#chatSend").click()
+            expect(page.locator("#chatStatus")).to_contain_text("Не удалось")
+            expect(page.locator("#chatInput")).to_have_value("fail")
+            expect(page.locator("#chatTranscript .chat-message")).to_have_count(4)
+            with page.expect_download() as d:page.locator("#chatExport").click()
+            exported=json.loads(Path(d.value.path()).read_bytes())
+            assert len(exported["messages"])==4
+            page.once("dialog",lambda d:d.accept())
+            page.locator("#chatNew").click()
+            expect(page.locator("#chatTranscript .chat-message")).to_have_count(0)
+            page.locator("nav a[href='#audit']").click()
             expect(page.locator("#audit")).to_be_visible()
             expect(page.locator("#localPlannerModel")).to_have_value("mock:local")
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
