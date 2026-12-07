@@ -15,6 +15,8 @@ quality_cases={case[3]:case[4] for case in CASES}
 calls=[]
 chat_calls=[]
 benchmark_calls=[]
+pull_calls=[]
+installed_models=[]
 class Ollama(BaseHTTPRequestHandler):
     def log_message(self,*_):
         pass
@@ -32,9 +34,15 @@ class Ollama(BaseHTTPRequestHandler):
         if self.path!="/api/tags":
             self.send_error(404)
             return
-        self.send_json({"models":[{"name":"mock:local","size":1024,"details":{"parameter_size":"tiny","quantization_level":"Q4"}},{"name":"skip-cloud"}]})
+        self.send_json({"models":[{"name":"mock:local","size":1024,"details":{"parameter_size":"tiny","quantization_level":"Q4"}},{"name":"skip-cloud"}]+installed_models})
     def do_POST(self):
         body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path=="/api/pull":
+            pull_calls.append(body)
+            assert body=={"model":"qwen3:0.6b","stream":False}
+            installed_models.append({"name":body["model"],"size":1024})
+            self.send_json({"status":"success"})
+            return
         if self.path=="/api/generate":
             benchmark_calls.append(body)
             self.send_json({"done":True,"total_duration":1500000000,"load_duration":500000000,
@@ -155,6 +163,17 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             assert "private.txt" not in json.dumps(chat_calls)
             assert page.locator("#auditPlanText").input_value()==old_plan
             expect(page.locator("#auditSave")).to_be_enabled()
+            page.locator("#chatSetup summary").click()
+            page.locator("#chatInstallModel").select_option("qwen3:0.6b")
+            page.once("dialog",lambda d:d.dismiss())
+            page.locator("#chatInstall").click()
+            assert not pull_calls
+            page.once("dialog",lambda d:d.accept())
+            page.locator("#chatInstall").click()
+            expect(page.locator("#chatInstallStatus")).to_contain_text("Модель установлена и выбрана")
+            expect(page.locator("#chatModel")).to_have_value("qwen3:0.6b")
+            expect(page.locator("#chatInstall")).to_be_disabled()
+            assert len(pull_calls)==1
             origin=url.split("/session/")[0]+"/"
             assert all(u.startswith(origin) for u in requests),requests
             assert not errors,errors
