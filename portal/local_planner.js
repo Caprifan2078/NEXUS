@@ -520,7 +520,9 @@
  function splitDocument(text){
   const parts=[];let start=0,end=0,used=0;
   for(const ch of text){
-   const bytes=byteLength(ch);
+   // for...of preserves surrogate pairs; UTF-8 width needs no allocation.
+   const cp=ch.codePointAt(0);
+   const bytes=cp<=0x7f?1:cp<=0x7ff?2:cp<=0xffff?3:4;
    if(used+bytes>DOC_PART_BYTES){parts.push(text.slice(start,end));start=end;used=0}
    end+=ch.length;used+=bytes;
   }
