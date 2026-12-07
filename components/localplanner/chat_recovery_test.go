@@ -1,6 +1,6 @@
 //go:build linux || windows
 package localplanner
-import("encoding/json";"errors";"os";"path/filepath";"strings";"testing")
+import("encoding/json";"errors";"os";"os/exec";"path/filepath";"strings";"testing";"time")
 func TestRecoveryLifecycle(t *testing.T){
  root:=filepath.Join(t.TempDir(),"chats");store:=NewChatStore(root)
  initial,e:=store.Recovery();if e!=nil||initial.Revision!=""||initial.Chat!=nil{t.Fatal(initial,e)}
@@ -19,4 +19,32 @@ func TestRecoveryLifecycle(t *testing.T){
  cleared,e:=store.SetRecovery(first.Revision,json.RawMessage("null"));if e!=nil{t.Fatal(e)}
  loaded,e=NewChatStore(root).Recovery();if e!=nil||loaded.Revision!=cleared.Revision||string(loaded.Chat)!="null"{t.Fatal("forgotten record reappeared",loaded,e)}
  items,e:=store.List();if e!=nil||len(items)!=0{t.Fatal("recovery leaked into manual snapshots",items,e)}
+}
+
+func TestRecoveryLockHelper(t *testing.T){
+ path:=os.Getenv("NEXUS_RECOVERY_LOCK_FIXTURE");if path==""{return}
+ release,e:=lockRecoveryFile(path);if e!=nil{t.Fatal(e)};defer release()
+ if e=os.WriteFile(path+".ready",[]byte("ready"),0600);e!=nil{t.Fatal(e)}
+ time.Sleep(time.Minute)
+}
+func TestRecoveryLockReleasedAfterProcessDeath(t *testing.T){
+ path:=filepath.Join(t.TempDir(),".recovery-lock")
+ cmd:=exec.Command(os.Args[0],"-test.run=^TestRecoveryLockHelper$")
+ cmd.Env=append(os.Environ(),"NEXUS_RECOVERY_LOCK_FIXTURE="+path)
+ if e:=cmd.Start();e!=nil{t.Fatal(e)}
+ waited:=false;defer func(){if !waited{_ = cmd.Process.Kill();_ = cmd.Wait()}}()
+ deadline:=time.Now().Add(10*time.Second)
+ for{
+  if _,e:=os.Stat(path+".ready");e==nil{break}
+  if time.Now().After(deadline){t.Fatal("child did not acquire lock")}
+  time.Sleep(20*time.Millisecond)
+ }
+ if release,e:=lockRecoveryFile(path);e==nil{release();t.Fatal("lock was not exclusive")}
+ if e:=cmd.Process.Kill();e!=nil{t.Fatal(e)}
+ _ = cmd.Wait();waited=true
+ for{
+  release,e:=lockRecoveryFile(path);if e==nil{release();break}
+  if time.Now().After(deadline.Add(5*time.Second)){t.Fatal("OS lock not released after process death")}
+  time.Sleep(20*time.Millisecond)
+ }
 }
