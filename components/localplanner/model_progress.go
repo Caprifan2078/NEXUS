@@ -13,7 +13,7 @@ type modelProgressWriter struct{
  w io.Writer
  progress func(ModelDownloadProgress)
  phase string
- total,bytes int64
+ total,bytes,speedBase int64
  started,last time.Time
  writeErr error
 }
@@ -25,7 +25,7 @@ func newModelProgressWriter(w io.Writer,phase string,total int64,fn func(ModelDo
 func(p *modelProgressWriter)emit(){
  if p.progress==nil{return}
  now:=time.Now();p.last=now
- speed:=0.0;if seconds:=now.Sub(p.started).Seconds();seconds>0{speed=float64(p.bytes)/seconds}
+ speed:=0.0;if seconds:=now.Sub(p.started).Seconds();seconds>0{speed=float64(p.bytes-p.speedBase)/seconds}
  notifyModelProgress(p.progress,ModelDownloadProgress{Phase:p.phase,Bytes:p.bytes,Total:p.total,BytesPerSecond:speed})
 }
 func(p *modelProgressWriter)Write(b []byte)(int,error){

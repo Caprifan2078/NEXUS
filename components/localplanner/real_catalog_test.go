@@ -6,6 +6,7 @@ import (
  "fmt"
  "io"
  "os"
+ "path/filepath"
  "runtime"
  "strings"
  "testing"
@@ -31,8 +32,27 @@ func TestRealCatalogQwen(t *testing.T){
  if runtime.GOOS!="windows"||runtime.GOARCH!="amd64"{t.Fatal("Windows amd64 required")}
  ctx,cancel:=context.WithTimeout(context.Background(),13*time.Minute);defer cancel()
  root:=t.TempDir()
+ // Deliberately interrupt after received bytes, then invoke the public
+ // downloader again against the same cache. This tests the real CDN's
+ // validator and range response instead of a synthetic HTTP server.
+ interrupted,cancelDownload:=context.WithCancel(ctx)
+ var observed int64
+ _,interruptedErr:=DownloadCatalogGGUFWithProgress(interrupted,"qwen25-05b",root,func(p ModelDownloadProgress){
+  if p.Phase=="downloading"&&p.Bytes>=1<<20&&p.Bytes<p.Total{observed=p.Bytes;cancelDownload()}
+ })
+ cancelDownload()
+ if interruptedErr==nil||observed==0{t.Fatal("real cancellation did not interrupt a partial download")}
+ part:=filepath.Join(root,".partial-"+catalog[0].ID+"-"+catalog[0].digest,"model.part")
+ info,statErr:=os.Stat(part)
+ if statErr!=nil||info.Size()<=0||info.Size()>=catalog[0].exactBytes{t.Fatal("real CDN did not retain a validated prefix",statErr)}
+ retained:=info.Size()
+ t.Logf("real retained prefix=%d bytes",retained)
+ var rangeObserved bool
  start:=time.Now()
- model,e:=DownloadCatalogGGUF(ctx,"qwen25-05b",root);if e!=nil{t.Fatal("real official catalog download:",e)}
+ model,e:=DownloadCatalogGGUFWithProgress(ctx,"qwen25-05b",root,func(p ModelDownloadProgress){if p.Phase=="resuming"&&p.Bytes==retained{rangeObserved=true}})
+ if e!=nil{t.Fatal("real official catalog range resume:",e)}
+ if !rangeObserved{t.Fatal("real download did not resume from retained prefix")}
+ t.Logf("real resumed download retained=%d bytes, remaining=%d bytes",retained,catalog[0].exactBytes-retained)
  t.Logf("real Qwen catalog download=%v",time.Since(start))
  start=time.Now()
  again,e:=DownloadCatalogGGUF(ctx,"qwen25-05b",root);if e!=nil||again!=model{t.Fatal("verified cache reuse",e)}

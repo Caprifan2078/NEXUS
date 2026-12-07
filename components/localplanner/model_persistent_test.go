@@ -58,3 +58,28 @@ func TestPersistentModelAcrossCalls(t *testing.T){
   })
  }
 }
+
+func TestPersistentCompletePrefixAndManifest(t *testing.T){
+ raw:=fixtureGGUF("complete prefix")
+ entry:=catalogEntry{CatalogModel:CatalogModel{ID:"test",MaxBytes:1024},source:catalog[0].source,digest:fmt.Sprintf("%x",sha256.Sum256(raw)),filename:"model.gguf",exactBytes:int64(len(raw))}
+ for _,mode:=range []string{"complete","manifest changed","oversized","missing manifest"}{
+  t.Run(mode,func(t *testing.T){
+   root:=t.TempDir();dir:=filepath.Join(root,".partial-"+entry.ID+"-"+entry.digest)
+   if e:=os.Mkdir(dir,0700);e!=nil{t.Fatal(e)}
+   data:=raw;if mode=="oversized"{data=append(append([]byte{},raw...),0)}
+   if e:=os.WriteFile(filepath.Join(dir,"model.part"),data,0600);e!=nil{t.Fatal(e)}
+   if mode!="missing manifest"{
+    manifest:=entry;if mode=="manifest changed"{manifest.source+="x"}
+    if e:=writePartialManifest(filepath.Join(dir,"manifest"),manifest,"\"rev\"");e!=nil{t.Fatal(e)}
+   }
+   requests:=0
+   client:=&http.Client{Transport:downloadFixture(func(req *http.Request)(*http.Response,error){
+    requests++;if req.Header.Get("Range")!=""{t.Fatal("invalid prefix reused")}
+    return &http.Response{StatusCode:200,ContentLength:int64(len(raw)),Header:make(http.Header),Body:io.NopCloser(bytes.NewReader(raw)),Request:req},nil
+   })}
+   file,e:=downloadPersistentModel(context.Background(),client,entry,root,nil)
+   want:=1;if mode=="complete"{want=0}
+   if e!=nil||requests!=want||!verifyCatalogFile(context.Background(),file,entry){t.Fatal(file,e,requests)}
+  })
+ }
+}

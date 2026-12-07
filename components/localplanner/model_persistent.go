@@ -98,7 +98,7 @@ func downloadPersistentModel(ctx context.Context,client *http.Client,entry catal
   if e!=nil||n!=offset{return "",errors.New("partial read interrupted")}
   if _,e=out.Seek(offset,io.SeekStart);e!=nil{return "",e}
   counter=newModelProgressWriter(io.MultiWriter(out,h),"resuming",entry.exactBytes,nil)
-  counter.progress=progress;counter.bytes=offset;counter.emit()
+  counter.progress=progress;counter.bytes=offset;counter.speedBase=offset;counter.emit()
  }else{
   notifyModelProgress(progress,ModelDownloadProgress{Phase:"connecting"})
   req,e:=http.NewRequestWithContext(ctx,http.MethodGet,entry.source,nil);if e!=nil||!allowedModelURL(req.URL){return "",errors.New("invalid model source")}
