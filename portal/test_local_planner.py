@@ -80,7 +80,10 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             requests=[]
             page.on("pageerror",lambda e: errors.append(str(e)))
             page.on("request",lambda r: requests.append(r.url))
-            page.goto(server.url+"#audit")
+            page.goto(server.url+"#home")
+            expect(page.locator("#homeAiTitle")).to_have_text("Локальный ИИ-планировщик")
+            expect(page.locator("#workspaceMode")).to_contain_text("с локальным ИИ")
+            page.locator("#homeAiAction").click()
             expect(page.locator("#audit")).to_be_visible()
             expect(page.locator("#localPlannerModel")).to_have_value("mock:local")
             expect(page.locator("#localPlannerGenerate")).to_be_enabled()
