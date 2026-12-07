@@ -136,6 +136,8 @@
  };
  const chatModel=$('chatModel'),chatInput=$('chatInput'),chatSend=$('chatSend'),chatCancel=$('chatCancel'),chatNew=$('chatNew'),chatExport=$('chatExport'),chatRefresh=$('chatRefresh'),chatStatus=$('chatStatus'),chatTranscript=$('chatTranscript'),chatContext=$('chatContext');
  let history=[],chatController=null;
+ const installModel=$('chatInstallModel'),installCommand=$('chatInstallCommand');
+ installModel.onchange=()=>{installCommand.value='ollama pull '+installModel.value};
  const byteLength=value=>new TextEncoder().encode(value).length;
  function chatRequest(){
   const messages=history.map(({role,content})=>({role,content})).concat({role:'user',content:chatInput.value});
@@ -286,8 +288,9 @@
    for(const name of names)model.add(new Option(name,name));
    model.value=names.includes(previous)?previous:names.includes(data.preferred)?data.preferred:'';
    modelsStatus.textContent=names.length?'Доступно локальных моделей: '+names.length+'.':'Нет доступных локальных моделей. Установите модель в Ollama и обновите список.';
+   if(!names.length)$('chatSetup').open=true;
    renderFit();
-  }catch(e){model.replaceChildren(new Option('Выберите модель',''));inventory.clear();runtimeInventory.clear();runtimeInventoryKnown=false;runtimeObservedAt=null;systemStatus.textContent='Не удалось получить диагностику оборудования.';runtimeStatus.textContent='Состояние загруженных моделей недоступно.';modelsStatus.textContent=String(e.message||e);renderFit()}
+  }catch(e){$('chatSetup').open=true;model.replaceChildren(new Option('Выберите модель',''));inventory.clear();runtimeInventory.clear();runtimeInventoryKnown=false;runtimeObservedAt=null;systemStatus.textContent='Не удалось получить диагностику оборудования.';runtimeStatus.textContent='Состояние загруженных моделей недоступно.';modelsStatus.textContent=String(e.message||e);renderFit()}
   finally{discovering=false;controls();renderComparison()}
  }
  benchmark.onclick=async()=>{
