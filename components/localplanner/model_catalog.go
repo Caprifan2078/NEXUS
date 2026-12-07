@@ -1,0 +1,112 @@
+package localplanner
+
+import(
+ "context"
+ "crypto/sha256"
+ "encoding/hex"
+ "errors"
+ "fmt"
+ "io"
+ "net/http"
+ "net/url"
+ "os"
+ "path/filepath"
+ "strings"
+ "time"
+)
+
+type CatalogModel struct{
+ ID,Name,Quantization,License,MemoryNote string
+ ApproxGB float64
+ MaxBytes int64
+}
+type catalogEntry struct{
+ CatalogModel
+ source,digest,filename string
+ exactBytes int64
+}
+var catalog=[]catalogEntry{
+ {CatalogModel{"qwen25-05b","Qwen2.5 0.5B Instruct","Q4_K_M","Apache-2.0","Минимальная нагрузка; простые вопросы и короткие тексты. Качество сложных задач ограничено.",0.4914,500000000},"https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/df5bf01389a39c743ab467d734bf501681e041c5/qwen2.5-0.5b-instruct-q4_k_m.gguf","74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db","qwen2.5-0.5b-instruct-q4_k_m.gguf",491400032},
+ {CatalogModel{"qwen25-15b","Qwen2.5 1.5B Instruct","Q4_K_M","Apache-2.0","Компромисс по размеру и возможностям; скорость зависит от CPU и RAM.",1.12,1150000000},"https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/dd26da440ef0330c47919d1ecae0966d24022222/qwen2.5-1.5b-instruct-q4_k_m.gguf","6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e","qwen2.5-1.5b-instruct-q4_k_m.gguf",0},
+ {CatalogModel{"qwen3-4b","Qwen3 4B","Q4_K_M","Apache-2.0","Более тяжёлый вариант; reasoning может расходовать лимит ответа. Нужен запас памяти сверх размера файла.",2.4973,2500000000},"https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/a9a60d009fa7ff9606305047c2bf77ac25dbec49/Qwen3-4B-Q4_K_M.gguf","7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5","Qwen3-4B-Q4_K_M.gguf",2497280256},
+}
+func CatalogModels()[]CatalogModel{
+ out:=make([]CatalogModel,0,len(catalog))
+ _,available,known:=physicalMemory()
+ for _,entry:=range catalog{
+  item:=entry.CatalogModel
+  if known{
+   item.MemoryNote+=fmt.Sprintf("\nДоступно RAM: %.2f ГиБ. ",float64(available)/(1<<30))
+   switch assessModel(uint64(entry.MaxBytes),available,known){
+   case "headroom":item.MemoryNote+="Размер файла меньше половины доступной памяти."
+   case "tight":item.MemoryNote+="Запас памяти ограничен."
+   case "pressure":item.MemoryNote+="ВНИМАНИЕ: возможна нехватка памяти."
+   default:item.MemoryNote+="Точная оценка недоступна."
+   }
+   item.MemoryNote+=" Это не гарантия запуска."
+  }
+  out=append(out,item)
+ }
+ return out
+}
+func allowedModelURL(u *url.URL)bool{
+ if u==nil||u.Scheme!="https"||u.User!=nil||u.Port()!=""||u.Fragment!=""{return false}
+ switch strings.ToLower(u.Hostname()){
+ case "huggingface.co":return strings.HasPrefix(u.Path,"/Qwen/")&&strings.Contains(u.Path,"/resolve/")
+ case "cdn-lfs.huggingface.co","cdn-lfs.hf.co","cdn-lfs-us-1.hf.co","cdn-lfs-eu-1.hf.co","cas-bridge.xethub.hf.co":return true
+ default:return false
+ }
+}
+func verifyCatalogFile(ctx context.Context,file string,entry catalogEntry)bool{
+ f,e:=os.Open(file);if e!=nil{return false};defer f.Close()
+ stat,e:=f.Stat();if e!=nil||!stat.Mode().IsRegular()||stat.Size()<=24||stat.Size()>entry.MaxBytes||entry.exactBytes>0&&stat.Size()!=entry.exactBytes{return false}
+ h:=sha256.New()
+ n,e:=io.Copy(h,io.LimitReader(engineContextReader{ctx,f},entry.MaxBytes+1))
+ if e!=nil||n!=stat.Size()||hex.EncodeToString(h.Sum(nil))!=entry.digest{return false}
+ _,e=readGGUFHeader(file)
+ return e==nil
+}
+func downloadModelFile(ctx context.Context,client *http.Client,entry catalogEntry,root string)(string,error){
+ if ctx.Err()!=nil{return "",ctx.Err()}
+ if e:=os.MkdirAll(root,0700);e!=nil{return "",e}
+ // Cache directories never overwrite old files, including damaged copies.
+ // Lstat rejects symlinks in the managed cache when looking for reusable files.
+ f,e:=os.Open(root);if e!=nil{return "",e}
+ dirs,e:=f.ReadDir(1024);_ = f.Close()
+ if e!=nil&&e!=io.EOF{return "",e}
+ for _,d:=range dirs{
+  if ctx.Err()!=nil{return "",ctx.Err()}
+  if !d.IsDir()||!strings.HasPrefix(d.Name(),entry.ID+"-"){continue}
+  file:=filepath.Join(root,d.Name(),entry.filename)
+  info,e:=os.Lstat(file);if e==nil&&info.Mode().IsRegular()&&verifyCatalogFile(ctx,file,entry){return file,nil}
+ }
+ req,e:=http.NewRequestWithContext(ctx,http.MethodGet,entry.source,nil)
+ if e!=nil||!allowedModelURL(req.URL){return "",errors.New("invalid model download source")}
+ req.Header.Set("Accept-Encoding","identity")
+ response,e:=client.Do(req);if e!=nil{return "",errors.New("model download failed")};defer response.Body.Close()
+ if response.StatusCode!=200||response.ContentLength>entry.MaxBytes||entry.exactBytes>0&&response.ContentLength>=0&&response.ContentLength!=entry.exactBytes||response.Header.Get("Content-Encoding")!=""&&response.Header.Get("Content-Encoding")!="identity"{return "",errors.New("unexpected model response")}
+ stage,e:=os.MkdirTemp(root,".model-download-");if e!=nil{return "",e}
+ success:=false;defer func(){if !success{_ = os.RemoveAll(stage)}}()
+ dest:=filepath.Join(stage,entry.filename)
+ out,e:=os.OpenFile(dest,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600);if e!=nil{return "",e}
+ h:=sha256.New()
+ n,copyErr:=io.Copy(io.MultiWriter(out,h),io.LimitReader(engineContextReader{ctx,response.Body},entry.MaxBytes+1))
+ syncErr:=out.Sync();closeErr:=out.Close()
+ if copyErr!=nil||syncErr!=nil||closeErr!=nil||n<=24||n>entry.MaxBytes||entry.exactBytes>0&&n!=entry.exactBytes||response.ContentLength>=0&&n!=response.ContentLength||hex.EncodeToString(h.Sum(nil))!=entry.digest{return "",errors.New("model length or SHA-256 mismatch")}
+ if _,e=readGGUFHeader(dest);e!=nil{return "",e}
+ if e=ctx.Err();e!=nil{return "",e}
+ // A unique directory name prevents replacing a previously downloaded model.
+ final:=filepath.Join(root,entry.ID+"-"+strings.TrimPrefix(filepath.Base(stage),".model-download-"))
+ if _,e=os.Lstat(final);!os.IsNotExist(e){return "",errors.New("model cache name collision")}
+ if e=os.Rename(stage,final);e!=nil{return "",e}
+ success=true;return filepath.Join(final,entry.filename),nil
+}
+func DownloadCatalogGGUF(ctx context.Context,id,root string)(string,error){
+ for _,entry:=range catalog{
+  if entry.ID!=id{continue}
+  transport:=http.DefaultTransport.(*http.Transport).Clone();transport.Proxy=nil;transport.DisableCompression=true;defer transport.CloseIdleConnections()
+  client:=&http.Client{Transport:transport,Timeout:29*time.Minute,CheckRedirect:func(req *http.Request,via []*http.Request)error{if len(via)>4||!allowedModelURL(req.URL){return errors.New("unapproved model redirect")};return nil}}
+  return downloadModelFile(ctx,client,entry,root)
+ }
+ return "",errors.New("unknown catalog model")
+}

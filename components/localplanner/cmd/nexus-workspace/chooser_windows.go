@@ -59,7 +59,7 @@ func(windowsStartupDialogs)engine()(engineChoice,error){
  }
 }
 func(windowsStartupDialogs)file(executable bool)(string,error){
- if !executable{return pickStartupFile("Выберите локальную модель GGUF","Модели GGUF (*.gguf)\x00*.gguf\x00\x00")}
+ if !executable{return chooseModelFile()}
  switch dialogMessage("Выберите источник llama.cpp.\n\nДа — выбрать уже установленный llama-server.exe.\nНет — установить движок (загрузить проверяемый пакет или выбрать ZIP).\nОтмена — вернуться.","NEXUS — движок",0x00010123){
  case 6:return pickStartupFile("Выберите доверенный llama-server.exe","llama-server.exe\x00llama-server.exe\x00\x00")
  case 7:
@@ -81,6 +81,32 @@ func(windowsStartupDialogs)file(executable bool)(string,error){
   return exe,nil
  case 2:return "",nil
  default:return "",errors.New("engine source dialog failed")
+ }
+}
+func chooseModelFile()(string,error){
+ switch dialogMessage("Выберите источник модели.\n\nДа — каталог Qwen (загрузка или проверка уже сохранённых весов).\nНет — выбрать собственный локальный GGUF.\nОтмена — вернуться.","NEXUS — модель",0x00010123){
+ case 6:
+  models:=localplanner.CatalogModels()
+  profile,e:=startupProfilePath();if e!=nil{return "",e}
+  root:=filepath.Join(filepath.Dir(profile),"models")
+  for _,model:=range models{
+   status:=fmt.Sprintf("%s · %s\nФайл: около %.2f ГБ (лимит %.2f ГБ)\nЛицензия: %s\n%s",model.Name,model.Quantization,model.ApproxGB,float64(model.MaxBytes)/1e9,model.License,model.MemoryNote)
+   status+="\n\nДа — проверить сохранённые веса или скачать эту модель.\nНет — следующая модель.\nОтмена — вернуться.\n\nНужен интернет, если проверенных весов нет. Загрузка может занять несколько минут; повторное использование проверяет SHA-256."
+   switch dialogMessage(status,"NEXUS — каталог моделей",0x00010123){
+   case 6:
+    ctx,cancel:=context.WithTimeout(context.Background(),30*time.Minute)
+    file,e:=localplanner.DownloadCatalogGGUF(ctx,model.ID,root);cancel()
+    if e!=nil{showStartupError("Не удалось получить модель: "+e.Error());return "",nil}
+    return file,nil
+   case 7:continue
+   case 2:return "",nil
+   default:return "",errors.New("model choice dialog failed")
+   }
+  }
+  return "",nil
+ case 7:return pickStartupFile("Выберите локальную модель GGUF","Модели GGUF (*.gguf)\x00*.gguf\x00\x00")
+ case 2:return "",nil
+ default:return "",errors.New("model source dialog failed")
  }
 }
 func pickStartupFile(title,filter string)(string,error){
