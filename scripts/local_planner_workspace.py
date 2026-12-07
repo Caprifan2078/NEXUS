@@ -50,13 +50,14 @@ class WorkspaceServer(ThreadingHTTPServer):
     daemon_threads = True
     block_on_close = False
 
-    def __init__(self, model, ollama_port=11434, timeout=120, *, generate=planner.generate_plan, discover=planner.list_local_models, benchmark=planner.benchmark_model, diagnose=planner.get_diagnostics, chat=planner.chat_model):
+    def __init__(self, model, ollama_port=11434, timeout=120, *, generate=planner.generate_plan, discover=planner.list_local_models, benchmark=planner.benchmark_model, diagnose=planner.get_diagnostics, chat=planner.chat_model, pull=planner.pull_model):
         self.token = secrets.token_hex(32)
         self.model = model
         self.ollama_port = ollama_port
         self.model_timeout = timeout
         self.generate = generate
         self.chat = chat
+        self.pull = pull
         self.discover = discover
         self.benchmark = benchmark
         self.diagnose = diagnose
@@ -107,7 +108,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         s = self.server
-        if not self.header_is("Host", s.host) or self.path not in (s.page_path + "plan", s.page_path + "models", s.page_path + "benchmark", s.page_path + "diagnostics", s.page_path + "chat"):
+        if not self.header_is("Host", s.host) or self.path not in (s.page_path + "plan", s.page_path + "models", s.page_path + "benchmark", s.page_path + "diagnostics", s.page_path + "chat", s.page_path + "pull"):
             self.error(404, "Not found")
             return
         if not self.header_is("Origin", s.origin) or not self.header_is("X-Nexus-Session", s.token):
@@ -141,7 +142,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 return
             is_benchmark = self.path == s.page_path + "benchmark"
             is_chat = self.path == s.page_path + "chat"
-            if is_chat:
+            is_pull = self.path == s.page_path + "pull"
+            if is_pull:
+                if type(obj) is not dict or set(obj) != {"model"} or type(obj["model"]) is not str or obj["model"] not in planner.PULL_CATALOG:
+                    raise ValueError("Invalid installation model")
+                model = obj["model"]
+            elif is_chat:
                 if type(obj) is not dict or set(obj) != {"model", "messages"} or not planner.is_local_model_name(obj["model"]):
                     raise ValueError("Invalid chat request")
                 model = obj["model"]
@@ -169,6 +175,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.error(429, "Модель ещё обрабатывает предыдущий запрос.")
             return
         try:
+            if is_pull:
+                s.pull(model, port=s.ollama_port)
+                self.reply(200, json.dumps({"model":model,"status":"installed"}).encode("utf-8"))
+                return
             if is_chat:
                 result = s.chat(messages, model, port=s.ollama_port, timeout=s.model_timeout)
                 if type(result) is not dict or set(result) != {"text", "truncated"} or type(result["text"]) is not str or not result["text"].strip() or len(result["text"].encode("utf-8")) > 32768 or type(result["truncated"]) is not bool:
@@ -185,7 +195,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         except planner.UnsupportedTask:
             self.error(422, "Модель не предложила поддерживаемый план.")
         except (ValueError, OSError):
-            if is_chat:
+            if is_pull:
+                self.error(502, "Не удалось подтвердить установку. Проверьте Ollama, интернет и свободное место.")
+            elif is_chat:
                 self.error(502, "Не удалось получить ответ локальной модели.")
             elif is_benchmark:
                 self.error(502, "Не удалось измерить производительность локальной модели.")
