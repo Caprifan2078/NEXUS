@@ -259,6 +259,12 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     corrupt_descriptor[descriptor.index(b"PK\x07\x08")+4]^=1
     corrupt_local=bytearray(descriptor)
     corrupt_local[14]=1
+    page.locator("nav a[href='#extract']").click()
+    page.locator("#extractFile").set_input_files({"name":"word.docx","mimeType":"application/vnd.openxmlformats-officedocument.wordprocessingml.document","buffer":descriptor})
+    expect(page.locator("#extractOutput")).to_have_value("Договор\nДоговор в таблице")
+    with page.expect_download() as d:page.locator("#extractSave").click()
+    assert Path(d.value.path()).read_bytes().decode("utf-8")=="Договор\nДоговор в таблице"
+    page.locator("nav a[href='#docsearch']").click()
     stored=docx_fixture(xml,zipfile.ZIP_STORED)
     corrupted=stored.replace("Дого".encode(),"Дега".encode(),1)
     assert corrupted!=stored and len(corrupted)==len(stored)
