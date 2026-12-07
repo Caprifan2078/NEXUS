@@ -27,6 +27,9 @@ func resumeModelTransfer(ctx context.Context,client *http.Client,entry catalogEn
  req.Header.Set("Accept-Encoding","identity")
  req.Header.Set("Range",fmt.Sprintf("bytes=%d-",offset));req.Header.Set("If-Range",tag)
  res,e:=client.Do(req);if e!=nil{return 0,modelConnectionError(e)};defer res.Body.Close()
+ // A temporary HTTP failure says nothing about the previously verified
+ // representation. Do not append its body or discard the saved prefix.
+ if res.StatusCode==http.StatusRequestTimeout||res.StatusCode==http.StatusTooManyRequests||res.StatusCode>=500&&res.StatusCode<=599{return 0,fmt.Errorf("temporary model range HTTP status %d",res.StatusCode)}
  expected:=total-offset
  ranges:=res.Header.Values("Content-Range")
  if res.StatusCode!=http.StatusPartialContent||strongModelETag(res.Header)!=tag||len(ranges)!=1||ranges[0]!=fmt.Sprintf("bytes %d-%d/%d",offset,total-1,total)||res.ContentLength>=0&&res.ContentLength!=expected||res.Header.Get("Content-Encoding")!=""&&res.Header.Get("Content-Encoding")!="identity"{return 0,errUnverifiedModelRange}
