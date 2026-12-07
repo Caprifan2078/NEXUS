@@ -586,11 +586,28 @@
   chatInput.value=value;updateChatControls();chatInput.focus();
  };
  function chatRequest(draft=chatInput.value){
-  let messages=(recentContext.checked?history.slice(-14):history).map(({role,content})=>({role,content})).concat({role:'user',content:draft});
-  const body={model:model.value,messages};
-  if(recentContext.checked){
-   // Drop only complete oldest user/assistant pairs, never the current draft.
-   while(body.messages.length>1&&!chatFits(body))body.messages=body.messages.slice(2);
+  const current={role:'user',content:draft};
+  if(!recentContext.checked)return {model:model.value,messages:history.map(({role,content})=>({role,content})).concat(current)};
+  // A valid history consists of complete user/assistant pairs. Grow the
+  // newest suffix backwards, stopping at the first pair that cannot fit.
+  const tail=history.slice(-14);
+  // A short conversation usually fits in one pass; avoid per-pair serialization.
+  if(draft.length+tail.reduce((n,m)=>n+m.content.length,0)<=2048){
+   const candidate={model:model.value,messages:tail.map(({role,content})=>({role,content})).concat(current)};
+   if(chatFits(candidate))return candidate;
+  }
+  const body={model:model.value,messages:[current]};
+  let textBytes=byteLength(draft);
+  if(textBytes>8192)return body;
+  let wireBytes=byteLength(JSON.stringify(body));
+  if(wireBytes>16384)return body;
+  for(let i=history.length-2;i>=Math.max(0,history.length-14);i-=2){
+   const user={role:history[i].role,content:history[i].content},assistant={role:history[i+1].role,content:history[i+1].content};
+   const pairBytes=byteLength(user.content)+byteLength(assistant.content);
+   if(textBytes+pairBytes>8192)break;
+   const pairWire=byteLength(JSON.stringify(user))+byteLength(JSON.stringify(assistant))+2;
+   if(wireBytes+pairWire>16384)break;
+   body.messages.unshift(user,assistant);textBytes+=pairBytes;wireBytes+=pairWire;
   }
   return body;
  }
