@@ -16,14 +16,47 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
-    assert page.locator("#home .home-grid a").count()==9
+    assert page.locator("#home .home-grid a").count()==11
     expect(page.locator("#homeAiDescription")).to_contain_text("В автономном HTML ИИ недоступен")
     page.locator("#toolSearch").fill("дубликаты")
     assert page.locator(".home-grid a:visible").count()==1
     page.locator("#toolSearch").fill("несуществующий инструмент")
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==9
+    assert page.locator(".home-grid a:visible").count()==11
+    page.locator("#home a[href='#jsonview']").click()
+    expect(page.locator("#jsonview")).to_be_visible()
+    raw=r'{"id":9007199254740993,"id":1e+999,"text":"a \" b","a":[],"b":{}}'
+    page.locator("#jsonInput").fill(raw)
+    page.locator("#jsonPretty").click()
+    expect(page.locator("#jsonSave")).to_be_enabled()
+    assert "9007199254740993" in page.locator("#jsonOutput").input_value()
+    assert page.locator("#jsonOutput").input_value().count('"id"')==2
+    page.locator("#jsonInput").fill(page.locator("#jsonOutput").input_value())
+    page.locator("#jsonCompact").click()
+    expect(page.locator("#jsonOutput")).to_have_value(raw)
+    with page.expect_download() as d:page.locator("#jsonSave").click()
+    assert Path(d.value.path()).read_text(encoding="utf-8")==raw
+    page.locator("#jsonInput").fill("{bad")
+    page.locator("#jsonPretty").click()
+    expect(page.locator("#jsonSave")).to_be_disabled()
+    expect(page.locator("#jsonStatus")).to_contain_text("JSON не обработан")
+    page.locator("#jsonInput").fill("["*129+"0"+"]"*129)
+    page.locator("#jsonPretty").click()
+    expect(page.locator("#jsonStatus")).to_contain_text("вложенность")
+    page.locator("nav a[href='#extract']").click()
+    page.locator("#extractFile").set_input_files({"name":"test.txt","mimeType":"text/plain","buffer":"Привет 🦔".encode("utf-8")})
+    expect(page.locator("#extractOutput")).to_have_value("Привет 🦔")
+    with page.expect_download() as d:page.locator("#extractSave").click()
+    assert Path(d.value.path()).read_bytes()=="Привет 🦔".encode("utf-8")
+    page.locator("#extractEdit").click()
+    expect(page.locator("#textToolsInput")).to_have_value("Привет 🦔")
+    page.locator("nav a[href='#extract']").click()
+    page.locator("#extractFile").set_input_files({"name":"bad.docx","mimeType":"application/octet-stream","buffer":b"bad"})
+    expect(page.locator("#extractStatus")).to_contain_text("Не удалось открыть")
+    expect(page.locator("#extractOutput")).to_have_value("")
+    expect(page.locator("#extractSave")).to_be_disabled()
+    page.locator("nav a[href='#home']").click()
     page.locator("#home a[href='#texttools']").click()
     expect(page.locator("#texttools")).to_be_visible()
     source=page.locator("#textToolsInput")
@@ -748,7 +781,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         page.evaluate("()=>{File.prototype.arrayBuffer=window.originalPlanRead;delete window.originalPlanRead;delete window.finishPlanRead}")
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","audit","texttools"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","audit","texttools","extract","jsonview"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
