@@ -53,10 +53,10 @@ func(c *LlamaClient)Benchmark(ctx context.Context,model string)(BenchmarkResult,
  output,e:=benchmarkMetric(timing,"predicted_n");if e!=nil{return BenchmarkResult{},e}
  promptMs,e:=llamaTiming(timing,"prompt_ms");if e!=nil{return BenchmarkResult{},e}
  outputMs,e:=llamaTiming(timing,"predicted_ms");if e!=nil{return BenchmarkResult{},e}
- if prompt<=0||output<8||output>128||outputMs<=0||wall<=0{return BenchmarkResult{},errors.New("benchmark produced too few tokens or invalid timings")}
+ if prompt<=0||output<8||output>128||outputMs<=0||wall<0{return BenchmarkResult{},errors.New("benchmark produced too few tokens or invalid timings")}
  speed:=float64(output)*1000/outputMs
  if math.IsNaN(speed)||math.IsInf(speed,0)||speed<=0{return BenchmarkResult{},errors.New("invalid benchmark speed")}
- return BenchmarkResult{Model:model,TotalDurationMs:wall,LoadDurationUnavailable:true,PromptTokens:prompt,PromptEvalDurationMs:promptMs,OutputTokens:output,GenerationDurationMs:outputMs,TokensPerSecond:speed,Note:"llama.cpp: время загрузки неизвестно; скорость по timings, полное время — измерение запроса."},nil
+ return BenchmarkResult{Model:model,TotalDurationMs:wall,LoadDurationUnavailable:true,PromptTokens:prompt,PromptEvalDurationMs:promptMs,OutputTokens:output,GenerationDurationMs:outputMs,TokensPerSecond:speed,Note:"llama.cpp: время загрузки неизвестно; скорость по timings, полное время — измерение запроса (0 мс возможно при ограниченной точности системного таймера)."},nil
 }
 func llamaTiming(values map[string]any,name string)(float64,error){
  v,ok:=values[name].(json.Number);if !ok{return 0,errors.New("missing timing: "+name)}

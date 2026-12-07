@@ -9,7 +9,7 @@
 - 9b6b1ec mobile navigation: 10/10 active checks, run 47754532528.
 - Real Windows CPU GGUF smoke: run 47754527150, PASS; actual engine b12894 and Stories260K weights, not a general model quality benchmark.
 - 4862d8e engine benchmark: 10/10 active checks, run 47754990736; tiny real smoke 47754986203 PASS.
-- Real Qwen catalog test 47754986427 failed before inference: connection error. This commit expands the exact CDN allowlist per official Hugging Face documentation, improves redacted diagnostics and adds redirect regression tests. Retest pending; do not claim Qwen inference or accuracy until verified.
+- Real Qwen catalog test 47754986427 failed before inference: connection error. This commit expands the exact CDN allowlist per official Hugging Face documentation, improves redacted diagnostics and adds redirect regression tests. Retest 47755616558 PASS: actual pinned Qwen2.5 0.5B Q4_K_M, 491400032 bytes, independent SHA-256 verified, download 3.197 s, cache 0.842 s, startup 0.758 s, generation 41.681 tokens/s, 96 output tokens. RU 3/4, EN 3/4 (small exact suite, not a general quality measure). PR run 47755622807 passed all 10 active checks; parallel push run 47755616585 exposed a Windows timer-resolution flake in TestLlamaBenchmarkTimings. This follow-up accepts measured zero wall duration while still requiring positive engine generation time; retest pending.
 
 ## Limitations
 - Full Flow source archive unavailable: two import-dependent CI jobs skipped. Workspace is a separate working component, not a complete Flow release.
@@ -17,6 +17,6 @@
 - Preserve SHA-256 pins, path restrictions, and existing verified copies. Do not merge main or publish a release without authorization.
 
 ## Next priorities
-1. Verify real Qwen download, cache reuse, inference and RU/EN sample scores.
+1. Confirm the Windows timer-resolution regression fix in CI; extend independent quality evaluation to more models.
 2. Add progress/cancel and resumable model downloads; opt-in persistent chat history.
 3. Evaluate larger models and real BGE-M3 retrieval against independent datasets.

@@ -32,7 +32,7 @@ func TestLlamaBenchmarkTimings(t *testing.T){
    client:=&LlamaClient{transport:c}
    result,e:=client.Benchmark(context.Background(),"local-gguf")
    if (e==nil)!=(mode=="ok"){t.Fatal(mode,e)}
-   if mode=="ok"&&(result.TokensPerSecond!=120||!result.LoadDurationUnavailable||result.PromptEvalDurationMs!=40.5||result.TotalDurationMs<=0){t.Fatal(result)}
+   if mode=="ok"&&(result.TokensPerSecond!=120||!result.LoadDurationUnavailable||result.PromptEvalDurationMs!=40.5||result.TotalDurationMs<0){t.Fatal(result)}
   })
  }
 }
