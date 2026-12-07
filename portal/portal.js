@@ -306,16 +306,35 @@
   return docs;
  }
  function kbTokens(s){return s.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]}
- async function kbBuild(docs,job){
+ async function kbBuild(docs,job,previousDocs=[],previousIndex=[]){
   const index=[];let deadline=performance.now()+12;
+  // Reuse only exact, previously committed documents. Remap positions when
+  // a document moves; never modify the old index during a transaction.
+  const groups=new Map();
+  for(const part of previousIndex){
+   if(!groups.has(part.doc))groups.set(part.doc,[]);
+   groups.get(part.doc).push(part);
+  }
   for(let doc=0;doc<docs.length;doc++){
+   if(job.cancelled)return null;
    const text=docs[doc].text;
+   const prior=previousDocs.findIndex(d=>d.name===docs[doc].name&&d.text===text);
+   if(prior>=0){
+    for(const part of groups.get(prior)||[]){
+     if(job.cancelled)return null;
+     index.push(prior===doc?part:{...part,doc});
+     if(index.length>KB_PARTS)throw Error('Слишком много фрагментов.');
+     if(performance.now()>=deadline){await new Promise(r=>setTimeout(r,0));deadline=performance.now()+12}
+    }
+    continue;
+   }
    for(let start=0;start<text.length;){
     if(job.cancelled)return null;
     let end=Math.min(start+1200,text.length);
     if(end<text.length){
-     const boundary=text.lastIndexOf(' ',end);
-     if(boundary>start+800)end=boundary+1;
+     // Only spaces after start+800 can affect the chosen boundary.
+     const boundary=text.slice(start+801,end+1).lastIndexOf(' ');
+     if(boundary>=0)end=start+802+boundary;
      if(/[\uDC00-\uDFFF]/.test(text[end]))end--;
     }
     const snippet=text.slice(start,end),tokens=kbTokens(snippet);
@@ -355,7 +374,7 @@
   try{
    const next=await produce(job);if(!next||job.cancelled)return;
    const docs=kbValidate({schema:'nexus-knowledge-v1',documents:next.docs});
-   const index=await kbBuild(docs,job);if(!index||job.cancelled)return;
+   const index=await kbBuild(docs,job,kbDocs,kbIndex);if(!index||job.cancelled)return;
    kbDocs=docs;kbIndex=index;kbVectors=null;kbSemanticStatus.textContent=index.length>128?'Для смыслового индекса оставьте не более 128 фрагментов.':'Индекс не построен.';kbRender();
    if(next.note)kbStatus.textContent+=' '+next.note;
   }catch(e){kbStatus.textContent='База не изменена: '+String(e.message||e)}
