@@ -220,8 +220,8 @@
  const chatModel=$('chatModel'),chatInput=$('chatInput'),chatSend=$('chatSend'),chatCancel=$('chatCancel'),chatNew=$('chatNew'),chatExport=$('chatExport'),chatRefresh=$('chatRefresh'),chatStatus=$('chatStatus'),chatTranscript=$('chatTranscript'),chatContext=$('chatContext');
  let history=[],historyBytes=0,chatController=null,chatRestoring=false;
  const chatRestore=$('chatRestore'),chatBackupStatus=$('chatBackupStatus');
- const localStore=$('chatLocalStore'),localSave=$('chatLocalSave'),localRefresh=$('chatLocalRefresh'),localItems=$('chatLocalItems'),localLoad=$('chatLocalLoad'),localStatus=$('chatLocalStatus');
- let localAvailable=false,localBusy=false;
+ const localStore=$('chatLocalStore'),localSave=$('chatLocalSave'),localRefresh=$('chatLocalRefresh'),localItems=$('chatLocalItems'),localLoad=$('chatLocalLoad'),localRemove=$('chatLocalRemove'),localStatus=$('chatLocalStatus');
+ let localAvailable=false,localBusy=false,localLoaded=false;
  async function localChatRequest(path,value){
   const response=await fetch('./chat-store-'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:JSON.stringify(value),credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(30000)});
   if(!response.ok){let detail={};try{detail=await response.json()}catch(_){}throw Error(detail.error||'Хранилище недоступно.')}
@@ -229,16 +229,17 @@
  }
  async function refreshLocalChats(){
   const data=await localChatRequest('list',{});
-  if(!Array.isArray(data.items)||data.items.length>20||!data.items.every(x=>x&&/^[a-f0-9]{32}$/.test(x.id)&&typeof x.savedAt==='string'&&Number.isFinite(Date.parse(x.savedAt))&&Number.isInteger(x.messages)&&x.messages>=0&&x.messages<=200))throw Error('Некорректный список снимков.');
+  if(!Array.isArray(data.items)||data.items.length>20||!data.items.every(x=>x&&/^[a-f0-9]{32}$/.test(x.id)&&typeof x.savedAt==='string'&&Number.isFinite(Date.parse(x.savedAt))&&Number.isInteger(x.messages)&&x.messages>=0&&x.messages<=200&&typeof x.damaged==='boolean'))throw Error('Некорректный список снимков.');
   const selected=localItems.value;
-  localItems.replaceChildren(...data.items.map(x=>new Option(new Date(x.savedAt).toLocaleString('ru-RU')+' · '+x.messages+' сообщений',x.id)));
+  localItems.replaceChildren(...data.items.map(x=>{const option=new Option(new Date(x.savedAt).toLocaleString('ru-RU')+' · '+(x.damaged?'повреждён':x.messages+' сообщений'),x.id);option.dataset.damaged=String(x.damaged);return option}));
   if(data.items.some(x=>x.id===selected))localItems.value=selected;
-  localAvailable=true;localStore.hidden=false;localStatus.textContent='Снимков: '+data.items.length+' из 20.';
+  localAvailable=localLoaded=true;localStore.hidden=false;localStatus.textContent='Снимков: '+data.items.length+' из 20. Повреждённых: '+data.items.filter(x=>x.damaged).length+'.';
  }
  function localChatControls(){
-  localSave.disabled=!localAvailable||localBusy||!!active||discovering||(!history.length&&!chatInput.value)||localItems.options.length>=20;
+  localSave.disabled=!localAvailable||!localLoaded||localBusy||!!active||discovering||(!history.length&&!chatInput.value)||localItems.options.length>=20;
   localRefresh.disabled=localBusy||!!active||discovering;
-  localLoad.disabled=!localAvailable||localBusy||!!active||discovering||!localItems.value;
+  localLoad.disabled=!localAvailable||localBusy||!!active||discovering||!localItems.value||localItems.selectedOptions[0]?.dataset.damaged==='true';
+  localRemove.disabled=!localAvailable||localBusy||!!active||discovering||!localItems.value;
   localItems.disabled=localBusy||!!active||discovering;
  }
  async function localOperation(action){
@@ -248,6 +249,7 @@
   finally{if(active===controller){active=null;localBusy=chatRestoring=false;controls()}}
  }
  localRefresh.onclick=()=>localOperation(refreshLocalChats);
+ localStore.addEventListener('toggle',()=>{if(localStore.open&&localAvailable&&!localLoaded&&!active&&!discovering)localOperation(refreshLocalChats)});
  localItems.onchange=localChatControls;
  localSave.onclick=()=>localOperation(async()=>{
   if(!history.length&&!chatInput.value)return;
@@ -257,6 +259,11 @@
   const result=await localChatRequest('save',value);
   if(!result||!(/^[a-f0-9]{32}$/).test(result.id))throw Error('Сохранение не подтверждено.');
   try{await refreshLocalChats();localItems.value=result.id;localStatus.textContent='Снимок сохранён на компьютере. Предыдущие снимки не изменены.'}catch(_){localStatus.textContent='Снимок сохранён, но список не обновился. Нажмите «Обновить список».'}
+ });
+ localRemove.onclick=()=>localOperation(async()=>{
+  const id=localItems.value;if(!id||!window.confirm('Удалить выбранный сохранённый снимок? Текущий диалог не изменится.'))return;
+  const result=await localChatRequest('remove',{id});if(result.removed!==true)throw Error('Удаление не подтверждено.');
+  try{await refreshLocalChats();localStatus.textContent='Снимок удалён. Текущий диалог не изменён.'}catch(_){localStatus.textContent='Снимок удалён, но список не обновился.'}
  });
  localLoad.onclick=()=>localOperation(async()=>{
   const id=localItems.value;if(!id)return;
@@ -803,6 +810,7 @@
   try{
    const r=await fetch('./engine',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:'{}',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(3000)});
    const engine=r.ok?await r.json():null;
+   if(engine?.chatStore===true){localAvailable=true;localStore.hidden=false;localStatus.textContent='Откройте раздел или обновите список.';}
    if(engine?.engine==='llama.cpp'){
     llamaMode=true;$('chatSetup').hidden=true;$('chatEngineInfo').hidden=false;
     $('chatEngineInfo').textContent=(engine.managed===true?'Движок: llama.cpp · управляемый локальный GGUF. Сервер запущен NEXUS. ':'Движок: llama.cpp. Запустите локальный llama-server с GGUF и коротким alias. ')+'Доступны чат, анализ документов и измерение скорости. Автоматизация, установка через Ollama и эмбеддинги пока недоступны.';
@@ -810,8 +818,8 @@
     status.textContent='Автоматизация с ИИ доступна только в режиме Ollama. Обычная проверка файлов работает.';
    }
   }catch(_){}
-  try{await refreshLocalChats()}catch(_){}
-  controls();renderComparison();discover();
+  controls();renderComparison();await discover();
+  if(localStore.open&&localAvailable&&!localLoaded&&!active)await localOperation(refreshLocalChats);
  }
  controls();initializeEngine();
  editor.addEventListener('input',()=>editorRevision++);

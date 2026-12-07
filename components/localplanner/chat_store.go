@@ -24,6 +24,7 @@ type ChatSnapshot struct{
  ID string `json:"id"`
  SavedAt time.Time `json:"savedAt"`
  Messages int `json:"messages"`
+ Damaged bool `json:"damaged"`
 }
 type ChatStore struct{root string;mu sync.Mutex}
 func NewChatStore(root string)*ChatStore{return &ChatStore{root:root}}
@@ -86,11 +87,28 @@ func(s *ChatStore)List()([]ChatSnapshot,error){
  s.mu.Lock();defer s.mu.Unlock()
  ids,e:=s.inventory();if e!=nil{return nil,e}
  items:=[]ChatSnapshot{}
- for _,id:=range ids{_,item,e:=s.read(id);if e==nil{items=append(items,item)}}
+ for _,id:=range ids{
+  _,item,e:=s.read(id)
+  if e!=nil{
+   item=ChatSnapshot{ID:id,Damaged:true}
+   if info,err:=os.Lstat(filepath.Join(s.root,id+".json"));err==nil{item.SavedAt=info.ModTime().UTC()}
+  }
+  items=append(items,item)
+ }
  sort.Slice(items,func(i,j int)bool{if items[i].SavedAt.Equal(items[j].SavedAt){return items[i].ID>items[j].ID};return items[i].SavedAt.After(items[j].SavedAt)})
  return items,nil
 }
 func(s *ChatStore)Load(id string)([]byte,error){s.mu.Lock();defer s.mu.Unlock();raw,_,e:=s.read(id);return raw,e}
+// Remove is explicit, never invoked by saving or opening a snapshot.
+func(s *ChatStore)Remove(id string)error{
+ s.mu.Lock();defer s.mu.Unlock()
+ if !validSnapshotID(id){return errors.New("invalid snapshot id")}
+ if e:=s.directory(false);e!=nil{return e}
+ name:=filepath.Join(s.root,id+".json")
+ info,e:=os.Lstat(name);if e!=nil{return e}
+ if !info.Mode().IsRegular(){return errors.New("not a regular snapshot file")}
+ return os.Remove(name)
+}
 func(s *ChatStore)Save(raw []byte)(ChatSnapshot,error){
  s.mu.Lock();defer s.mu.Unlock()
  var item ChatSnapshot

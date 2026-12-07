@@ -26,10 +26,18 @@ func TestChatStoreRoundTrip(t *testing.T){
  if _,e=s.Load("../outside");e==nil{t.Fatal("path traversal accepted")}
  if e=os.WriteFile(filepath.Join(root,first.ID+".json"),[]byte("corrupt"),0600);e!=nil{t.Fatal(e)}
  if _,e=s.Load(first.ID);e==nil{t.Fatal("corrupt data accepted")}
+ items,e=s.List();if e!=nil||len(items)!=2{t.Fatal(items,e)}
+ found:=false;for _,item:=range items{if item.ID==first.ID&&item.Damaged{found=true}};if !found{t.Fatal("damaged snapshot hidden")}
  raw,e:=s.Load(second.ID);if e!=nil||string(raw)!=storedFixture{t.Fatal("other snapshot damaged",e)}
  for i:=2;i<maxChatSnapshots;i++{if _,e=s.Save([]byte(storedFixture));e!=nil{t.Fatal(e)}}
  if _,e=s.Save([]byte(storedFixture));e==nil{t.Fatal("limit not enforced")}
  entries,e:=os.ReadDir(root);if e!=nil||len(entries)!=maxChatSnapshots{t.Fatal(entries,e)}
+ if e=s.Remove(first.ID);e!=nil{t.Fatal(e)}
+ if _,e=s.Save([]byte(storedFixture));e!=nil{t.Fatal("capacity not recovered",e)}
+ if _,e=s.Load(second.ID);e!=nil{t.Fatal("other snapshot lost",e)}
+ if e=s.Remove("../outside");e==nil{t.Fatal("unsafe removal")}
+ if e=os.WriteFile(filepath.Join(root,".snapshot-crash"),[]byte("partial"),0600);e!=nil{t.Fatal(e)}
+ items,e=NewChatStore(root).List();if e!=nil||len(items)!=20{t.Fatal("unfinished write exposed",items,e)}
 }
 func TestChatStoreHTTP(t *testing.T){
  store:=NewChatStore(filepath.Join(t.TempDir(),"chats"))
@@ -50,4 +58,8 @@ func TestChatStoreHTTP(t *testing.T){
  if code,b:=post("save",storedFixture,token);code!=200{t.Fatal(code,b)}
  items,e:=store.List();if e!=nil||len(items)!=1{t.Fatal(e)}
  if code,b:=post("load","{\"id\":\""+items[0].ID+"\"}",token);code!=200||!strings.Contains(b,"черновик"){t.Fatal(code,b)}
+ body:="{\"id\":\""+items[0].ID+"\"}"
+ if code,_:=post("remove",body,"wrong");code!=403{t.Fatal(code)}
+ if code,_:=post("remove",body,token);code!=200{t.Fatal(code)}
+ if code,_:=post("load",body,token);code!=422{t.Fatal(code)}
 }

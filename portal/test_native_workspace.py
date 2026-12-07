@@ -397,6 +397,7 @@ with tempfile.TemporaryDirectory() as chatdir, ThreadingHTTPServer(("127.0.0.1",
                     expect(page.locator("#chatModel")).to_have_value("local-gguf")
                     page.locator("#chatLocalStore > summary").click()
                     expect(page.locator("#chatLocalRefresh")).to_be_enabled()
+                    expect(page.locator("#chatLocalStatus")).to_contain_text("Снимков:")
                     if phase=="save":
                         page.locator("#chatInput").fill("Сохраняемый вопрос")
                         page.locator("#chatSend").click()
@@ -423,6 +424,15 @@ with tempfile.TemporaryDirectory() as chatdir, ThreadingHTTPServer(("127.0.0.1",
                         expect(page.locator("#chatTranscript")).to_contain_text("Сохраняемый вопрос")
                         expect(page.locator("#chatInput")).to_have_value("Черновик после перезапуска")
                         assert len(llama_calls)==before
+                        page.once("dialog",lambda d:d.dismiss())
+                        page.locator("#chatLocalRemove").click()
+                        expect(page.locator("#chatLocalItems option")).to_have_count(1)
+                        page.once("dialog",lambda d:d.accept())
+                        page.locator("#chatLocalRemove").click()
+                        expect(page.locator("#chatLocalStatus")).to_contain_text("Снимок удалён")
+                        expect(page.locator("#chatLocalItems option")).to_have_count(0)
+                        expect(page.locator("#chatInput")).to_have_value("Черновик после перезапуска")
+                        assert not list(Path(chatdir).glob("*.json"))
                     assert not errors,errors
                     browser.close()
             finally:

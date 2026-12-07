@@ -59,7 +59,7 @@ func NewWorkspaceWithStore(html []byte,backend Backend,preferred string,timeout 
   fail:=func(status int,msg string){send(status,map[string]string{"error":msg})}
   if r.Host!=host||r.URL.RawQuery!=""||r.URL.RawPath!=""||r.URL.ForceQuery{fail(404,"Not found");return}
   if r.Method=="GET"&&r.URL.Path==path{w.Header().Set("Content-Type","text/html; charset=utf-8");_,_=w.Write(page);return}
-  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"benchmark"&&r.URL.Path!=path+"plan"&&r.URL.Path!=path+"chat"&&r.URL.Path!=path+"pull"&&r.URL.Path!=path+"pdf-status"&&r.URL.Path!=path+"pdf-text"&&r.URL.Path!=path+"ocr-status"&&r.URL.Path!=path+"ocr-text"&&r.URL.Path!=path+"embed"&&r.URL.Path!=path+"embed-status"&&r.URL.Path!=path+"engine"&&r.URL.Path!=path+"chat-store-list"&&r.URL.Path!=path+"chat-store-save"&&r.URL.Path!=path+"chat-store-load"){fail(404,"Not found");return}
+  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"benchmark"&&r.URL.Path!=path+"plan"&&r.URL.Path!=path+"chat"&&r.URL.Path!=path+"pull"&&r.URL.Path!=path+"pdf-status"&&r.URL.Path!=path+"pdf-text"&&r.URL.Path!=path+"ocr-status"&&r.URL.Path!=path+"ocr-text"&&r.URL.Path!=path+"embed"&&r.URL.Path!=path+"embed-status"&&r.URL.Path!=path+"engine"&&r.URL.Path!=path+"chat-store-list"&&r.URL.Path!=path+"chat-store-save"&&r.URL.Path!=path+"chat-store-load"&&r.URL.Path!=path+"chat-store-remove"){fail(404,"Not found");return}
   header:=func(k,v string)bool{a:=r.Header.Values(k);return len(a)==1&&subtle.ConstantTimeCompare([]byte(a[0]),[]byte(v))==1}
   if !header("Origin",origin)||!header("X-Nexus-Session",token){fail(403,"Invalid local session");return}
   if r.URL.Path==path+"ocr-text"{
@@ -99,6 +99,10 @@ func NewWorkspaceWithStore(html []byte,backend Backend,preferred string,timeout 
    case path+"chat-store-list":
     if _,ok:=object(value);!ok{fail(400,"Invalid request");return}
     items,e:=store.List();if e!=nil{fail(503,"Локальное хранилище недоступно.");return};send(200,map[string]any{"items":items})
+   case path+"chat-store-remove":
+    m,ok:=object(value,"id");if !ok{fail(400,"Invalid request");return}
+    id,ok:=m["id"].(string);if !ok||!validSnapshotID(id){fail(400,"Invalid snapshot ID");return}
+    if e:=store.Remove(id);e!=nil{fail(409,"Не удалось удалить снимок.");return};send(200,map[string]bool{"removed":true})
    case path+"chat-store-load":
     m,ok:=object(value,"id");if !ok{fail(400,"Invalid request");return}
     id,ok:=m["id"].(string);if !ok||!validSnapshotID(id){fail(400,"Invalid snapshot ID");return}
@@ -121,7 +125,7 @@ func NewWorkspaceWithStore(html []byte,backend Backend,preferred string,timeout 
   if r.URL.Path==path+"engine"{
    if _,ok:=object(value);!ok{fail(400,"Invalid request");return}
    engine:="ollama";managed:=false;if llama,ok:=backend.(*LlamaClient);ok{engine="llama.cpp";managed=llama.managedDone!=nil}
-   send(200,map[string]any{"engine":engine,"managed":managed});return
+   send(200,map[string]any{"engine":engine,"managed":managed,"chatStore":store!=nil});return
   }
   if r.URL.Path==path+"embed-status"{
    if _,ok:=object(value);!ok{fail(400,"Invalid request");return}
