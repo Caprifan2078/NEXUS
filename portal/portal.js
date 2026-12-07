@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','audit','texttools'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','audit','texttools','extract','jsonview'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -37,6 +37,63 @@
  };
  $('textToolsSave').onclick=()=>{if(textResult!==null)download(new Blob([textResult],{type:'text/plain;charset=utf-8'}),'nexus-text.txt')};
  updateTextStats();
+ const extractFile=$('extractFile'),extractOutput=$('extractOutput');
+ let extractRevision=0,extracted=null;
+ extractFile.addEventListener('change',async()=>{
+  const revision=++extractRevision,file=extractFile.files[0];
+  extracted=null;extractOutput.value='';$('extractSave').disabled=$('extractEdit').disabled=true;
+  if(!file){$('extractStatus').textContent='Выберите документ.';return}
+  $('extractStatus').textContent='Чтение документа…';
+  try{
+   if(file.size>1024*1024)throw Error('Лимит файла: 1 МиБ.');
+   const bytes=await file.arrayBuffer();
+   if(revision!==extractRevision)return;
+   if(bytes.byteLength!==file.size)throw Error('Размер файла изменился.');
+   const text=/\.docx$/i.test(file.name)?await readNexusDocx(bytes):new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+   if(revision!==extractRevision)return;
+   if(text.includes('\0'))throw Error('Двоичные данные не поддерживаются.');
+   extracted=text;extractOutput.value=text;$('extractSave').disabled=false;$('extractEdit').disabled=text.length>100000;
+   $('extractStatus').textContent='Текст извлечён: '+new TextEncoder().encode(text).length+' байт UTF-8.'+(text.length>100000?' Для редактора слишком большой; доступен экспорт TXT.':'');
+  }catch(e){if(revision===extractRevision)$('extractStatus').textContent='Не удалось открыть: '+String(e.message||e)}
+ });
+ $('extractSave').onclick=()=>{if(extracted!==null)download(new Blob([extracted],{type:'text/plain;charset=utf-8'}),'nexus-document.txt')};
+ $('extractEdit').onclick=()=>{
+  if(extracted===null||extracted.length>100000)return;
+  if(textInput.value&&textInput.value!==extracted&&!window.confirm('Заменить текущий текст в редакторе извлечённым?'))return;
+  textInput.value=extracted;updateTextStats();location.hash='texttools';navigate();textInput.focus();
+ };
+ const jsonInput=$('jsonInput'),jsonOutput=$('jsonOutput');let jsonResult=null;
+ function clearJson(){jsonResult=null;jsonOutput.value='';$('jsonSave').disabled=true;$('jsonStatus').textContent=''}
+ jsonInput.addEventListener('input',clearJson);
+ function formatJson(pretty){
+  clearJson();
+  try{
+   const source=jsonInput.value;
+   if(source.length>100000)throw Error('Лимит JSON: 100 000 символов.');
+   JSON.parse(source); // syntax check only: never serialize the parsed numbers or keys.
+   let depth=0,inString=false,escaped=false,out=[],size=0;
+   const emit=value=>{size+=value.length;if(size>2*1024*1024)throw Error('Результат превышает 2 МиБ символов.');out.push(value)};
+   const newline=()=>{if(pretty)emit('\n'+'  '.repeat(depth))};
+   for(let i=0;i<source.length;i++){
+    const ch=source[i];
+    if(inString){emit(ch);if(escaped)escaped=false;else if(ch==='\\')escaped=true;else if(ch==='"')inString=false;continue}
+    if(/[ \t\r\n]/.test(ch))continue;
+    if(ch==='"'){inString=true;emit(ch);continue}
+    if(ch==='{'||ch==='['){
+     emit(ch);depth++;if(depth>128)throw Error('Слишком глубокая вложенность JSON (более 128).');
+     if(!/^[ \t\r\n]*[\]}]/.test(source.slice(i+1)))newline();
+    }else if(ch==='}'||ch===']'){
+     depth--;const prev=out[out.length-1];
+     if(prev!=='{'&&prev!=='[')newline();emit(ch);
+    }else if(ch===','){emit(ch);newline()}
+    else if(ch===':')emit(pretty?': ':':');
+    else emit(ch);
+   }
+   jsonResult=out.join('');jsonOutput.value=jsonResult;$('jsonSave').disabled=false;$('jsonStatus').textContent='Синтаксис корректен. Значения сохранены без преобразования.';
+  }catch(e){$('jsonStatus').textContent='JSON не обработан: '+String(e.message||e)}
+ }
+ $('jsonPretty').onclick=()=>formatJson(true);$('jsonCompact').onclick=()=>formatJson(false);
+ $('jsonSave').onclick=()=>{if(jsonResult!==null)download(new Blob([jsonResult],{type:'application/json'}),'nexus-formatted.json')};
  let notebook={version:1,notes:[]},noteId=null,noteDirty=false,bookDirty=false,noteBusy=false,backupPending=false;
  const noteMsg=s=>$('noteStatus').textContent=s;
  function noteControls(){
