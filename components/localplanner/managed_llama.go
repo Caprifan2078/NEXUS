@@ -5,7 +5,6 @@ import (
  "crypto/rand"
  "encoding/hex"
  "errors"
- "io"
  "net"
  "net/http"
  "os"
@@ -32,19 +31,26 @@ func managedPaths(executable,model string)(string,string,error){
  base:=strings.ToLower(filepath.Base(exe));if base!="llama-server"&&base!="llama-server.exe"{return "","",errors.New("select a trusted llama-server executable")}
  for _,p:=range []string{exe,gguf}{info,e:=os.Stat(p);if e!=nil||!info.Mode().IsRegular(){return "","",errors.New("local regular files required")}}
  if !strings.EqualFold(filepath.Ext(gguf),".gguf"){return "","",errors.New("select a GGUF file")}
- f,e:=os.Open(gguf);if e!=nil{return "","",errors.New("cannot open GGUF")}
- defer f.Close()
- var magic [4]byte
- if _,e=io.ReadFull(f,magic[:]);e!=nil||string(magic[:])!="GGUF"{return "","",errors.New("invalid GGUF signature")}
+ if _,e:=readGGUFHeader(gguf);e!=nil{return "","",e}
  return exe,gguf,nil
 }
-// InspectManagedGGUF is a lightweight preflight, not a model parser or RAM estimate.
-type ManagedGGUFInfo struct{Executable,Model string; SizeBytes int64}
+// InspectManagedGGUF reads only the fixed header and reports a conservative
+// file-size versus available physical memory heuristic, not runtime RAM usage.
+type ManagedGGUFInfo struct{
+ Executable,Model string
+ SizeBytes int64
+ Version uint32
+ Tensors,Metadata uint64
+ MemoryTotal,MemoryAvailable uint64
+ MemoryKnown bool
+ Fit string
+}
 func InspectManagedGGUF(executable,model string)(ManagedGGUFInfo,error){
  exe,gguf,e:=managedPaths(executable,model);if e!=nil{return ManagedGGUFInfo{},e}
  if strings.ContainsAny(exe,"\r\n\t\x00")||strings.ContainsAny(gguf,"\r\n\t\x00"){return ManagedGGUFInfo{},errors.New("unsupported path characters")}
- info,e:=os.Stat(gguf);if e!=nil||!info.Mode().IsRegular(){return ManagedGGUFInfo{},errors.New("GGUF unavailable")}
- return ManagedGGUFInfo{Executable:exe,Model:gguf,SizeBytes:info.Size()},nil
+ header,e:=readGGUFHeader(gguf);if e!=nil{return ManagedGGUFInfo{},e}
+ total,available,known:=physicalMemory()
+ return ManagedGGUFInfo{Executable:exe,Model:gguf,SizeBytes:header.size,Version:header.version,Tensors:header.tensors,Metadata:header.metadata,MemoryTotal:total,MemoryAvailable:available,MemoryKnown:known,Fit:assessModel(uint64(header.size),available,known)},nil
 }
 func managedEnvironment(env []string,key string)[]string{
  out:=make([]string,0,len(env)+1)
@@ -67,7 +73,8 @@ func managedAuthRequired(ctx context.Context,c *Client)bool{
 }
 func StartManagedLlama(parent context.Context,executable,model string,gpu int,requestTimeout time.Duration)(*ManagedLlama,error){
  if gpu<0||gpu>999||parent.Err()!=nil{return nil,errors.New("invalid managed engine settings")}
- exe,gguf,e:=managedPaths(executable,model);if e!=nil{return nil,e}
+ info,e:=InspectManagedGGUF(executable,model);if e!=nil{return nil,e}
+ exe,gguf:=info.Executable,info.Model
  listener,e:=net.Listen("tcp4","127.0.0.1:0");if e!=nil{return nil,e}
  port:=listener.Addr().(*net.TCPAddr).Port
  if e=listener.Close();e!=nil{return nil,e}
@@ -75,6 +82,7 @@ func StartManagedLlama(parent context.Context,executable,model string,gpu int,re
  key:=hex.EncodeToString(secret[:])
  client,e:=NewLlamaClient(port,requestTimeout);if e!=nil{return nil,e}
  client.transport.apiKey=key
+ client.managedSize=uint64(info.SizeBytes)
  cmd:=exec.Command(exe,managedArguments(gguf,port,gpu)...)
  cmd.Dir=filepath.Dir(exe);cmd.Env=managedEnvironment(os.Environ(),key)
  // Do not leak model paths or key into the workspace's URL output or logs.

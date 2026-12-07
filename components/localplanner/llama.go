@@ -9,7 +9,7 @@ import (
 
 // A deliberately narrow adapter for a user-started, trusted loopback llama-server.
 // Reuse the bounded HTTP transport, not Ollama's discovery or request protocol.
-type LlamaClient struct { transport *Client; managedDone <-chan struct{} }
+type LlamaClient struct { transport *Client; managedDone <-chan struct{}; managedSize uint64 }
 var llamaAlias=regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 func NewLlamaClient(port int,timeout time.Duration)(*LlamaClient,error){
  c,e:=NewClient(port,timeout);if e!=nil{return nil,e}
@@ -26,7 +26,9 @@ func(c *LlamaClient)Models(ctx context.Context)([]string,error){
 func(c *LlamaClient)Diagnostics(ctx context.Context)(Diagnostics,error){
  names,e:=c.Models(ctx);if e!=nil{return Diagnostics{},e}
  system:=SystemContext(ctx)
- return Diagnostics{System:system,Models:[]ModelInfo{{Name:names[0],Fit:"unknown"}},RuntimeModels:[]RuntimeModelInfo{},RuntimeModelsKnown:false,RuntimeNote:"llama.cpp: сведения о загруженных моделях и VRAM не измеряются.",Note:"llama.cpp: размер весов и оценка памяти неизвестны."},nil
+ note:="llama.cpp: размер весов и оценка памяти неизвестны."
+ if c.managedSize>0{note="Размер выбранного GGUF известен; оценка по доступной RAM ориентировочная и не учитывает KV-кэш или выгрузку на GPU."}
+ return Diagnostics{System:system,Models:[]ModelInfo{{Name:names[0],SizeBytes:c.managedSize,Fit:assessModel(c.managedSize,system.MemoryAvailableBytes,system.MemoryKnown)}},RuntimeModels:[]RuntimeModelInfo{},RuntimeModelsKnown:false,RuntimeNote:"llama.cpp: сведения о загруженных моделях и VRAM не измеряются.",Note:note},nil
 }
 func(c *LlamaClient)Benchmark(context.Context,string)(BenchmarkResult,error){return BenchmarkResult{},errors.New("benchmark requires Ollama")}
 func(c *LlamaClient)Generate(context.Context,string,string)(Plan,error){return Plan{},ErrUnsupported}

@@ -83,7 +83,17 @@ func describeGGUF(selection startupSelection)(startupSelection,string,error){
  info,e:=localplanner.InspectManagedGGUF(selection.executable,selection.gguf)
  if e!=nil{return startupSelection{},"",e}
  selection.executable,selection.gguf=info.Executable,info.Model
- text:=fmt.Sprintf("Движок: %s\n\nМодель: %s\nРазмер файла: %.2f ГиБ\nРежим: CPU, контекст 8192 токенов.\n\nРазмер файла не равен необходимой RAM. Используйте только доверенные файлы.",info.Executable,info.Model,float64(info.SizeBytes)/(1<<30))
+ text:=fmt.Sprintf("Движок: %s\n\nМодель: %s\nРазмер файла: %.2f ГиБ\nGGUF v%d · тензоров: %d\nРежим: CPU, контекст 8192 токенов.",info.Executable,info.Model,float64(info.SizeBytes)/(1<<30),info.Version,info.Tensors)
+ if info.MemoryKnown{
+  text+=fmt.Sprintf("\nRAM доступно: %.2f из %.2f ГиБ.",float64(info.MemoryAvailable)/(1<<30),float64(info.MemoryTotal)/(1<<30))
+  switch info.Fit{
+  case "headroom":text+="\nРазмер файла не превышает половины доступной RAM."
+  case "tight":text+="\nЗапас RAM ограничен."
+  case "pressure":text+="\nВНИМАНИЕ: высокий риск нехватки RAM."
+  default:text+="\nОценка запаса памяти недоступна."
+  }
+ }else{text+="\nДоступная RAM неизвестна."}
+ text+="\n\nЭто оценка по размеру файла, а не гарантия запуска. KV-кэш и рабочие буферы требуют дополнительной памяти. Используйте только доверенные файлы."
  return selection,text,nil
 }
 func chooseEngine()(startupSelection,error){

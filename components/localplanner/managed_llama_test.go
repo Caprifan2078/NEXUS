@@ -26,9 +26,9 @@ func TestManagedProcessLifecycle(t *testing.T){
  model:=filepath.Join(dir,"model with spaces.gguf")
  if e:=os.WriteFile(model,[]byte("not GGUF"),0600);e!=nil{t.Fatal(e)}
  if _,e:=StartManagedLlama(ctx,exe,model,0,2*time.Second);e==nil{t.Fatal("accepted invalid magic")}
- if e:=os.WriteFile(model,[]byte("GGUFexit"),0600);e!=nil{t.Fatal(e)}
+ if e:=os.WriteFile(model,fixtureGGUF("exit"),0600);e!=nil{t.Fatal(e)}
  if _,e:=StartManagedLlama(ctx,exe,model,0,2*time.Second);e==nil{t.Fatal("accepted exited process")}
- if e:=os.WriteFile(model,[]byte("GGUFfixture"),0600);e!=nil{t.Fatal(e)}
+ if e:=os.WriteFile(model,fixtureGGUF("fixture"),0600);e!=nil{t.Fatal(e)}
  m,e:=StartManagedLlama(ctx,exe,model,0,2*time.Second);if e!=nil{t.Fatal(e)}
  defer m.Close()
  if !managedAuthRequired(ctx,m.Client.transport){t.Fatal("unauthenticated inference permitted")}
