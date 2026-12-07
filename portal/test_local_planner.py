@@ -69,8 +69,17 @@ def generate(task,model,**kwargs):
             raise ValueError("fixture timeout")
     return {"schema":SCHEMA,"steps":[{"tool":"search","query":"hello","caseSensitive":False}]}
 
+analysis_calls=[]
+analysis_fail_once=True
 chat_calls=[]
 def chat_fixture(messages, model, **kwargs):
+    global analysis_fail_once
+    if messages[-1]["content"].startswith("Задача: тест анализа\n"):
+        analysis_calls.append(messages)
+        if "часть 2 из 3" in messages[-1]["content"] and analysis_fail_once:
+            analysis_fail_once=False
+            raise ValueError("fixture failure on part 2")
+        return {"text":"<img src=x> результат", "truncated":False}
     chat_calls.append((messages,model))
     if messages[-1]["content"]=="fail":
         raise ValueError("fixture internal error")
@@ -126,6 +135,30 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             expect(page.locator("#chatDocPageStatus")).to_have_text("Часть 1 из 3")
             expect(page.locator("#chatDocExcerpt")).to_have_value("x"*4096)
             expect(page.locator("#chatDocPrev")).to_be_disabled()
+            page.locator("#docAnalysis summary").click()
+            page.locator("#docAnalysisTask").fill("тест анализа")
+            page.once("dialog",lambda d:d.dismiss())
+            page.locator("#docAnalysisRun").click()
+            assert not analysis_calls
+            page.once("dialog",lambda d:d.accept())
+            page.locator("#docAnalysisRun").click()
+            expect(page.locator("#docAnalysisStatus")).to_contain_text("Сохранено 1 из 3")
+            expect(page.locator("#docAnalysisResults article")).to_have_count(1)
+            expect(page.locator("#docAnalysisResults img")).to_have_count(0)
+            with page.expect_download() as d:page.locator("#docAnalysisSave").click()
+            partial=json.loads(Path(d.value.path()).read_bytes())
+            assert partial["complete"] is False and len(partial["parts"])==1
+            page.locator("#docAnalysisResume").click()
+            expect(page.locator("#docAnalysisStatus")).to_contain_text("всех 3 частей")
+            expect(page.locator("#docAnalysisResults article")).to_have_count(3)
+            assert len(analysis_calls)==4 and all(len(m)==1 and m[0]["role"]=="user" for m in analysis_calls)
+            assert "часть 2 из 3" in analysis_calls[2][0]["content"]
+            assert "x"*808 in analysis_calls[-1][0]["content"]
+            with page.expect_download() as d:page.locator("#docAnalysisSave").click()
+            full=json.loads(Path(d.value.path()).read_bytes())
+            assert full["complete"] is True and [x["number"] for x in full["parts"]]==[1,2,3]
+            assert not chat_calls
+            page.locator("#docAnalysis summary").click()
             page.locator("#chatDocNext").click()
             expect(page.locator("#chatDocPageStatus")).to_have_text("Часть 2 из 3")
             page.locator("#chatDocExcerpt").fill("сокращённый фрагмент")
