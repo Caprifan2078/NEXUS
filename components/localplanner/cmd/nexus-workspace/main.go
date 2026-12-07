@@ -1,5 +1,6 @@
 package main
 import (
+ "context"
  _ "embed"
  "flag"
  "fmt"
@@ -7,6 +8,7 @@ import (
  "os/exec"
  "os/signal"
  "runtime"
+ "syscall"
  "time"
  "nexus.local/localplanner"
 )
@@ -29,21 +31,28 @@ func run()int{
  model:=flag.String("model","","Preferred installed local model (optional)")
  port:=flag.Int("ollama-port",11434,"Loopback Ollama port")
  llamaPort:=flag.Int("llama-port",0,"Use an already running loopback llama-server instead of Ollama (0 disables)")
+ llamaExe:=flag.String("llama-exe","","Trusted local llama-server executable (managed mode)")
+ gguf:=flag.String("gguf","","Local GGUF file (managed mode)")
+ gpuLayers:=flag.Int("llama-gpu-layers",0,"GPU layers in managed mode (default CPU only)")
  timeout:=flag.Int("timeout",120,"Model request deadline in seconds")
  noOpen:=flag.Bool("no-open",false,"Print local URL without opening browser")
  flag.Parse()
- if flag.NArg()!=0||*timeout<1||*timeout>600{flag.Usage();return 2}
+ if flag.NArg()!=0||*timeout<1||*timeout>600||(*llamaExe=="")!=(*gguf=="")||(*gguf!=""&&*llamaPort!=0)||(*gguf==""&&*gpuLayers!=0)||*gpuLayers<0||*gpuLayers>999{flag.Usage();return 2}
  duration:=time.Duration(*timeout)*time.Second
+ ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
  var backend localplanner.Backend
- if *llamaPort!=0{
+ if *gguf!=""{
+  fmt.Fprintln(os.Stderr,"Loading local GGUF (CPU by default; no model download)...")
+  managed,e:=localplanner.StartManagedLlama(ctx,*llamaExe,*gguf,*gpuLayers,duration);if e!=nil{fmt.Fprintln(os.Stderr,e);return 2}
+  defer managed.Close();backend=managed.Client
+ }else if *llamaPort!=0{
   client,e:=localplanner.NewLlamaClient(*llamaPort,duration);if e!=nil{fmt.Fprintln(os.Stderr,e);return 2};backend=client
  }else{
   client,e:=localplanner.NewClient(*port,duration);if e!=nil{fmt.Fprintln(os.Stderr,e);return 2};backend=client
  }
  workspace,e:=localplanner.NewWorkspaceWithEngines(page,backend,*model,duration,localplanner.FindPDFExtractor(),localplanner.FindOCRExtractor());if e!=nil{fmt.Fprintln(os.Stderr,e);return 2}
  defer workspace.Close()
- signals:=make(chan os.Signal,1);signal.Notify(signals,os.Interrupt);defer signal.Stop(signals)
- go func(){<-signals;_ = workspace.Close()}()
+ go func(){<-ctx.Done();_ = workspace.Close()}()
  fmt.Println(workspace.URL)
  if !*noOpen{if e=openBrowser(workspace.URL+"#chat");e!=nil{fmt.Fprintln(os.Stderr,"Open the printed local URL in your browser.")}}
  if e=workspace.Serve();e!=nil{fmt.Fprintln(os.Stderr,"Workspace stopped:",e);return 1}

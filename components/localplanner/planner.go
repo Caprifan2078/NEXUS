@@ -119,6 +119,7 @@ func ParsePlan(raw []byte)(Plan,error){
 type Client struct{
  base string
  http *http.Client
+ apiKey string
 }
 func NewClient(port int, timeout time.Duration)(*Client,error){
  if port<1||port>65535||timeout<time.Second||timeout>600*time.Second{return nil,errors.New("invalid local connection settings")}
@@ -131,7 +132,7 @@ func(c *Client)request(ctx context.Context,method,path string,body any)(map[stri
  var reader io.Reader
  if body!=nil{data,e:=json.Marshal(body);if e!=nil{return nil,e};reader=bytes.NewReader(data)}
  req,e:=http.NewRequestWithContext(ctx,method,c.base+path,reader);if e!=nil{return nil,e}
- req.Header.Set("Accept","application/json");if body!=nil{req.Header.Set("Content-Type","application/json")}
+ req.Header.Set("Accept","application/json");if c.apiKey!=""{req.Header.Set("Authorization","Bearer "+c.apiKey)};if body!=nil{req.Header.Set("Content-Type","application/json")}
  res,e:=c.http.Do(req);if e!=nil{return nil,fmt.Errorf("local Ollama request: %w",e)};defer res.Body.Close()
  if res.StatusCode!=200{return nil,fmt.Errorf("Ollama HTTP %d",res.StatusCode)}
  raw,e:=io.ReadAll(io.LimitReader(res.Body,maxReply+1));if e!=nil{return nil,e}

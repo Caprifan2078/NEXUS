@@ -9,13 +9,14 @@ import (
 
 // A deliberately narrow adapter for a user-started, trusted loopback llama-server.
 // Reuse the bounded HTTP transport, not Ollama's discovery or request protocol.
-type LlamaClient struct { transport *Client }
+type LlamaClient struct { transport *Client; managedDone <-chan struct{} }
 var llamaAlias=regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 func NewLlamaClient(port int,timeout time.Duration)(*LlamaClient,error){
  c,e:=NewClient(port,timeout);if e!=nil{return nil,e}
  return &LlamaClient{transport:c},nil
 }
 func(c *LlamaClient)Models(ctx context.Context)([]string,error){
+ if c.managedDone!=nil{select{case <-c.managedDone:return nil,errors.New("managed llama-server stopped");default:}}
  r,e:=c.transport.request(ctx,"GET","/v1/models",nil);if e!=nil{return nil,e}
  items,ok:=r["data"].([]any);if !ok||len(items)!=1{return nil,errors.New("expected one local GGUF model")}
  item,ok:=items[0].(map[string]any);if !ok{return nil,errors.New("invalid model inventory")}

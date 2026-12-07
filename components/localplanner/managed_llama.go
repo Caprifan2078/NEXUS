@@ -1,0 +1,101 @@
+package localplanner
+
+import (
+ "context"
+ "crypto/rand"
+ "encoding/hex"
+ "errors"
+ "io"
+ "net"
+ "net/http"
+ "os"
+ "os/exec"
+ "path/filepath"
+ "strconv"
+ "strings"
+ "sync"
+ "time"
+)
+
+const managedAlias="local-gguf"
+type ManagedLlama struct{
+ Client *LlamaClient
+ cmd *exec.Cmd
+ done chan struct{}
+ closeOnce sync.Once
+}
+
+func managedPaths(executable,model string)(string,string,error){
+ exe,e:=filepath.Abs(executable);if e!=nil||executable==""{return "","",errors.New("invalid llama-server path")}
+ gguf,e:=filepath.Abs(model);if e!=nil||model==""{return "","",errors.New("invalid GGUF path")}
+ base:=strings.ToLower(filepath.Base(exe));if base!="llama-server"&&base!="llama-server.exe"{return "","",errors.New("select a trusted llama-server executable")}
+ for _,p:=range []string{exe,gguf}{info,e:=os.Stat(p);if e!=nil||!info.Mode().IsRegular(){return "","",errors.New("local regular files required")}}
+ if !strings.EqualFold(filepath.Ext(gguf),".gguf"){return "","",errors.New("select a GGUF file")}
+ f,e:=os.Open(gguf);if e!=nil{return "","",errors.New("cannot open GGUF")}
+ defer f.Close()
+ var magic [4]byte
+ if _,e=io.ReadFull(f,magic[:]);e!=nil||string(magic[:])!="GGUF"{return "","",errors.New("invalid GGUF signature")}
+ return exe,gguf,nil
+}
+func managedEnvironment(env []string,key string)[]string{
+ out:=make([]string,0,len(env)+1)
+ for _,entry:=range env{
+  name:=strings.ToUpper(strings.SplitN(entry,"=",2)[0])
+  if strings.HasPrefix(name,"LLAMA_")||strings.HasPrefix(name,"GGML_")||strings.HasPrefix(name,"HF_")||strings.HasPrefix(name,"HUGGINGFACE_")||strings.HasSuffix(name,"_PROXY"){continue}
+  out=append(out,entry)
+ }
+ return append(out,"LLAMA_API_KEY="+key)
+}
+func managedArguments(model string,port,gpu int)[]string{
+ return []string{"--model",model,"--alias",managedAlias,"--host","127.0.0.1","--port",strconv.Itoa(port),"--ctx-size","8192","--parallel","1","--n-gpu-layers",strconv.Itoa(gpu),"--no-webui"}
+}
+// Reject a server that accepts unauthenticated inference before sending private text.
+func managedAuthRequired(ctx context.Context,c *Client)bool{
+ req,e:=http.NewRequestWithContext(ctx,"POST",c.base+"/v1/chat/completions",strings.NewReader("{}"));if e!=nil{return false}
+ req.Header.Set("Content-Type","application/json")
+ r,e:=c.http.Do(req);if e!=nil{return false};defer r.Body.Close()
+ return r.StatusCode==http.StatusUnauthorized||r.StatusCode==http.StatusForbidden
+}
+func StartManagedLlama(parent context.Context,executable,model string,gpu int,requestTimeout time.Duration)(*ManagedLlama,error){
+ if gpu<0||gpu>999||parent.Err()!=nil{return nil,errors.New("invalid managed engine settings")}
+ exe,gguf,e:=managedPaths(executable,model);if e!=nil{return nil,e}
+ listener,e:=net.Listen("tcp4","127.0.0.1:0");if e!=nil{return nil,e}
+ port:=listener.Addr().(*net.TCPAddr).Port
+ if e=listener.Close();e!=nil{return nil,e}
+ var secret [32]byte;if _,e=rand.Read(secret[:]);e!=nil{return nil,e}
+ key:=hex.EncodeToString(secret[:])
+ client,e:=NewLlamaClient(port,requestTimeout);if e!=nil{return nil,e}
+ client.transport.apiKey=key
+ cmd:=exec.Command(exe,managedArguments(gguf,port,gpu)...)
+ cmd.Dir=filepath.Dir(exe);cmd.Env=managedEnvironment(os.Environ(),key)
+ // Do not leak model paths or key into the workspace's URL output or logs.
+ if e=cmd.Start();e!=nil{return nil,errors.New("could not launch llama-server")}
+ m:=&ManagedLlama{Client:client,cmd:cmd,done:make(chan struct{})}
+ client.managedDone=m.done
+ go func(){_ = cmd.Wait();close(m.done)}()
+ ready:=false;defer func(){if !ready{m.Close()}}()
+ ctx,cancel:=context.WithTimeout(parent,120*time.Second);defer cancel()
+ ticker:=time.NewTicker(250*time.Millisecond);defer ticker.Stop()
+ for{
+  select{case <-ctx.Done():return nil,errors.New("GGUF startup cancelled or timed out")
+  case <-m.done:return nil,errors.New("llama-server exited during startup; check runtime and model compatibility")
+  case <-ticker.C:
+   probe,stop:=context.WithTimeout(ctx,2*time.Second)
+   names,e:=client.Models(probe)
+   protected:=e==nil&&len(names)==1&&names[0]==managedAlias&&managedAuthRequired(probe,client.transport)
+   stop()
+   if protected{
+    select{case <-m.done:return nil,errors.New("llama-server stopped");default:}
+    ready=true
+    return m,nil
+   }
+  }
+ }
+}
+// Close stops only the child started by this object; it never kills by name/port.
+func(m *ManagedLlama)Close(){
+ if m==nil{return}
+ m.closeOnce.Do(func(){
+  select{case <-m.done:default:_=m.cmd.Process.Kill();<-m.done}
+ })
+}
