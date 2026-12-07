@@ -100,17 +100,7 @@ func downloadModelFile(ctx context.Context,client *http.Client,entry catalogEntr
 func downloadModelFileProgress(ctx context.Context,client *http.Client,entry catalogEntry,root string,progress func(ModelDownloadProgress))(string,error){
  if ctx.Err()!=nil{return "",ctx.Err()}
  if e:=os.MkdirAll(root,0700);e!=nil{return "",e}
- // Cache directories never overwrite old files, including damaged copies.
- // Lstat rejects symlinks in the managed cache when looking for reusable files.
- f,e:=os.Open(root);if e!=nil{return "",e}
- dirs,e:=f.ReadDir(1024);_ = f.Close()
- if e!=nil&&e!=io.EOF{return "",e}
- for _,d:=range dirs{
-  if ctx.Err()!=nil{return "",ctx.Err()}
-  if !d.IsDir()||!strings.HasPrefix(d.Name(),entry.ID+"-"){continue}
-  file:=filepath.Join(root,d.Name(),entry.filename)
-  info,e:=os.Lstat(file);if e==nil&&info.Mode().IsRegular()&&verifyCatalogFileProgress(ctx,file,entry,progress){if ctx.Err()!=nil{return "",ctx.Err()};notifyModelProgress(progress,ModelDownloadProgress{Phase:"complete",Bytes:info.Size(),Total:info.Size()});return file,nil}
- }
+ if cached,e:=findCatalogCache(ctx,entry,root,progress);e!=nil||cached!=""{return cached,e}
  notifyModelProgress(progress,ModelDownloadProgress{Phase:"connecting"})
  req,e:=http.NewRequestWithContext(ctx,http.MethodGet,entry.source,nil)
  if e!=nil||!allowedModelURL(req.URL){return "",errors.New("invalid model download source")}
@@ -158,7 +148,22 @@ func DownloadCatalogGGUFWithProgress(ctx context.Context,id,root string,progress
   if entry.ID!=id{continue}
   transport:=http.DefaultTransport.(*http.Transport).Clone();transport.Proxy=nil;transport.DisableCompression=true;defer transport.CloseIdleConnections()
   client:=&http.Client{Transport:transport,Timeout:29*time.Minute,CheckRedirect:checkModelRedirect}
-  return downloadModelFileProgress(ctx,client,entry,root,progress)
+  return downloadPersistentModel(ctx,client,entry,root,progress)
  }
  return "",errors.New("unknown catalog model")
+}
+
+func findCatalogCache(ctx context.Context,entry catalogEntry,root string,progress func(ModelDownloadProgress))(string,error){
+ // Cache directories never overwrite old files, including damaged copies.
+ // Lstat rejects symlinks in the managed cache when looking for reusable files.
+ f,e:=os.Open(root);if e!=nil{return "",e}
+ dirs,e:=f.ReadDir(1024);_ = f.Close()
+ if e!=nil&&e!=io.EOF{return "",e}
+ for _,d:=range dirs{
+  if ctx.Err()!=nil{return "",ctx.Err()}
+  if !d.IsDir()||!strings.HasPrefix(d.Name(),entry.ID+"-"){continue}
+  file:=filepath.Join(root,d.Name(),entry.filename)
+  info,e:=os.Lstat(file);if e==nil&&info.Mode().IsRegular()&&verifyCatalogFileProgress(ctx,file,entry,progress){if ctx.Err()!=nil{return "",ctx.Err()};notifyModelProgress(progress,ModelDownloadProgress{Phase:"complete",Bytes:info.Size(),Total:info.Size()});return file,nil}
+ }
+ return "",nil
 }

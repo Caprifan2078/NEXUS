@@ -91,7 +91,7 @@ func chooseModelFile()(string,error){
   root:=filepath.Join(filepath.Dir(profile),"models")
   for _,model:=range models{
    status:=fmt.Sprintf("%s · %s\nФайл: около %.2f ГБ (лимит %.2f ГБ)\nЛицензия: %s\n%s",model.Name,model.Quantization,model.ApproxGB,float64(model.MaxBytes)/1e9,model.License,model.MemoryNote)
-   status+="\n\nДа — проверить сохранённые веса или скачать эту модель.\nНет — следующая модель.\nОтмена — вернуться.\n\nНужен интернет, если проверенных весов нет. Загрузка может занять несколько минут; повторное использование проверяет SHA-256."
+   status+="\n\nДа — проверить сохранённые веса или скачать эту модель.\nНет — следующая модель.\nОтмена — вернуться.\n\nНужен интернет, если проверенных весов нет. Загрузка может занять несколько минут; повторное использование проверяет SHA-256. При отмене или обрыве подтверждённая часть сохраняется для следующего запуска (если источник поддерживает ETag)."
    switch dialogMessage(status,"NEXUS — каталог моделей",0x00010123){
    case 6:
     file,e:=downloadWithWindowsProgress(model,root)

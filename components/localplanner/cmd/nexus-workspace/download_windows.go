@@ -45,7 +45,7 @@ func downloadWithWindowsProgress(model localplanner.CatalogModel,root string)(st
  hr,_,_=create.Call(uintptr(unsafe.Pointer(&progressClass)),0,1,uintptr(unsafe.Pointer(&progressInterface)),uintptr(unsafe.Pointer(&dialog)))
  if comFailed(hr)||dialog==nil{return "",errors.New("не удалось создать окно загрузки; выберите локальный GGUF")}
  defer dialog.call(2)
- if comFailed(dialog.setText(5,"NEXUS — загрузка модели"))||comFailed(dialog.setText(11,"Отмена загрузки и очистка временного файла…")){return "",errors.New("не удалось настроить окно загрузки")}
+ if comFailed(dialog.setText(5,"NEXUS — загрузка модели"))||comFailed(dialog.setText(11,"Остановка загрузки; подтверждённая частичная запись будет сохранена…")){return "",errors.New("не удалось настроить окно загрузки")}
  // NOTIME | NOMINIMIZE. A separate Shell thread displays the dialog.
  if comFailed(dialog.call(3,0,0,0x0c,0)){return "",errors.New("не удалось открыть окно загрузки")}
  defer dialog.call(4)
@@ -76,6 +76,7 @@ func downloadWithWindowsProgress(model localplanner.CatalogModel,root string)(st
    case "connecting":phase="Подключаемся к официальному источнику…"
    case "downloading":phase="Скачиваем веса модели…"
    case "resuming":phase="Восстанавливаем соединение и докачиваем модель…"
+   case "checking-partial":phase="Проверяем ранее скачанные байты…"
    case "verifying":phase="Проверяем целостность и сохраняем…"
    case "complete":phase="Модель проверена."
    }
