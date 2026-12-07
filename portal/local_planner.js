@@ -169,6 +169,56 @@
   }
  };
  const byteLength=value=>new TextEncoder().encode(value).length;
+ const docFile=$('chatDocFile'),docExcerpt=$('chatDocExcerpt'),docInsert=$('chatDocInsert'),docClear=$('chatDocClear'),docStatus=$('chatDocStatus');
+ const quickActions=Array.from($('chatQuickActions').querySelectorAll('button'));
+ let docRevision=0,docReady=false,docLoading=false,docName='';
+ function draftWithExcerpt(){
+  return chatInput.value+(chatInput.value?'\n\n':'')+'--- Начало документа ---\n'+docExcerpt.value+'\n--- Конец документа ---';
+ }
+ function fitsDraft(value){
+  const body=chatRequest();
+  body.messages[body.messages.length-1].content=value;
+  return value.length<=8192&&chatFits(body)&&!/[\x00\uFFFD]/.test(value);
+ }
+ function clearChatDocument(){
+  docRevision++;docReady=docLoading=false;docName='';docFile.value='';docExcerpt.value='';docStatus.textContent='Выберите документ.';updateChatControls();
+ }
+ docClear.onclick=()=>clearChatDocument();
+ docFile.onchange=async()=>{
+  const file=docFile.files[0],revision=++docRevision;
+  docReady=false;docLoading=!!file;docName='';docExcerpt.value='';
+  if(!file){clearChatDocument();return}
+  docStatus.textContent='Читаем документ локально…';updateChatControls();
+  try{
+   if(file.size>1024*1024)throw Error('Лимит размера файла: 1 МиБ.');
+   const bytes=await file.arrayBuffer();
+   if(revision!==docRevision)return;
+   if(bytes.byteLength!==file.size)throw Error('Размер файла изменился.');
+   const text=/\.docx$/i.test(file.name)?await readNexusDocx(bytes):new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+   if(revision!==docRevision)return;
+   if(!text.trim()||/[\x00\uFFFD]/.test(text))throw Error('Пустой текст или неподдерживаемые символы.');
+   // The excerpt is deliberately a preview, never a silent full-document send.
+   const chars=Array.from(text);let n=0,end=0;
+   for(const ch of chars){const len=byteLength(ch);if(n+len>8192)break;n+=len;end+=ch.length}
+   docExcerpt.value=text.slice(0,end);docReady=true;docName=file.name;
+   docStatus.textContent='Извлечено из '+docName+': '+byteLength(text)+' байт. '+(end<text.length?'Показан только начальный фрагмент. ':'')+'Ничего не отправлено модели.';
+  }catch(e){if(revision===docRevision)docStatus.textContent='Не удалось открыть: '+String(e?.message||e)}
+  finally{if(revision===docRevision){docLoading=false;updateChatControls()}}
+ };
+ docExcerpt.addEventListener('input',updateChatControls);
+ docInsert.onclick=()=>{
+  if(active||discovering||!docReady||!docExcerpt.value.trim())return;
+  const value=draftWithExcerpt();
+  if(!fitsDraft(value)){docStatus.textContent='Фрагмент не помещается в контекст. Сократите текст или начните новый чат.';return}
+  chatInput.value=value;updateChatControls();chatInput.focus();
+  docStatus.textContent='Фрагмент добавлен в черновик. Нажмите «Отправить», чтобы передать его модели.';
+ };
+ for(const button of quickActions)button.onclick=()=>{
+  if(active||discovering)return;
+  const value=button.dataset.prompt+(chatInput.value?'\n\n'+chatInput.value:'');
+  if(!fitsDraft(value)){chatStatus.textContent='Шаблон не помещается в контекст. Сократите текст.';return}
+  chatInput.value=value;updateChatControls();chatInput.focus();
+ };
  function chatRequest(){
   const messages=history.map(({role,content})=>({role,content})).concat({role:'user',content:chatInput.value});
   return {model:model.value,messages};
@@ -185,6 +235,10 @@
   installButton.textContent=names.includes(installModel.value)?'Уже установлена':'Установить модель';
   const pending=!!chatController;
   chatInput.disabled=pending;chatCancel.disabled=!pending;
+  docFile.disabled=!!active||discovering;docExcerpt.disabled=!!active||discovering||!docReady;
+  docClear.disabled=!!active||discovering||(!docReady&&!docLoading&&!docFile.value);
+  docInsert.disabled=!!active||discovering||!docReady||!docExcerpt.value.trim()||!fitsDraft(draftWithExcerpt());
+  for(const button of quickActions)button.disabled=!!active||discovering;
   chatNew.disabled=!!active||discovering||(!history.length&&!chatInput.value);
   chatExport.disabled=!history.length||pending;
   const body=chatRequest(),fits=chatFits(body);
@@ -203,7 +257,7 @@
  chatNew.onclick=()=>{
   if(active||discovering)return;
   if((history.length||chatInput.value)&&!window.confirm('Очистить диалог и начать новый?'))return;
-  history=[];chatInput.value='';chatTranscript.replaceChildren();chatStatus.textContent='Новый диалог.';updateChatControls();chatInput.focus();
+  history=[];chatInput.value='';clearChatDocument();chatTranscript.replaceChildren();chatStatus.textContent='Новый диалог.';updateChatControls();chatInput.focus();
  };
  chatExport.onclick=()=>{
   if(!history.length||chatController)return;
