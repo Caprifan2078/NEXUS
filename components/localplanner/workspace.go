@@ -55,7 +55,7 @@ func NewWorkspaceWithEngines(html []byte,backend Backend,preferred string,timeou
   fail:=func(status int,msg string){send(status,map[string]string{"error":msg})}
   if r.Host!=host||r.URL.RawQuery!=""||r.URL.RawPath!=""||r.URL.ForceQuery{fail(404,"Not found");return}
   if r.Method=="GET"&&r.URL.Path==path{w.Header().Set("Content-Type","text/html; charset=utf-8");_,_=w.Write(page);return}
-  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"benchmark"&&r.URL.Path!=path+"plan"&&r.URL.Path!=path+"chat"&&r.URL.Path!=path+"pull"&&r.URL.Path!=path+"pdf-status"&&r.URL.Path!=path+"pdf-text"&&r.URL.Path!=path+"ocr-status"&&r.URL.Path!=path+"ocr-text"){fail(404,"Not found");return}
+  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"benchmark"&&r.URL.Path!=path+"plan"&&r.URL.Path!=path+"chat"&&r.URL.Path!=path+"pull"&&r.URL.Path!=path+"pdf-status"&&r.URL.Path!=path+"pdf-text"&&r.URL.Path!=path+"ocr-status"&&r.URL.Path!=path+"ocr-text"&&r.URL.Path!=path+"embed"&&r.URL.Path!=path+"embed-status"){fail(404,"Not found");return}
   header:=func(k,v string)bool{a:=r.Header.Values(k);return len(a)==1&&subtle.ConstantTimeCompare([]byte(a[0]),[]byte(v))==1}
   if !header("Origin",origin)||!header("X-Nexus-Session",token){fail(403,"Invalid local session");return}
   if r.URL.Path==path+"ocr-text"{
@@ -93,6 +93,13 @@ func NewWorkspaceWithEngines(html []byte,backend Backend,preferred string,timeou
    if _,ok:=object(value);!ok{fail(400,"Invalid request");return}
    send(200,map[string]bool{"available":reader!=nil});return
   }
+  if r.URL.Path==path+"embed-status"{
+   if _,ok:=object(value);!ok{fail(400,"Invalid request");return}
+   _,ok:=backend.(interface{Embed(context.Context,[]string)(EmbeddingResult,error)})
+   send(200,map[string]bool{"available":ok});return
+  }
+  embedding:=r.URL.Path==path+"embed"
+  var inputs []string
   discovery:=r.URL.Path==path+"models"
   diagnostics:=r.URL.Path==path+"diagnostics"
   benchmark:=r.URL.Path==path+"benchmark"
@@ -100,7 +107,9 @@ func NewWorkspaceWithEngines(html []byte,backend Backend,preferred string,timeou
   pull:=r.URL.Path==path+"pull"
   var task,model string
   var messages []ChatMessage
-  if discovery||diagnostics{
+  if embedding{
+   inputs,e=parseEmbeddingRequest(value);if e!=nil{fail(400,"Некорректные фрагменты.");return}
+  }else if discovery||diagnostics{
    if _,ok:=object(value);!ok{fail(400,"Invalid discovery request");return}
   }else if pull{
    m,ok:=object(value,"model");if !ok{fail(400,"Некорректная модель.");return}
@@ -124,6 +133,13 @@ func NewWorkspaceWithEngines(html []byte,backend Backend,preferred string,timeou
    if e:=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(duration+15*time.Second));e!=nil{fail(503,"Загрузка моделей недоступна.");return}
   }
   ctx,cancel:=context.WithTimeout(r.Context(),duration);defer cancel()
+  if embedding{
+   engine,ok:=backend.(interface{Embed(context.Context,[]string)(EmbeddingResult,error)})
+   if !ok{fail(501,"Смысловой поиск недоступен.");return}
+   result,e:=engine.Embed(ctx,inputs)
+   if e!=nil{fail(502,"Не удалось получить эмбеддинги. Проверьте локальный BGE-M3 и Ollama.");return}
+   send(200,result);return
+  }
   if pull{
    loader,ok:=backend.(interface{Pull(context.Context,string)error})
    if !ok{fail(501,"Загрузка моделей недоступна.");return}

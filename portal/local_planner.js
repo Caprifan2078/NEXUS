@@ -404,6 +404,24 @@
   location.hash='chat';chatInput.focus();
  });
  window.dispatchEvent(new Event('nexus-knowledge-ai-ready'));
+ async function enableSemanticSearch(){
+  try{
+   const r=await fetch('./embed-status',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:'{}',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(5000)});
+   if(!r.ok||!(await r.json()).available)return;
+   window.dispatchEvent(new CustomEvent('nexus-knowledge-embed-ready',{detail:async(inputs,signal)=>{
+    if(active||discovering)throw Error('ИИ занят. Повторите после завершения запроса.');
+    const controller=new AbortController();active=controller;const abort=()=>controller.abort();
+    signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
+    controls();invalidateRuntime('Состояние загруженных моделей может измениться при поиске.');
+    try{
+     const r=await fetch('./embed',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:JSON.stringify({inputs}),credentials:'omit',cache:'no-store',signal:controller.signal});
+     const data=await r.json();if(!r.ok)throw Error(data.error||'Ошибка смыслового поиска.');
+     return data;
+    }finally{signal.removeEventListener('abort',abort);if(active===controller){active=null;controls()}}
+   }}));
+  }catch(_){}
+ }
+ enableSemanticSearch();
  chatModel.onchange=()=>{model.value=chatModel.value;model.dispatchEvent(new Event('change'));chatStatus.textContent='Выбрана модель. Следующее сообщение передаст ей текущий диалог.'};
  chatRefresh.onclick=()=>refresh.click();
  chatInput.addEventListener('input',updateChatControls);
