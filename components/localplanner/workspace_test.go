@@ -22,6 +22,10 @@ func(mockWorkspaceBackend)Generate(ctx context.Context,model,task string)(Plan,e
  }
  return Plan{Schema:Schema,Steps:[]Step{{Tool:"search",Query:"hello"}}},nil
 }
+func(mockWorkspaceBackend)Chat(_ context.Context,model string,messages []ChatMessage)(ChatReply,error){
+ if model!="test:local"||!validChat(messages){return ChatReply{},errors.New("invalid chat")}
+ return ChatReply{Text:"chat answer",Truncated:true},nil
+}
 func TestWorkspace(t *testing.T){
  ws,e:=NewWorkspace([]byte("embedded page"),mockWorkspaceBackend{},"test:local",time.Second);if e!=nil{t.Fatal(e)}
  defer ws.Close();go ws.Serve()
@@ -41,7 +45,15 @@ func TestWorkspace(t *testing.T){
  status,b:=post("models","{}",origin,token,"");if status!=200||!strings.Contains(string(b),"test:local"){t.Fatalf("models %d %s",status,b)}
  status,b=post("diagnostics","{}",origin,token,"");if status!=200||!strings.Contains(string(b),`"fit":"headroom"`)||!strings.Contains(string(b),`"preferred":"test:local"`)||!strings.Contains(string(b),`"vramBytes":64`)||!strings.Contains(string(b),`"contextLength":4096`){t.Fatalf("diagnostics %d %s",status,b)}
  status,b=post("benchmark",`{"model":"test:local"}`,origin,token,"");if status!=200||!strings.Contains(string(b),`"tokensPerSecond":8000`){t.Fatalf("benchmark %d %s",status,b)}
+ status,b=post("chat",`{"model":"test:local","messages":[{"role":"user","content":"hello"}]}`,origin,token,"")
+ if status!=200||!strings.Contains(string(b),`"text":"chat answer"`)||!strings.Contains(string(b),`"truncated":true`){t.Fatalf("chat %d %s",status,b)}
  for _,test:=range []struct{path,body,origin,token,host string;code int}{
+  {"chat",`{"model":"test:local","messages":[{"role":"user","content":"hello"}]}`,origin,"wrong","",403},
+  {"chat",`{"model":"test:local","messages":[{"role":"system","content":"hello"}]}`,origin,token,"",400},
+  {"chat",`{"model":"test:local","messages":[{"role":"user","content":"a"},{"role":"assistant","content":"b"}]}`,origin,token,"",400},
+  {"chat",`{"model":"test:local","messages":[{"role":"user","content":"hello","tool_calls":[]}]}`,origin,token,"",400},
+  {"chat",`{"model":"cloud:latest","messages":[{"role":"user","content":"hello"}]}`,origin,token,"",400},
+  {"chat",`{"model":"test:local","messages":[{"role":"user","content":"${PLACEHOLDER}"}]}`,origin,token,"",400},
   {"models","{}","https://example.invalid",token,"",403},
   {"benchmark",`{"model":"cloud:latest"}`,origin,token,"",400},
   {"benchmark",`{"model":"test:local","extra":true}`,origin,token,"",400},
