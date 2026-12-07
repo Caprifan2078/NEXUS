@@ -120,5 +120,71 @@ class WorkspaceTests(unittest.TestCase):
             self.server.inference_slot.release()
         self.assertEqual(self.post()[0],200)
 
+    def test_inference_slot_released_before_response(self):
+        # Covers all three acquisition sites and both successful and
+        # rejected inference results. A response must never be published
+        # while the finished request still owns the inference slot.
+        from unittest.mock import patch
+        original = w.WorkspaceHandler.reply
+        observed = []
+        server = self.server
+        def checked_reply(handler, status, data, *args, **kwargs):
+            free = server.inference_slot.acquire(blocking=False)
+            if free:
+                server.inference_slot.release()
+            observed.append((status, free))
+            return original(handler, status, data, *args, **kwargs)
+        server.discover = lambda **kw: [{"name":"mock:local"}]
+        server.diagnose = lambda **kw: {"models":[{"name":"mock:local"}]}
+        server.chat = lambda *a, **kw: {"text":"Ответ", "truncated":False}
+        server.benchmark = lambda *a, **kw: {"model":"mock:local","tokensPerSecond":10}
+        server.pull = lambda *a, **kw: None
+        headers = {"Origin":server.origin,"X-Nexus-Session":server.token,"Content-Type":"application/json"}
+        def send(route, obj):
+            return self.request("POST",server.page_path+route,json.dumps(obj).encode("utf-8"),headers)[0]
+        def unavailable(*a, **kw):
+            raise OSError("fixture failure")
+        with patch.object(w.WorkspaceHandler,"reply",checked_reply):
+            self.assertEqual(self.post()[0],200)
+            self.assertEqual(self.post(b'{"task":"unsupported"}')[0],422)
+            self.assertEqual(self.post(b'{"task":"invalid"}')[0],502)
+            self.assertEqual(send("models",{}),200)
+            self.assertEqual(send("diagnostics",{}),200)
+            self.assertEqual(send("chat",{"model":"mock:local","messages":[{"role":"user","content":"hi"}]}),200)
+            self.assertEqual(send("benchmark",{"model":"mock:local"}),200)
+            self.assertEqual(send("pull",{"model":next(iter(p.PULL_CATALOG))}),200)
+            server.discover = server.diagnose = server.chat = server.benchmark = server.pull = unavailable
+            self.assertEqual(send("models",{}),503)
+            self.assertEqual(send("diagnostics",{}),503)
+            self.assertEqual(send("chat",{"model":"mock:local","messages":[{"role":"user","content":"hi"}]}),502)
+            self.assertEqual(send("benchmark",{"model":"mock:local"}),502)
+            self.assertEqual(send("pull",{"model":next(iter(p.PULL_CATALOG))}),502)
+        self.assertEqual(len(observed),13)
+        self.assertTrue(all(free for _,free in observed),observed)
+
+    def test_sequential_request_during_previous_response_cleanup(self):
+        # Hold the first handler after its body is sent. The next client
+        # request must succeed even though the previous thread has not exited.
+        from unittest.mock import patch
+        original = w.WorkspaceHandler.reply
+        sent = threading.Event()
+        finish = threading.Event()
+        calls = []
+        def delayed_reply(handler,status,data,*args,**kwargs):
+            first = not calls
+            calls.append(status)
+            original(handler,status,data,*args,**kwargs)
+            if first:
+                sent.set()
+                finish.wait(3)
+        with patch.object(w.WorkspaceHandler,"reply",delayed_reply):
+            try:
+                self.assertEqual(self.post()[0],200)
+                self.assertTrue(sent.wait(1))
+                self.assertEqual(self.post()[0],200)
+            finally:
+                finish.set()
+        self.assertEqual(calls,[200,200])
+
 if __name__=="__main__":
     unittest.main()
