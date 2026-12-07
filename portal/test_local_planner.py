@@ -76,7 +76,12 @@ def chat_fixture(messages, model, **kwargs):
         raise ValueError("fixture internal error")
     return {"text":"<img src=x onerror=alert(1)> ответ", "truncated":False}
 
-with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(models),benchmark=benchmark,diagnose=diagnose,chat=chat_fixture) as server:
+pull_calls=[]
+def pull_fixture(model, **kwargs):
+    pull_calls.append(model)
+    models.append({"name":model})
+
+with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(models),benchmark=benchmark,diagnose=diagnose,chat=chat_fixture,pull=pull_fixture) as server:
     thread=threading.Thread(target=server.serve_forever,daemon=True)
     thread.start()
     try:
@@ -281,6 +286,14 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             page.locator("#chatInstallModel").select_option("qwen3:1.7b")
             expect(page.locator("#chatInstallCommand")).to_have_value("ollama pull qwen3:1.7b")
             expect(page.locator("#chatSend")).to_be_disabled()
+            page.once("dialog",lambda d:d.accept())
+            page.locator("#chatInstall").click()
+            expect(page.locator("#chatInstallStatus")).to_contain_text("Модель установлена и выбрана")
+            expect(page.locator("#chatModel")).to_have_value("qwen3:1.7b")
+            assert pull_calls==["qwen3:1.7b"]
+            models.clear()
+            page.locator("#chatRefresh").click()
+            expect(page.locator("#chatModelStatus")).to_contain_text("Нет доступных")
             page.locator("nav a[href='#audit']").click()
             expect(page.locator("#localPlannerGenerate")).to_be_disabled()
             models.append({"name":"second:local"})
