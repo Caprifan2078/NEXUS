@@ -456,13 +456,7 @@
  function synthesisPieces(parts){
   const out=[];
   for(const part of parts){
-   let chunk='',used=0;
-   for(const ch of part.text){
-    const size=byteLength(ch);
-    if(used+size>2048){out.push({part:part.number,truncated:part.truncated,text:chunk});chunk='';used=0}
-    chunk+=ch;used+=size;
-   }
-   if(chunk)out.push({part:part.number,truncated:part.truncated,text:chunk});
+   for(const text of splitDocument(part.text,2048))out.push({part:part.number,truncated:part.truncated,text});
   }
   return out;
  }
@@ -517,13 +511,13 @@
   const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download='nexus-document-analysis.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
  };
- function splitDocument(text){
+ function splitDocument(text,limit=DOC_PART_BYTES){
   const parts=[];let start=0,end=0,used=0;
   for(const ch of text){
    // for...of preserves surrogate pairs; UTF-8 width needs no allocation.
    const cp=ch.codePointAt(0);
    const bytes=cp<=0x7f?1:cp<=0x7ff?2:cp<=0xffff?3:4;
-   if(used+bytes>DOC_PART_BYTES){parts.push(text.slice(start,end));start=end;used=0}
+   if(used+bytes>limit){parts.push(text.slice(start,end));start=end;used=0}
    end+=ch.length;used+=bytes;
   }
   if(end>start)parts.push(text.slice(start,end));
@@ -544,8 +538,7 @@
   return chatInput.value+(chatInput.value?'\n\n':'')+'--- Начало документа ---\n'+docExcerpt.value+'\n--- Конец документа ---';
  }
  function fitsDraft(value){
-  const body=chatRequest(value);
-  return value.length<=8192&&chatFits(body)&&!/[\x00\uFFFD]/.test(value);
+  return value.length<=8192&&!/[\x00\uFFFD]/.test(value)&&chatFits(chatRequest(value));
  }
  function clearChatDocument(){
   resetAnalysis();docRevision++;docReady=docLoading=false;docName='';docParts=[];docPartIndex=0;docFile.value='';docExcerpt.value='';docStatus.textContent='Выберите документ.';updateChatControls();
@@ -626,12 +619,13 @@
   chatRestore.disabled=!!active||discovering;
   docFile.disabled=!!active||discovering;docExcerpt.disabled=!!active||discovering||!docReady;
   docClear.disabled=!!active||discovering||(!docReady&&!docLoading&&!docFile.value);
-  docInsert.disabled=!!active||discovering||!docReady||!docExcerpt.value.trim()||!fitsDraft(draftWithExcerpt());
+  const excerptFits=docReady&&fitsDraft(draftWithExcerpt());
+  docInsert.disabled=!!active||discovering||!docReady||!docExcerpt.value.trim()||!excerptFits;
   docPaging.hidden=!docReady||docParts.length<2;
   docPrev.disabled=!!active||discovering||!docReady||docPartIndex===0;
   docNext.disabled=!!active||discovering||!docReady||docPartIndex>=docParts.length-1;
   docPageStatus.textContent=docReady?'Часть '+(docPartIndex+1)+' из '+docParts.length:'';
-  docBudget.textContent=docReady?'Фрагмент: '+byteLength(docExcerpt.value)+' байт. '+(fitsDraft(draftWithExcerpt())?'Помещается в текущий запрос.':'Не помещается: сократите фрагмент или включите сокращённый контекст.'):'';
+  docBudget.textContent=docReady?'Фрагмент: '+byteLength(docExcerpt.value)+' байт. '+(excerptFits?'Помещается в текущий запрос.':'Не помещается: сократите фрагмент или включите сокращённый контекст.'):'';
   recentContext.disabled=!!active||discovering;
   analysisControls();localChatControls();scheduleRecovery();
   for(const button of quickActions)button.disabled=!!active||discovering;
@@ -642,7 +636,8 @@
   chatSend.disabled=!!active||discovering||!model.value||!validChatText(chatInput.value,8192)||!fits||!canGrow;
   $('chatModelStatus').textContent=modelsStatus.textContent;
   const omitted=history.length+1-body.messages.length;
-  chatContext.textContent='Контекст запроса: '+body.messages.reduce((n,m)=>n+byteLength(m.content),0)+' / 8192 байт · '+body.messages.length+' / 15 сообщений.'+(fits?'':' Сократите сообщение или включите сокращённый контекст.');
+  const contextBytes=recentContext.checked?body.messages.reduce((n,m)=>n+byteLength(m.content),0):historyBytes+byteLength(chatInput.value);
+  chatContext.textContent='Контекст запроса: '+contextBytes+' / 8192 байт · '+body.messages.length+' / 15 сообщений.'+(fits?'':' Сократите сообщение или включите сокращённый контекст.');
   $('chatContextWarning').textContent=(omitted?'В запрос не войдут '+omitted+' ранних сообщений. Они остаются в истории; модель может не помнить их содержание. ':'')+(!canGrow?'Лимит хранения истории достигнут (с учётом места для следующего ответа). Скачайте диалог и начните новый.':'');
  }
  function addChatMessage(item){
