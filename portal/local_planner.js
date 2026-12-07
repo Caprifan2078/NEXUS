@@ -222,6 +222,66 @@
  const chatRestore=$('chatRestore'),chatBackupStatus=$('chatBackupStatus');
  const localStore=$('chatLocalStore'),localSave=$('chatLocalSave'),localRefresh=$('chatLocalRefresh'),localItems=$('chatLocalItems'),localLoad=$('chatLocalLoad'),localRemove=$('chatLocalRemove'),localStatus=$('chatLocalStatus');
  let localAvailable=false,localBusy=false,localLoaded=false;
+ const recoveryEnable=$('chatRecoveryEnable'),recoveryLoad=$('chatRecoveryLoad'),recoveryClear=$('chatRecoveryClear'),recoveryStatus=$('chatRecoveryStatus');
+ let recoveryRevision='',recoveryKnown=false,recoveryExists=false,recoveryEnabled=false,recoveryWriting=false,recoveryTimer=null,recoveryLast='';
+ function recoveryControls(){
+  const blocked=!localAvailable||!recoveryKnown||recoveryWriting||localBusy||!!active||discovering;
+  recoveryEnable.disabled=blocked;recoveryEnable.textContent=recoveryEnabled?'Выключить автосохранение':'Включить автосохранение';
+  recoveryLoad.disabled=blocked||!recoveryExists;recoveryClear.disabled=blocked||!recoveryExists;
+ }
+ function recoveryValue(){return {schema:'nexus-local-chat-v2',messages:history,draft:chatInput.value,recentContext:recentContext.checked}}
+ async function readRecovery(){
+  const state=await localChatRequest('recovery',{});
+  if(!state||typeof state.revision!=='string'||state.revision!==''&&!/^[a-f0-9]{32}$/.test(state.revision))throw Error('Некорректная запись восстановления.');
+  if(state.chat!==null)validateChatBackup(state.chat);
+  recoveryRevision=state.revision;recoveryKnown=true;recoveryExists=state.chat!==null;
+  return state;
+ }
+ async function checkRecovery(){
+  try{await readRecovery();recoveryStatus.textContent=recoveryExists?'Есть запись восстановления.':'Нет записи восстановления.'}
+  catch(e){recoveryKnown=false;recoveryStatus.textContent=String(e.message||e)}
+ }
+ async function writeRecovery(value){
+  const result=await localChatRequest('recovery-save',{revision:recoveryRevision,chat:value});
+  if(!result||!(/^[a-f0-9]{32}$/).test(result.revision))throw Error('Автосохранение не подтверждено.');
+  recoveryRevision=result.revision;recoveryExists=value!==null;
+ }
+ function scheduleRecovery(){
+  if(!recoveryEnabled||recoveryWriting||chatRestoring)return;
+  clearTimeout(recoveryTimer);recoveryTimer=setTimeout(flushRecovery,1000);
+ }
+ async function flushRecovery(){
+  if(!recoveryEnabled||recoveryWriting)return;
+  if(localBusy||chatRestoring){scheduleRecovery();return}
+  let value,serialized;
+  try{value=recoveryValue();validateChatBackup(value);serialized=JSON.stringify(value);if(serialized===recoveryLast)return}
+  catch(e){recoveryStatus.textContent='Не сохранено: '+String(e.message||e);return}
+  recoveryWriting=true;localChatControls();
+  try{
+   await writeRecovery(JSON.parse(serialized));recoveryLast=serialized;
+   recoveryStatus.textContent='Автосохранено '+new Date().toLocaleTimeString('ru-RU')+'.';
+  }catch(e){recoveryEnabled=false;recoveryKnown=false;recoveryStatus.textContent='Автосохранение остановлено: '+String(e.message||e)+' Обновите список. Скачайте резервную копию.'}
+  finally{recoveryWriting=false;localChatControls();if(recoveryEnabled&&JSON.stringify(recoveryValue())!==recoveryLast)scheduleRecovery()}
+ }
+ recoveryEnable.onclick=()=>{
+  if(recoveryEnable.disabled)return;
+  if(recoveryEnabled){recoveryEnabled=false;clearTimeout(recoveryTimer);recoveryStatus.textContent='Автосохранение выключено. Последняя запись сохранена.';recoveryControls();return}
+  if(!window.confirm('Включить сохранение истории и черновика открытым текстом на этом компьютере?'+(recoveryExists?' Последняя запись будет заменяться. При необходимости сначала восстановите или экспортируйте её.':'')))return;
+  recoveryEnabled=true;recoveryLast='';recoveryStatus.textContent='Автосохранение включено.';recoveryControls();scheduleRecovery();
+ };
+ recoveryLoad.onclick=()=>localOperation(async()=>{
+  const state=await readRecovery();if(!state.chat){recoveryStatus.textContent='Нет записи восстановления.';return}
+  const restored=validateChatBackup(state.chat);
+  if((history.length||chatInput.value||docReady||docLoading)&&!window.confirm('Заменить текущий диалог записью восстановления?'))return;
+  history=restored.messages;historyBytes=restored.total;recentContext.checked=restored.recent;chatInput.value=restored.draft;clearChatDocument();
+  chatTranscript.replaceChildren();for(const item of history)addChatMessage(item);
+  recoveryStatus.textContent='Диалог восстановлен без запуска модели.';
+ });
+ recoveryClear.onclick=()=>localOperation(async()=>{
+  if(!window.confirm('Забыть последнюю запись восстановления? Ручные снимки сохранятся.'))return;
+  recoveryEnabled=false;clearTimeout(recoveryTimer);await writeRecovery(null);
+  recoveryLast='';recoveryStatus.textContent='Запись восстановления забыта. Это не гарантирует безопасное стирание данных на диске.';
+ });
  async function localChatRequest(path,value){
   const response=await fetch('./chat-store-'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:JSON.stringify(value),credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(30000)});
   if(!response.ok){let detail={};try{detail=await response.json()}catch(_){}throw Error(detail.error||'Хранилище недоступно.')}
@@ -236,19 +296,19 @@
   localAvailable=localLoaded=true;localStore.hidden=false;localStatus.textContent='Снимков: '+data.items.length+' из 20. Повреждённых: '+data.items.filter(x=>x.damaged).length+'.';
  }
  function localChatControls(){
-  localSave.disabled=!localAvailable||!localLoaded||localBusy||!!active||discovering||(!history.length&&!chatInput.value)||localItems.options.length>=20;
-  localRefresh.disabled=localBusy||!!active||discovering;
-  localLoad.disabled=!localAvailable||localBusy||!!active||discovering||!localItems.value||localItems.selectedOptions[0]?.dataset.damaged==='true';
-  localRemove.disabled=!localAvailable||localBusy||!!active||discovering||!localItems.value;
-  localItems.disabled=localBusy||!!active||discovering;
+  localSave.disabled=recoveryWriting||!localAvailable||!localLoaded||localBusy||!!active||discovering||(!history.length&&!chatInput.value)||localItems.options.length>=20;
+  localRefresh.disabled=recoveryWriting||localBusy||!!active||discovering;
+  localLoad.disabled=recoveryWriting||!localAvailable||localBusy||!!active||discovering||!localItems.value||localItems.selectedOptions[0]?.dataset.damaged==='true';
+  localRemove.disabled=recoveryWriting||!localAvailable||localBusy||!!active||discovering||!localItems.value;
+  localItems.disabled=localBusy||recoveryWriting||!!active||discovering;recoveryControls();
  }
  async function localOperation(action){
-  if(localBusy||active||discovering)return;
+  if(localBusy||active||discovering||recoveryWriting)return;
   const controller=new AbortController();active=controller;localBusy=true;chatRestoring=true;controls();
   try{await action()}catch(e){localStatus.textContent=String(e.message||e)}
-  finally{if(active===controller){active=null;localBusy=chatRestoring=false;controls()}}
+  finally{if(active===controller){active=null;localBusy=chatRestoring=false;controls();scheduleRecovery()}}
  }
- localRefresh.onclick=()=>localOperation(refreshLocalChats);
+ localRefresh.onclick=()=>localOperation(async()=>{await refreshLocalChats();await checkRecovery()});
  localStore.addEventListener('toggle',()=>{if(localStore.open&&localAvailable&&!localLoaded&&!active&&!discovering)localOperation(refreshLocalChats)});
  localItems.onchange=localChatControls;
  localSave.onclick=()=>localOperation(async()=>{
@@ -552,7 +612,7 @@
   docPageStatus.textContent=docReady?'Часть '+(docPartIndex+1)+' из '+docParts.length:'';
   docBudget.textContent=docReady?'Фрагмент: '+byteLength(docExcerpt.value)+' байт. '+(fitsDraft(draftWithExcerpt())?'Помещается в текущий запрос.':'Не помещается: сократите фрагмент или включите сокращённый контекст.'):'';
   recentContext.disabled=!!active||discovering;
-  analysisControls();localChatControls();
+  analysisControls();localChatControls();scheduleRecovery();
   for(const button of quickActions)button.disabled=!!active||discovering;
   chatNew.disabled=!!active||discovering||(!history.length&&!chatInput.value&&!docReady&&!docLoading);
   chatExport.disabled=(!history.length&&!chatInput.value)||pending||chatRestoring;
@@ -810,7 +870,7 @@
   try{
    const r=await fetch('./engine',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:'{}',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(3000)});
    const engine=r.ok?await r.json():null;
-   if(engine?.chatStore===true){localAvailable=true;localStore.hidden=false;localStatus.textContent='Откройте раздел или обновите список.';}
+   if(engine?.chatStore===true){localAvailable=true;localStore.hidden=false;localStatus.textContent='Откройте раздел или обновите список.';await checkRecovery();}
    if(engine?.engine==='llama.cpp'){
     llamaMode=true;$('chatSetup').hidden=true;$('chatEngineInfo').hidden=false;
     $('chatEngineInfo').textContent=(engine.managed===true?'Движок: llama.cpp · управляемый локальный GGUF. Сервер запущен NEXUS. ':'Движок: llama.cpp. Запустите локальный llama-server с GGUF и коротким alias. ')+'Доступны чат, анализ документов и измерение скорости. Автоматизация, установка через Ollama и эмбеддинги пока недоступны.';

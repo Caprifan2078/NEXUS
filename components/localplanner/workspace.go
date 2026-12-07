@@ -59,7 +59,7 @@ func NewWorkspaceWithStore(html []byte,backend Backend,preferred string,timeout 
   fail:=func(status int,msg string){send(status,map[string]string{"error":msg})}
   if r.Host!=host||r.URL.RawQuery!=""||r.URL.RawPath!=""||r.URL.ForceQuery{fail(404,"Not found");return}
   if r.Method=="GET"&&r.URL.Path==path{w.Header().Set("Content-Type","text/html; charset=utf-8");_,_=w.Write(page);return}
-  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"benchmark"&&r.URL.Path!=path+"plan"&&r.URL.Path!=path+"chat"&&r.URL.Path!=path+"pull"&&r.URL.Path!=path+"pdf-status"&&r.URL.Path!=path+"pdf-text"&&r.URL.Path!=path+"ocr-status"&&r.URL.Path!=path+"ocr-text"&&r.URL.Path!=path+"embed"&&r.URL.Path!=path+"embed-status"&&r.URL.Path!=path+"engine"&&r.URL.Path!=path+"chat-store-list"&&r.URL.Path!=path+"chat-store-save"&&r.URL.Path!=path+"chat-store-load"&&r.URL.Path!=path+"chat-store-remove"){fail(404,"Not found");return}
+  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"benchmark"&&r.URL.Path!=path+"plan"&&r.URL.Path!=path+"chat"&&r.URL.Path!=path+"pull"&&r.URL.Path!=path+"pdf-status"&&r.URL.Path!=path+"pdf-text"&&r.URL.Path!=path+"ocr-status"&&r.URL.Path!=path+"ocr-text"&&r.URL.Path!=path+"embed"&&r.URL.Path!=path+"embed-status"&&r.URL.Path!=path+"engine"&&r.URL.Path!=path+"chat-store-list"&&r.URL.Path!=path+"chat-store-save"&&r.URL.Path!=path+"chat-store-load"&&r.URL.Path!=path+"chat-store-remove"&&r.URL.Path!=path+"chat-store-recovery"&&r.URL.Path!=path+"chat-store-recovery-save"){fail(404,"Not found");return}
   header:=func(k,v string)bool{a:=r.Header.Values(k);return len(a)==1&&subtle.ConstantTimeCompare([]byte(a[0]),[]byte(v))==1}
   if !header("Origin",origin)||!header("X-Nexus-Session",token){fail(403,"Invalid local session");return}
   if r.URL.Path==path+"ocr-text"{
@@ -88,14 +88,23 @@ func NewWorkspaceWithStore(html []byte,backend Backend,preferred string,timeout 
   if strings.HasPrefix(r.URL.Path,path+"chat-store-"){
    if store==nil{fail(404,"Local chat storage unavailable");return}
    select{case storeSlots<-struct{}{}:defer func(){<-storeSlots}();default:fail(429,"Хранилище занято.");return}
-   limit:=int64(16<<10);if r.URL.Path==path+"chat-store-save"{limit=MaxStoredChatBytes}
+   limit:=int64(16<<10);if r.URL.Path==path+"chat-store-save"{limit=MaxStoredChatBytes};if r.URL.Path==path+"chat-store-recovery-save"{limit=recoveryLimit}
    if r.ContentLength<1||r.ContentLength>limit{fail(413,"Request too large");return}
    data,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,limit));if e!=nil||int64(len(data))!=r.ContentLength{fail(400,"Invalid body");return}
+   if r.URL.Path==path+"chat-store-recovery-save"{
+    revision,chat,e:=parseRecoveryRequest(data);if e!=nil{fail(400,"Некорректная запись восстановления.");return}
+    result,e:=store.SetRecovery(revision,chat)
+    if e!=nil{fail(409,"Запись восстановления не сохранена: конфликт версий, блокировка или ошибка диска. Скачайте резервную копию.");return}
+    send(200,map[string]string{"revision":result.Revision});return
+   }
    if r.URL.Path==path+"chat-store-save"{
     item,e:=store.Save(data);if e!=nil{if errors.Is(e,ErrInvalidChatSnapshot){fail(400,"Некорректный диалог.");return};fail(409,"Не удалось сохранить снимок. Проверьте место на диске и лимит 20 снимков.");return};send(200,item);return
    }
    value,e:=strictValue(data,int(limit));if e!=nil{fail(400,"Некорректный JSON.");return}
    switch r.URL.Path{
+   case path+"chat-store-recovery":
+    if _,ok:=object(value);!ok{fail(400,"Invalid request");return}
+    result,e:=store.Recovery();if e!=nil{fail(409,"Не удалось проверить записи восстановления.");return};send(200,result)
    case path+"chat-store-list":
     if _,ok:=object(value);!ok{fail(400,"Invalid request");return}
     items,e:=store.List();if e!=nil{fail(503,"Локальное хранилище недоступно.");return};send(200,map[string]any{"items":items})
