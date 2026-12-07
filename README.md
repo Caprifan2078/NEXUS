@@ -22,7 +22,7 @@ Use separate branches and pull requests. Preserve existing behavior and record a
 `components/rename` contains the exact standalone planning and STORE-only ZIP implementation used in Flow 0.33, with tests. It never writes original files and does not implement in-place rename. CI independently verifies the generated ZIP with Python.
 
 ## Single-file local portal
-Run `python portal/bundle.py` to generate `dist/NEXUS.html`, then double-click the HTML file. The portal has thirteen offline tools and a task-oriented home screen; it is not the complete Flow application. CI tests both the source portal and the isolated single-file build with network requests blocked. No external JS or installation is required.
+Run `python portal/bundle.py` to generate `dist/NEXUS.html`, then double-click the HTML file. The portal has fourteen offline tools and a task-oriented home screen; it is not the complete Flow application. CI tests both the source portal and the isolated single-file build with network requests blocked. No external JS or installation is required.
 
 Text comparison uses exact line-level LCS, normalizes CRLF/CR, preserves whitespace, limits input to 256 KiB and 2,000 lines per side, and exports complete JSON results. The screen previews up to 400 rows.
 
@@ -33,6 +33,9 @@ Notebook: explicit plaintext JSON backup and conflict-safe import; no browser st
 ## PDF tools
 The offline portal creates image-only A4 PDFs from up to 30 PNG/JPEG files, with ordering, orientation and quality settings. It does not perform OCR.
 The native AI workspace optionally discovers an already installed, trusted Poppler `pdftotext` executable on PATH at startup. Install Poppler separately and restart; no model or Ollama is needed for extraction. The authenticated loopback route accepts a PDF only after explicit user action (8 MiB input, first 100 pages, 512 KiB UTF-8 output, 30-second process deadline). No shell, original document filenames or model calls are used. On Windows a randomly named temporary directory contains the PDF during extraction and is removed on normal completion or error; abrupt termination or cleanup failure can leave a copy in the user temp directory. Unix uses pipes. The standalone HTML and Python fallback do not support this extractor. Poppler is not bundled or sandboxed; keep it updated and avoid untrusted PDFs. Scans without a text layer require OCR; encrypted/invalid files may fail. Linux CI uses the real installed engine; Windows availability depends on the installed executable.
+
+## Local knowledge base
+Import up to 30 UTF-8 text or DOCX files (1 MiB per source, 4 MiB extracted text total). Atomic additions and restore, exact name/content duplicate detection, explicit plaintext JSON backup and removal. Search ranks bounded 1200 UTF-16-unit fragments by query word coverage then BM25. This is lexical retrieval, not embeddings or a semantic model. The AI edition can append a selected source with its location to the editable chat draft; no automatic inference or uploads. The base is memory-only until exported, and unsupported or invalid files cancel the entire import. PDF/OCR output can be imported as TXT.
 
 ## Local image OCR
 The native workspace optionally detects a trusted Tesseract executable in PATH and its installed Russian/English traineddata. PNG/JPEG recognition uses an authenticated loopback request only on explicit user action, up to 8 MiB and 16 million pixels. Fixed language choices, a 60-second subprocess deadline, 512 KiB text limit, no shell and no model calls. The recognized text can be corrected and exported. Tesseract and traineddata must be installed separately; neither is downloaded or bundled. No OCR for multipage PDFs yet. Standalone HTML and Python fallback do not support OCR.

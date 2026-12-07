@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','audit','texttools','extract','jsonview','chat','images','pdf'];
+ const sections=['home','convert','rename','duplicates','integrity','textdiff','docsearch','notes','audit','texttools','extract','jsonview','chat','images','pdf','knowledge'];
  function navigate(){
   const requested=location.hash.slice(1),active=sections.includes(requested)?requested:'home';
   for(const id of sections){$(id).hidden=id!==active;const link=document.querySelector('nav a[href="#'+id+'"]');if(id===active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
@@ -278,6 +278,128 @@
  };
  pdfSave.onclick=()=>{if(pdfResult&&!pdfJob)download(pdfResult,'nexus-scans.pdf')};
  pdfControls();
+ const kbFiles=$('kbFiles'),kbImport=$('kbImport'),kbCancel=$('kbCancel'),kbExport=$('kbExport'),kbRestore=$('kbRestore'),kbStatus=$('kbStatus'),kbDocuments=$('kbDocuments'),kbRemove=$('kbRemove'),kbQuery=$('kbQuery'),kbSearch=$('kbSearch'),kbSearchStatus=$('kbSearchStatus'),kbResults=$('kbResults');
+ const kbEncoder=new TextEncoder(),KB_TEXT=4*1024*1024,KB_BACKUP=8*1024*1024,KB_COUNT=30,KB_PARTS=12000;
+ let kbDocs=[],kbIndex=[],kbJob=null,kbAI=false;
+ const kbBytes=s=>kbEncoder.encode(s).length;
+ function kbValidText(s){return typeof s==='string'&&s.trim()&&!/[\x00\uFFFD]/.test(s)&&!Array.from(s.matchAll(/[\uD800-\uDFFF]/gu)).length}
+ function kbValidate(value){
+  if(!value||Object.keys(value).length!==2||value.schema!=='nexus-knowledge-v1'||!Array.isArray(value.documents)||value.documents.length>KB_COUNT)throw Error('Неверный формат базы.');
+  let bytes=0;const docs=[];
+  for(const d of value.documents){
+   if(!d||Object.keys(d).length!==2||typeof d.name!=='string'||!d.name.trim()||d.name.length>255||/[\x00-\x1f\uFFFD]/.test(d.name)||!kbValidText(d.text))throw Error('Некорректный документ.');
+   bytes+=kbBytes(d.text);if(bytes>KB_TEXT)throw Error('Лимит текста базы: 4 МиБ.');
+   if(docs.some(x=>x.name===d.name&&x.text===d.text))throw Error('Повторяющийся документ в резервной копии.');
+   docs.push({name:d.name,text:d.text});
+  }
+  if(kbBytes(JSON.stringify({schema:'nexus-knowledge-v1',documents:docs}))>KB_BACKUP)throw Error('Лимит резервной копии: 8 МиБ.');
+  return docs;
+ }
+ function kbTokens(s){return s.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]}
+ async function kbBuild(docs,job){
+  const index=[];let deadline=performance.now()+12;
+  for(let doc=0;doc<docs.length;doc++){
+   const text=docs[doc].text;
+   for(let start=0;start<text.length;){
+    if(job.cancelled)return null;
+    let end=Math.min(start+1200,text.length);
+    if(end<text.length){
+     const boundary=text.lastIndexOf(' ',end);
+     if(boundary>start+800)end=boundary+1;
+     if(/[\uDC00-\uDFFF]/.test(text[end]))end--;
+    }
+    const snippet=text.slice(start,end),tokens=kbTokens(snippet);
+    if(tokens.length){
+     const freq=new Map();for(const t of tokens)freq.set(t,(freq.get(t)||0)+1);
+     index.push({doc,start,end,snippet,freq,length:tokens.length});
+     if(index.length>KB_PARTS)throw Error('Слишком много фрагментов.');
+    }
+    start=end;
+    if(performance.now()>=deadline){await new Promise(r=>setTimeout(r,0));deadline=performance.now()+12}
+   }
+  }
+  return job.cancelled?null:index;
+ }
+ function kbClearResults(){kbResults.replaceChildren();kbSearchStatus.textContent=''}
+ function kbControls(){
+  const busy=!!kbJob;
+  kbFiles.disabled=kbRestore.disabled=kbDocuments.disabled=busy;
+  kbImport.disabled=busy||!kbFiles.files.length;kbCancel.disabled=!busy||kbJob.cancelled;
+  kbExport.disabled=busy||!kbDocs.length;kbRemove.disabled=busy||kbDocuments.selectedIndex<0;
+  kbSearch.disabled=busy||!kbIndex.length||!kbQuery.value.trim();
+ }
+ function kbRender(){
+  kbDocuments.replaceChildren(...kbDocs.map((d,i)=>new Option((i+1)+'. '+d.name,String(i))));
+  kbStatus.textContent='Документов: '+kbDocs.length+' · фрагментов: '+kbIndex.length+' · UTF-8: '+kbDocs.reduce((n,d)=>n+kbBytes(d.text),0)+' байт. База хранится в памяти.';
+  kbClearResults();kbControls();
+ }
+ kbFiles.onchange=kbControls;kbDocuments.onchange=kbControls;
+ kbQuery.oninput=()=>{kbClearResults();kbControls()};
+ kbCancel.onclick=()=>{if(kbJob){kbJob.cancelled=true;kbStatus.textContent='Отмена…';kbControls()}};
+ async function kbTransaction(produce){
+  if(kbJob)return;const job={cancelled:false};kbJob=job;kbControls();kbStatus.textContent='Подготовка базы…';
+  try{
+   const next=await produce(job);if(!next||job.cancelled)return;
+   const docs=kbValidate({schema:'nexus-knowledge-v1',documents:next.docs});
+   const index=await kbBuild(docs,job);if(!index||job.cancelled)return;
+   kbDocs=docs;kbIndex=index;kbRender();
+   if(next.note)kbStatus.textContent+=' '+next.note;
+  }catch(e){kbStatus.textContent='База не изменена: '+String(e.message||e)}
+  finally{if(job.cancelled)kbStatus.textContent='Операция отменена. База не изменена.';kbJob=null;kbControls()}
+ }
+ kbImport.onclick=()=>kbTransaction(async job=>{
+  const files=Array.from(kbFiles.files);if(files.length>KB_COUNT||files.some(f=>f.size>1024*1024)||files.reduce((n,f)=>n+f.size,0)>KB_TEXT)throw Error('Превышен лимит выбранных файлов.');
+  const docs=kbDocs.slice();let added=0,skipped=0,bytes=docs.reduce((n,d)=>n+kbBytes(d.text),0);
+  for(const f of files){
+   if(job.cancelled)return null;
+   kbStatus.textContent='Читаем '+f.name+'…';
+   const raw=await f.arrayBuffer();if(raw.byteLength!==f.size)throw Error('Размер файла изменился.');
+   const text=/\.docx$/i.test(f.name)?await readNexusDocx(raw):new TextDecoder('utf-8',{fatal:true}).decode(raw);
+   if(!kbValidText(text))throw Error('Пустой или двоичный документ: '+f.name);
+   if(docs.some(d=>d.name===f.name&&d.text===text)){skipped++;continue}
+   bytes+=kbBytes(text);if(docs.length>=KB_COUNT||bytes>KB_TEXT)throw Error('Лимит базы достигнут.');
+   docs.push({name:f.name,text});added++;
+  }
+  return {docs,note:'Добавлено: '+added+'; точных повторов: '+skipped+'.'};
+ });
+ kbRestore.onchange=()=>{
+  const file=kbRestore.files[0];kbRestore.value='';if(!file||kbJob)return;
+  if(kbDocs.length&&!window.confirm('Заменить текущую базу? Сначала сохраните её при необходимости.'))return;
+  kbTransaction(async()=>{if(file.size>KB_BACKUP)throw Error('Лимит JSON: 8 МиБ.');
+   const raw=await file.arrayBuffer();if(raw.byteLength!==file.size)throw Error('Размер файла изменился.');
+   return {docs:kbValidate(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw)))};
+  });
+ };
+ kbRemove.onclick=()=>{const i=kbDocuments.selectedIndex;if(i<0||kbJob||!window.confirm('Удалить документ из базы? Исходный файл не изменится.'))return;kbTransaction(async()=>({docs:kbDocs.filter((_,n)=>n!==i)}))};
+ kbExport.onclick=()=>{if(!kbJob&&kbDocs.length)download(new Blob([JSON.stringify({schema:'nexus-knowledge-v1',documents:kbDocs})],{type:'application/json'}),'nexus-knowledge.json')};
+ // Exact Unicode word retrieval; BM25 scores are relative, not probabilities.
+ kbSearch.onclick=()=>{
+  if(kbJob)return;kbClearResults();
+  const terms=[...new Set(kbTokens(kbQuery.value))];
+  if(!terms.length||terms.length>12||kbQuery.value.length>160){kbSearchStatus.textContent='Введите от 1 до 12 разных слов.';return}
+  const n=kbIndex.length,avg=kbIndex.reduce((a,x)=>a+x.length,0)/Math.max(n,1),df=new Map(terms.map(t=>[t,kbIndex.filter(x=>x.freq.has(t)).length]));
+  const found=[];
+  for(const part of kbIndex){
+   let score=0,matched=0;
+   for(const t of terms){const f=part.freq.get(t)||0;if(!f)continue;matched++;
+    const idf=Math.log(1+(n-df.get(t)+0.5)/(df.get(t)+0.5));
+    score+=idf*f*2.2/(f+1.2*(0.25+0.75*part.length/avg));
+   }
+   if(matched)found.push({part,score,matched});
+  }
+  found.sort((a,b)=>b.matched-a.matched||b.score-a.score||a.part.doc-b.part.doc||a.part.start-b.part.start);
+  kbSearchStatus.textContent='Найдено фрагментов: '+found.length+'. Показано: '+Math.min(20,found.length)+'.';
+  for(const hit of found.slice(0,20)){
+   const p=hit.part,d=kbDocs[p.doc],card=document.createElement('article'),title=document.createElement('h3'),body=document.createElement('p'),meta=document.createElement('p'),send=document.createElement('button');
+   title.textContent=(p.doc+1)+'. '+d.name;meta.className='help';meta.textContent='Позиции UTF-16 '+(p.start+1)+'–'+p.end+' · слов запроса: '+hit.matched+'/'+terms.length;
+   body.textContent=p.snippet;body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';
+   send.className='secondary kb-chat';send.type='button';send.textContent='Добавить в черновик ИИ';send.hidden=!kbAI;
+   send.onclick=()=>window.dispatchEvent(new CustomEvent('nexus-knowledge-draft',{detail:{query:kbQuery.value,name:d.name,doc:p.doc+1,start:p.start+1,end:p.end,text:p.snippet}}));
+   card.append(title,meta,body,send);kbResults.append(card);
+  }
+ };
+ window.addEventListener('nexus-knowledge-ai-ready',()=>{kbAI=true;for(const b of kbResults.querySelectorAll('.kb-chat'))b.hidden=false});
+ kbControls();
  let notebook={version:1,notes:[]},noteId=null,noteDirty=false,bookDirty=false,noteBusy=false,backupPending=false;
  const noteMsg=s=>$('noteStatus').textContent=s;
  function noteControls(){

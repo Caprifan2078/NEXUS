@@ -16,14 +16,48 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     page.goto(entry.as_uri())
     expect(page.locator("#home")).to_be_visible(timeout=5000)
     expect(page.locator("#convert")).to_be_hidden(timeout=5000)
-    assert page.locator("#home .home-grid a").count()==13
+    assert page.locator("#home .home-grid a").count()==14
     expect(page.locator("#homeAiDescription")).to_contain_text("В автономном HTML ИИ недоступен")
     page.locator("#toolSearch").fill("дубликаты")
     assert page.locator(".home-grid a:visible").count()==1
     page.locator("#toolSearch").fill("несуществующий инструмент")
     assert page.locator(".home-grid a:visible").count()==0
     page.locator("#toolSearch").press("Escape")
-    assert page.locator(".home-grid a:visible").count()==13
+    assert page.locator(".home-grid a:visible").count()==14
+    page.locator("nav a[href='#knowledge']").click()
+    inputs=[{"name":"a.txt","mimeType":"text/plain","buffer":"договор оплата срок".encode("utf-8")},{"name":"b.txt","mimeType":"text/plain","buffer":"оплата поставка".encode("utf-8")},{"name":"c.txt","mimeType":"text/plain","buffer":b"payment contract"}]
+    page.locator("#kbFiles").set_input_files(inputs)
+    page.locator("#kbImport").click()
+    expect(page.locator("#kbStatus")).to_contain_text("Документов: 3")
+    expect(page.locator("#kbImport")).to_be_enabled()
+    page.locator("#kbImport").click()
+    expect(page.locator("#kbStatus")).to_contain_text("точных повторов: 3")
+    page.locator("#kbQuery").fill("ДОГОВОР оплата")
+    page.locator("#kbSearch").click()
+    expect(page.locator("#kbResults article")).to_have_count(2)
+    expect(page.locator("#kbResults article h3").first).to_have_text("1. a.txt")
+    expect(page.locator("#kbResults .kb-chat").first).to_be_hidden()
+    with page.expect_download() as d:page.locator("#kbExport").click()
+    saved=Path(d.value.path()).read_bytes()
+    assert len(json.loads(saved)["documents"])==3
+    page.locator("#kbFiles").set_input_files([{"name":"good.txt","mimeType":"text/plain","buffer":b"valid"},{"name":"bad.txt","mimeType":"text/plain","buffer":b"\xff"}])
+    page.locator("#kbImport").click()
+    expect(page.locator("#kbStatus")).to_contain_text("База не изменена")
+    expect(page.locator("#kbDocuments option")).to_have_count(3)
+    page.locator("#kbQuery").fill("payment")
+    page.locator("#kbSearch").click()
+    expect(page.locator("#kbResults article h3").first).to_have_text("3. c.txt")
+    page.locator("#kbDocuments").select_option("2")
+    page.once("dialog",lambda d:d.accept())
+    page.locator("#kbRemove").click()
+    expect(page.locator("#kbDocuments option")).to_have_count(2)
+    page.once("dialog",lambda d:d.accept())
+    page.locator("#kbRestore").set_input_files({"name":"backup.json","mimeType":"application/json","buffer":saved})
+    expect(page.locator("#kbDocuments option")).to_have_count(3)
+    page.locator("#kbQuery").fill("несуществующее")
+    page.locator("#kbSearch").click()
+    expect(page.locator("#kbResults article")).to_have_count(0)
+    page.locator("nav a[href='#home']").click()
     page.locator("#home a[href='#images']").click()
     png=page.evaluate("""() => {
         const c=document.createElement('canvas');c.width=8;c.height=4;
@@ -858,7 +892,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
         page.evaluate("()=>{File.prototype.arrayBuffer=window.originalPlanRead;delete window.originalPlanRead;delete window.finishPlanRead}")
     for width in (390,1280):
         page.set_viewport_size({"width":width,"height":844})
-        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","audit","texttools","extract","jsonview","images","pdf","chat"):
+        for name in ("home","convert","rename","duplicates","textdiff","docsearch","notes","integrity","audit","texttools","extract","jsonview","images","pdf","chat","knowledge"):
             page.locator(f"nav a[href='#{name}']").click()
             expect(page.locator("#"+name)).to_be_visible(timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
