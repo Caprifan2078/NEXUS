@@ -755,9 +755,10 @@
  async function initializeEngine(){
   try{
    const r=await fetch('./engine',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:'{}',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(3000)});
-   if(r.ok&&(await r.json()).engine==='llama.cpp'){
+   const engine=r.ok?await r.json():null;
+   if(engine?.engine==='llama.cpp'){
     llamaMode=true;$('chatSetup').hidden=true;$('chatEngineInfo').hidden=false;
-    $('chatEngineInfo').textContent='Движок: llama.cpp. Запустите локальный llama-server с GGUF и коротким alias. Установка моделей, автоматизация, измерения и эмбеддинги Ollama в этом режиме отключены.';
+    $('chatEngineInfo').textContent=(engine.managed===true?'Движок: llama.cpp · управляемый локальный GGUF. Сервер запущен NEXUS. ':'Движок: llama.cpp. Запустите локальный llama-server с GGUF и коротким alias. ')+'Установка моделей, автоматизация, измерения и эмбеддинги Ollama в этом режиме отключены.';
     $('homeAiDescription').textContent='Локальный ИИ через llama.cpp: чат и анализ документов без Ollama.';
     status.textContent='Автоматизация с ИИ доступна только в режиме Ollama. Обычная проверка файлов работает.';
    }

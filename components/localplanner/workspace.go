@@ -95,8 +95,8 @@ func NewWorkspaceWithEngines(html []byte,backend Backend,preferred string,timeou
   }
   if r.URL.Path==path+"engine"{
    if _,ok:=object(value);!ok{fail(400,"Invalid request");return}
-   engine:="ollama";if _,ok:=backend.(*LlamaClient);ok{engine="llama.cpp"}
-   send(200,map[string]string{"engine":engine});return
+   engine:="ollama";managed:=false;if llama,ok:=backend.(*LlamaClient);ok{engine="llama.cpp";managed=llama.managedDone!=nil}
+   send(200,map[string]any{"engine":engine,"managed":managed});return
   }
   if r.URL.Path==path+"embed-status"{
    if _,ok:=object(value);!ok{fail(400,"Invalid request");return}
