@@ -110,7 +110,7 @@ func downloadPersistentModel(ctx context.Context,client *http.Client,entry catal
   out,e=os.OpenFile(part,os.O_CREATE|os.O_EXCL|os.O_RDWR,0600);if e!=nil{res.Body.Close();return "",e}
   counter=newModelProgressWriter(io.MultiWriter(out,h),"downloading",entry.exactBytes,progress)
   _,e=io.Copy(counter,io.LimitReader(engineContextReader{ctx,res.Body},entry.exactBytes+1));_ = res.Body.Close();counter.emit()
-  if counter.writeErr!=nil{discard=true;return "",errors.New("model write failed; check disk space")}
+  if counter.writeErr!=nil{discard=!rollbackModelWrite(out,counter,tag);return "",errors.New("model write failed; check disk space")}
   if counter.bytes>entry.exactBytes{discard=true;return "",errors.New("model length mismatch")}
   if ctx.Err()!=nil{_ = out.Sync();return "",ctx.Err()}
   if e!=nil&&counter.bytes==entry.exactBytes{discard=true;return "",errors.New("model transfer incomplete")}
@@ -119,7 +119,8 @@ func downloadPersistentModel(ctx context.Context,client *http.Client,entry catal
  if counter.bytes<entry.exactBytes{
   if counter.bytes==0{discard=true;return "",errors.New("empty model transfer")}
   _,e=resumeModelTransfer(ctx,client,entry,counter.bytes,tag,counter);counter.emit()
-  if counter.writeErr!=nil||counter.bytes>entry.exactBytes||errors.Is(e,errUnverifiedModelRange){discard=true;return "",errors.New("partial rejected; select the model again to restart")}
+  if counter.writeErr!=nil{discard=!rollbackModelWrite(out,counter,tag);return "",errors.New("model write failed; check disk space")}
+  if counter.bytes>entry.exactBytes||errors.Is(e,errUnverifiedModelRange){discard=true;return "",errors.New("partial rejected; select the model again to restart")}
   if e!=nil{_ = out.Sync();if ctx.Err()!=nil{return "",ctx.Err()};return "",errors.New("model transfer interrupted; partial retained for next launch")}
  }
  if ctx.Err()!=nil{_ = out.Sync();return "",ctx.Err()}
