@@ -227,6 +227,20 @@ with WorkspaceServer("mock:local",generate=generate,discover=lambda **kw:list(mo
             page.locator("#chatDocNext").click()
             expect(page.locator("#chatDocExcerpt")).to_have_value("🦔"+"ё"*2046)
             expect(page.locator("#chatDocInsert")).to_be_enabled()
+            # Three-byte code point cannot fit into the previous two bytes.
+            page.locator("#chatDocFile").set_input_files({"name":"three-byte.txt","mimeType":"text/plain","buffer":("a"*4094+"界"+"x").encode("utf-8")})
+            expect(page.locator("#chatDocPageStatus")).to_have_text("Часть 1 из 2")
+            expect(page.locator("#chatDocExcerpt")).to_have_value("a"*4094)
+            page.locator("#chatDocNext").click()
+            expect(page.locator("#chatDocExcerpt")).to_have_value("界x")
+            # Full 1 MiB import, exact boundary including supplementary code point.
+            unicode_block="界"*1364+"🦔"
+            page.locator("#chatDocFile").set_input_files({"name":"max-unicode.txt","mimeType":"text/plain","buffer":(unicode_block*256).encode("utf-8")})
+            expect(page.locator("#chatDocPageStatus")).to_have_text("Часть 1 из 256")
+            expect(page.locator("#chatDocExcerpt")).to_have_value(unicode_block)
+            page.locator("#chatDocNext").click()
+            expect(page.locator("#chatDocPageStatus")).to_have_text("Часть 2 из 256")
+            expect(page.locator("#chatDocExcerpt")).to_have_value(unicode_block)
             page.locator("#chatDocFile").set_input_files({"name":"broken.docx","mimeType":"application/octet-stream","buffer":b"bad"})
             expect(page.locator("#chatDocStatus")).to_contain_text("Не удалось открыть")
             expect(page.locator("#chatDocInsert")).to_be_disabled()
