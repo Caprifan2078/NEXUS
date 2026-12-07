@@ -34,7 +34,7 @@ func run()int{
  if flag.NArg()!=0||*timeout<1||*timeout>600{flag.Usage();return 2}
  duration:=time.Duration(*timeout)*time.Second
  client,e:=localplanner.NewClient(*port,duration);if e!=nil{fmt.Fprintln(os.Stderr,e);return 2}
- workspace,e:=localplanner.NewWorkspace(page,client,*model,duration,localplanner.FindPDFExtractor());if e!=nil{fmt.Fprintln(os.Stderr,e);return 2}
+ workspace,e:=localplanner.NewWorkspaceWithEngines(page,client,*model,duration,localplanner.FindPDFExtractor(),localplanner.FindOCRExtractor());if e!=nil{fmt.Fprintln(os.Stderr,e);return 2}
  defer workspace.Close()
  signals:=make(chan os.Signal,1);signal.Notify(signals,os.Interrupt);defer signal.Stop(signals)
  go func(){<-signals;_ = workspace.Close()}()

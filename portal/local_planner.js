@@ -58,6 +58,46 @@
   a.href=url;a.download='nexus-pdf.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
  };
  readerControls();checkPdfReader();
+ const ocrInfo=$('ocrInfo'),ocrPanel=$('ocrPanel'),ocrFile=$('ocrFile'),ocrLang=$('ocrLanguage'),ocrRun=$('ocrRun'),ocrCancel=$('ocrCancel'),ocrSave=$('ocrSave'),ocrStatus=$('ocrStatus'),ocrText=$('ocrText');
+ let ocrController=null,ocrReady=false,ocrHasResult=false;
+ function ocrControls(){
+  const busy=!!ocrController;
+  ocrFile.disabled=ocrLang.disabled=ocrText.disabled=busy;ocrRun.disabled=busy||!ocrReady||!ocrFile.files.length||!ocrLang.value;
+  ocrCancel.disabled=!busy;ocrSave.disabled=busy||!ocrHasResult||!ocrText.value.trim()||new TextEncoder().encode(ocrText.value).length>524288;
+ }
+ async function checkOCR(){
+  try{
+   const r=await fetch('./ocr-status',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:'{}',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(5000)});
+   if(!r.ok)throw Error('Недоступно');
+   const data=await r.json(),labels={'rus+eng':'Русский + английский',rus:'Русский',eng:'Английский'};
+   if(data.available!==true||!Array.isArray(data.languages)||!data.languages.length||data.languages.some(x=>!Object.hasOwn(labels,x)))throw Error('Недоступно');
+   ocrLang.replaceChildren(...data.languages.map(x=>new Option(labels[x],x)));ocrReady=true;ocrPanel.hidden=false;ocrInfo.textContent='Локальный Tesseract готов.';
+  }catch(_){ocrInfo.textContent='OCR недоступен. Установите доверенный Tesseract (в PATH) и языковые данные rus/eng, затем перезапустите EXE.'}
+  finally{ocrControls()}
+ }
+ function resetOCR(){ocrHasResult=false;ocrText.value='';ocrStatus.textContent=ocrFile.files.length?'Нажмите «Распознать текст».':'';ocrControls()}
+ ocrFile.onchange=ocrLang.onchange=resetOCR;ocrText.oninput=ocrControls;
+ ocrCancel.onclick=()=>{if(ocrController){ocrStatus.textContent='Ожидание отменено.';ocrController.abort()}};
+ ocrRun.onclick=async()=>{
+  if(ocrController||!ocrReady||!ocrFile.files.length)return;
+  resetOCR();const file=ocrFile.files[0];
+  if(file.size<8||file.size>8*1024*1024){ocrStatus.textContent='Лимит изображения: 8 МиБ.';return}
+  const controller=new AbortController();ocrController=controller;ocrControls();ocrStatus.textContent='Распознаём текст…';
+  try{
+   const r=await fetch('./ocr-text',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Nexus-Session':NEXUS_PLANNER_SESSION,'X-Nexus-OCR-Language':ocrLang.value},body:file,credentials:'omit',cache:'no-store',signal:controller.signal});
+   const data=await r.json();if(controller.signal.aborted)return;
+   if(!r.ok)throw Error(data.error||'Ошибка OCR.');
+   if(typeof data.text!=='string'||new TextEncoder().encode(data.text).length>524288)throw Error('Некорректный результат.');
+   ocrText.value=data.text;ocrHasResult=true;ocrStatus.textContent=data.text.trim()?'Текст распознан. Проверьте ошибки перед сохранением.':'Текст не обнаружен.';
+  }catch(e){ocrStatus.textContent=controller.signal.aborted?'Ожидание отменено.':String(e?.message||e)}
+  finally{if(ocrController===controller){ocrController=null;ocrControls()}}
+ };
+ ocrSave.onclick=()=>{
+  if(ocrController||!ocrHasResult||!ocrText.value.trim()||new TextEncoder().encode(ocrText.value).length>524288)return;
+  const url=URL.createObjectURL(new Blob([ocrText.value],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');
+  a.href=url;a.download='nexus-ocr.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+ };
+ ocrControls();checkOCR();
  const generationInfo=document.createElement('p');generationInfo.id='localPlannerGenerationInfo';generationInfo.className='help';generationInfo.setAttribute('role','status');status.after(generationInfo);
  const generationHints={
   400:'Проверьте текст задачи и выбранную модель.',

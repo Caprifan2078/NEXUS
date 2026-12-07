@@ -143,6 +143,8 @@ jobs:
             sudo apt-get install -y poppler-utils
           fi
           pdftotext -v
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-rus fonts-dejavu-core
+          tesseract --list-langs
       - run: python scripts/build_native_workspace.py
       - name: Native planner tests
         working-directory: components/localplanner
@@ -179,6 +181,8 @@ jobs:
           go build -trimpath -o nexus-plan ./cmd/nexus-plan
           go build -trimpath -o nexus-ai-workspace ./cmd/nexus-workspace
       - run: python -m pip install playwright==1.51.0
+      - if: runner.os == 'Linux'
+        run: python -m pip install Pillow==11.3.0
       - if: runner.os == 'Linux'
         run: python -m playwright install --with-deps chromium
       - if: runner.os == 'Windows'

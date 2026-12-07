@@ -207,6 +207,31 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
                 page.locator("#pdfReaderRun").click()
                 expect(page.locator("#pdfReaderStatus")).to_contain_text("Не удалось извлечь")
                 expect(page.locator("#pdfReaderSave")).to_be_disabled()
+            page.locator("nav a[href='#images']").click()
+            if sys.platform.startswith("linux"):
+                import io
+                from PIL import Image, ImageDraw, ImageFont
+                expect(page.locator("#ocrPanel")).to_be_visible()
+                font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",48)
+                for lang,phrase in [("eng","NEXUS document test"),("rus","Проверка документа"),("rus+eng","NEXUS Проверка документа")]:
+                    image=Image.new("RGB",(1100,160),"white")
+                    ImageDraw.Draw(image).text((25,40),phrase,font=font,fill="black")
+                    buf=io.BytesIO();image.save(buf,format="PNG")
+                    page.locator("#ocrLanguage").select_option(lang)
+                    before=sum(u.endswith("/ocr-text") for u in requests)
+                    page.locator("#ocrFile").set_input_files({"name":"sample.png","mimeType":"image/png","buffer":buf.getvalue()})
+                    assert sum(u.endswith("/ocr-text") for u in requests)==before
+                    page.locator("#ocrRun").click()
+                    expect(page.locator("#ocrText")).to_have_value(re.compile(re.escape(phrase)),timeout=20000)
+                    expect(page.locator("#ocrSave")).to_be_enabled()
+                    assert page.locator("#ocrText").input_value().strip()==phrase
+                page.locator("#ocrText").fill("Проверено")
+                with page.expect_download() as d:page.locator("#ocrSave").click()
+                assert Path(d.value.path()).read_text(encoding="utf-8")=="Проверено"
+                page.locator("#ocrFile").set_input_files({"name":"broken.png","mimeType":"image/png","buffer":b"not an image"})
+                page.locator("#ocrRun").click()
+                expect(page.locator("#ocrStatus")).to_contain_text("Не удалось распознать")
+                expect(page.locator("#ocrSave")).to_be_disabled()
             origin=url.split("/session/")[0]+"/"
             assert all(u.startswith(origin) for u in requests),requests
             assert not errors,errors

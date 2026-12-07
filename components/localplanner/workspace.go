@@ -30,6 +30,10 @@ func (w *Workspace) Close()error{return w.server.Close()}
 
 // Start binds only loopback, and serves the embedded page and authenticated endpoints.
 func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.Duration,pdf ...*PDFExtractor)(*Workspace,error){
+ var reader *PDFExtractor;if len(pdf)>0{reader=pdf[0]}
+ return NewWorkspaceWithEngines(html,backend,preferred,timeout,reader,nil)
+}
+func NewWorkspaceWithEngines(html []byte,backend Backend,preferred string,timeout time.Duration,reader *PDFExtractor,ocr *OCRExtractor)(*Workspace,error){
  if len(html)==0||len(html)>4<<20||backend==nil||timeout<time.Second||timeout>600*time.Second||preferred!=""&&!validName(preferred){return nil,errors.New("invalid workspace settings")}
  var secret [32]byte
  if _,e:=rand.Read(secret[:]);e!=nil{return nil,e}
@@ -38,7 +42,7 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
  host:=listener.Addr().String();origin:="http://"+host;path:="/session/"+token+"/"
  slots:=make(chan struct{},1)
  pdfSlots:=make(chan struct{},1)
- var reader *PDFExtractor;if len(pdf)>0{reader=pdf[0]}
+ ocrSlots:=make(chan struct{},1)
  page:=append([]byte(nil),html...)
  handler:=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   w.Header().Set("Cache-Control","no-store")
@@ -51,9 +55,20 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   fail:=func(status int,msg string){send(status,map[string]string{"error":msg})}
   if r.Host!=host||r.URL.RawQuery!=""||r.URL.RawPath!=""||r.URL.ForceQuery{fail(404,"Not found");return}
   if r.Method=="GET"&&r.URL.Path==path{w.Header().Set("Content-Type","text/html; charset=utf-8");_,_=w.Write(page);return}
-  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"benchmark"&&r.URL.Path!=path+"plan"&&r.URL.Path!=path+"chat"&&r.URL.Path!=path+"pull"&&r.URL.Path!=path+"pdf-status"&&r.URL.Path!=path+"pdf-text"){fail(404,"Not found");return}
+  if r.Method!="POST"||(r.URL.Path!=path+"models"&&r.URL.Path!=path+"diagnostics"&&r.URL.Path!=path+"benchmark"&&r.URL.Path!=path+"plan"&&r.URL.Path!=path+"chat"&&r.URL.Path!=path+"pull"&&r.URL.Path!=path+"pdf-status"&&r.URL.Path!=path+"pdf-text"&&r.URL.Path!=path+"ocr-status"&&r.URL.Path!=path+"ocr-text"){fail(404,"Not found");return}
   header:=func(k,v string)bool{a:=r.Header.Values(k);return len(a)==1&&subtle.ConstantTimeCompare([]byte(a[0]),[]byte(v))==1}
   if !header("Origin",origin)||!header("X-Nexus-Session",token){fail(403,"Invalid local session");return}
+  if r.URL.Path==path+"ocr-text"{
+   if !header("Content-Type","application/octet-stream")||len(r.TransferEncoding)!=0{fail(415,"Expected raster image");return}
+   if ocr==nil{fail(503,"Локальный OCR не установлен.");return}
+   langs:=r.Header.Values("X-Nexus-OCR-Language");if len(langs)!=1||!ocr.Supports(langs[0]){fail(400,"Язык OCR недоступен.");return}
+   if r.ContentLength<8||r.ContentLength>MaxOCRBytes{fail(413,"Лимит изображения: 8 МиБ.");return}
+   select{case ocrSlots<-struct{}{}:defer func(){<-ocrSlots}();default:fail(429,"OCR уже выполняется.");return}
+   data,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,MaxOCRBytes));if e!=nil||int64(len(data))!=r.ContentLength{fail(400,"Некорректное изображение.");return}
+   if e=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(75*time.Second));e!=nil{fail(503,"OCR недоступен.");return}
+   result,e:=ocr.Extract(r.Context(),data,langs[0]);if e!=nil{fail(422,"Не удалось распознать изображение. Проверьте формат, размеры и установку языка.");return}
+   send(200,map[string]string{"text":result});return
+  }
   if r.URL.Path==path+"pdf-text"{
    if !header("Content-Type","application/pdf")||len(r.TransferEncoding)!=0{fail(415,"Expected PDF");return}
    if reader==nil{fail(503,"Локальный движок PDF не установлен.");return}
@@ -69,6 +84,11 @@ func NewWorkspace(html []byte, backend Backend, preferred string, timeout time.D
   if r.ContentLength<1||r.ContentLength>16<<10{fail(413,"Request too large");return}
   data,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,16<<10));if e!=nil||int64(len(data))!=r.ContentLength{fail(400,"Invalid body");return}
   value,e:=strictValue(data,16<<10);if e!=nil{fail(400,"Некорректный JSON.");return}
+  if r.URL.Path==path+"ocr-status"{
+   if _,ok:=object(value);!ok{fail(400,"Invalid request");return}
+   langs:=[]string{};if ocr!=nil{for _,lang:=range []string{"rus+eng","rus","eng"}{if ocr.Supports(lang){langs=append(langs,lang)}}}
+   send(200,map[string]any{"available":len(langs)>0,"languages":langs});return
+  }
   if r.URL.Path==path+"pdf-status"{
    if _,ok:=object(value);!ok{fail(400,"Invalid request");return}
    send(200,map[string]bool{"available":reader!=nil});return
