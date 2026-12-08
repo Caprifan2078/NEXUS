@@ -489,7 +489,8 @@
   }
   if(mode!=='semantic'){
    const lines=kbMatchedLines(found,terms);
-   if(lines.length){
+   const identical=lines.length===first.length&&lines.every((line,i)=>line.doc===first[i].part.doc+1&&line.start===first[i].part.start+1&&line.end===first[i].part.end);
+   if(lines.length&&!identical){
     const send=document.createElement('button');send.className='secondary kb-chat-lines';send.type='button';send.hidden=!kbAI;
     send.textContent='Добавить строки с совпадениями ('+lines.length+')';
     send.onclick=()=>window.dispatchEvent(new CustomEvent('nexus-knowledge-batch-draft',{detail:{query:kbQuery.value,sources:lines}}));
