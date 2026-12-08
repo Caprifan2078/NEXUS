@@ -729,7 +729,7 @@
    history.push(user,assistant);historyBytes+=byteLength(user.content)+byteLength(assistant.content);addChatMessage(user);addChatMessage(assistant);chatInput.value='';completed=true;
    chatStatus.textContent=data.truncated?'Ответ ограничен лимитом токенов.':'Ответ получен.';
   }catch(e){if(active===controller)chatStatus.textContent=controller.signal.aborted?'Ожидание отменено. Сообщение сохранено в поле ввода; модель может ещё обрабатывать запрос.':String(e?.message||e)}
-  finally{if(active===controller){active=chatController=null;cancel.disabled=true;controls();if(completed)await discover(true);else invalidateRuntime('Состояние Ollama могло измениться. Обновите список для актуальной диагностики.')}}
+  finally{if(active===controller){active=chatController=null;cancel.disabled=true;controls();if(completed)await discover(true);else invalidateRuntime((llamaMode?'Состояние llama.cpp':'Состояние Ollama')+' могло измениться. Обновите список для актуальной диагностики.')}}
  };
  function controls(){model.disabled=!!active||discovering;refresh.disabled=!!active||discovering;generate.disabled=llamaMode||!!active||discovering||!model.value;benchmark.disabled=!!active||discovering||!model.value;quality.disabled=llamaMode||!!active||discovering||!model.value;comparisonExport.disabled=!!active||discovering||!comparisonRows().some(r=>r.speed||r.quality);updateChatControls()}
  function gib(bytes){return (bytes/1073741824).toFixed(1)+' GiB'}
@@ -786,7 +786,7 @@
    unknown:'Оценить совместимость по доступной RAM не удалось.'
   };
   const loaded=runtimeInventory.get(model.value);
-  const runtime=!runtimeInventoryKnown?' Состояние загрузки модели неизвестно: Ollama не предоставила актуальные сведения.':loaded?(loaded.vramKnown&&Number.isFinite(loaded.vramBytes)?' Фактическое выделение Ollama: '+gib(loaded.vramBytes)+' VRAM.':'Модель загружена, но Ollama не сообщила объём VRAM.'):' Модель сейчас не загружена: фактическое потребление VRAM ещё не измерено.';
+  const runtime=llamaMode?' Фактическое потребление RAM/VRAM движком llama.cpp здесь не измеряется.':!runtimeInventoryKnown?' Состояние загрузки модели неизвестно: Ollama не предоставила актуальные сведения.':loaded?(loaded.vramKnown&&Number.isFinite(loaded.vramBytes)?' Фактическое выделение Ollama: '+gib(loaded.vramBytes)+' VRAM.':'Модель загружена, но Ollama не сообщила объём VRAM.'):' Модель сейчас не загружена: фактическое потребление VRAM ещё не измерено.';
   const context=loaded&&loaded.contextKnown&&Number.isFinite(loaded.contextLength)?' Активный контекст: '+loaded.contextLength+'.':'';
   modelFit.textContent=(descriptions[item.fit]||descriptions.unknown)+size+(meta?' '+meta+'.':'')+runtime+context+' RAM-подсказка не гарантирует совместимость: влияют контекст, runtime overhead и другие процессы.';
  }
@@ -803,7 +803,7 @@
   if(active||discovering)return;
   discovering=true;const previous=model.value;controls();modelsStatus.textContent=llamaMode?'Проверка локального llama-server…':'Проверка локальной Ollama…';if(!preserveBenchmark)benchmarkStatus.textContent='Обновление списка: прежний результат измерения сброшен.';
   inventory=new Map();runtimeInventory=new Map();runtimeInventoryKnown=false;runtimeObservedAt=null;
-  runtimeStatus.textContent='Обновление состояния Ollama…';modelFit.textContent='Обновление диагностики…';renderComparison();
+  runtimeStatus.textContent=llamaMode?'Обновление состояния llama.cpp…':'Обновление состояния Ollama…';modelFit.textContent='Обновление диагностики…';renderComparison();
   try{
    let {response,data}=await post('diagnostics'),rich=response.status!==404;
    if(!rich){({response,data}=await post('models'));systemStatus.textContent='Оборудование не проверяется в этом режиме. Доступен только список моделей.';runtimeStatus.textContent='Этот режим не предоставляет сведения о загруженных моделях.'}
@@ -845,7 +845,7 @@
    const samples=benchmarkHistory.get(selected)||[];samples.push({tokensPerSecond:data.tokensPerSecond});if(samples.length>3)samples.shift();benchmarkHistory.set(selected,samples);renderBenchmarkHistory();renderComparison();
    benchmarkSucceeded=true;
   }catch(e){if(active===controller)benchmarkStatus.textContent=controller.signal.aborted?'Измерение отменено. Модель могла завершать текущий запрос.':String(e.message||e)}
-  finally{if(active===controller){active=null;controls();cancel.disabled=true;if(benchmarkSucceeded)await discover(true);else{invalidateRuntime('Состояние Ollama могло измениться. Обновите список для актуальной диагностики.')}}}
+  finally{if(active===controller){active=null;controls();cancel.disabled=true;if(benchmarkSucceeded)await discover(true);else{invalidateRuntime((llamaMode?'Состояние llama.cpp':'Состояние Ollama')+' могло измениться. Обновите список для актуальной диагностики.')}}}
  };
  quality.onclick=async()=>{
   if(active||discovering||!model.value)return;
@@ -877,7 +877,7 @@
    if(active===controller){
     if(controller.signal.aborted){progress();qualityStatus.textContent+=' Проверка отменена; итоговая точность не рассчитана.'}
     active=null;controls();cancel.disabled=true;
-    if(finished)await discover(true);else invalidateRuntime('Состояние Ollama могло измениться. Обновите список для актуальной диагностики.');
+    if(finished)await discover(true);else invalidateRuntime((llamaMode?'Состояние llama.cpp':'Состояние Ollama')+' могло измениться. Обновите список для актуальной диагностики.');
    }
   }
  };
@@ -929,7 +929,7 @@
    else if(httpStatus!==null){status.textContent='Не удалось обработать ответ локального планировщика.';generationOutcome(started,validated?'Ошибка редактора':'Недопустимый ответ','Черновик не применён автоматически.');}
    else{status.textContent='Не удалось связаться с локальным рабочим пространством.';generationOutcome(started,'Ошибка соединения','Проверьте, запущено ли рабочее пространство.');}
   }}
-  finally{if(active===controller){active=null;task.disabled=false;controls();cancel.disabled=true;if(receivedResponse&&!controller.signal.aborted)await discover(true);else{invalidateRuntime('Состояние Ollama могло измениться. Обновите список для актуальной диагностики.')}}}
+  finally{if(active===controller){active=null;task.disabled=false;controls();cancel.disabled=true;if(receivedResponse&&!controller.signal.aborted)await discover(true);else{invalidateRuntime((llamaMode?'Состояние llama.cpp':'Состояние Ollama')+' могло измениться. Обновите список для актуальной диагностики.')}}}
  };
  cancel.onclick=()=>{if(active)active.abort()};
 })();
