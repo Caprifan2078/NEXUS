@@ -253,6 +253,8 @@ jobs:
         run: node portal/knowledge_rank.test.cjs
       - name: Test incremental knowledge index and cancellation
         run: node portal/knowledge_index.test.cjs
+      - name: Test knowledge source transfer and unchanged index
+        run: node portal/knowledge_transfer.test.cjs
       - name: Test exact text comparison
         run: node portal/text_diff.test.cjs
       - name: Test validated audit plans
