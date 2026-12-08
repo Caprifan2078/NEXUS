@@ -14,6 +14,8 @@ type localEngineHTTPError struct{status int}
 func(e *localEngineHTTPError)Error()string{return fmt.Sprintf("Ollama HTTP %d",e.status)}
 
 func chatFailure(err error)(int,string){
+ if errors.Is(err,errChatContextFull){return http.StatusRequestEntityTooLarge,"Токены запроса не оставляют места для ответа модели. Сократите текст или включите сокращённый контекст. Черновик остался в поле ввода."}
+ if errors.Is(err,errChatCountUnavailable){return http.StatusBadGateway,"Не удалось проверить число токенов локальной модели. Генерация не запускалась. Повторите запрос или проверьте движок. Черновик остался в поле ввода."}
  var timeout net.Error
  if errors.Is(err,context.DeadlineExceeded)||errors.As(err,&timeout)&&timeout.Timeout(){
   return http.StatusGatewayTimeout,"Модель не успела ответить. Сократите контекст или выберите более быструю модель. Черновик остался в поле ввода."
