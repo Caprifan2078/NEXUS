@@ -718,7 +718,21 @@
   const cached=Number.isSafeInteger(metrics.cachedTokens)&&metrics.cachedTokens>=0&&metrics.cachedTokens<=metrics.promptTokens?' (из кэша '+metrics.cachedTokens+')':'';
   return ' Обработка входа: '+seconds(metrics.promptMs)+' с, '+metrics.promptTokens+' токенов'+cached+'. Генерация: '+seconds(metrics.generationMs)+' с, '+metrics.outputTokens+' токенов. По данным движка.';
  }
- chatCancel.onclick=()=>{if(chatController)chatController.abort()};
+ function startChatElapsed(element){
+  const started=performance.now();
+  function tick(){
+   const seconds=Math.max(0,Math.floor((performance.now()-started)/1000));
+   element.textContent='Время ожидания: '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+'. Это не прогноз готовности.';
+  }
+  tick();element.hidden=false;
+  const timer=setInterval(tick,1000);
+  return ()=>{clearInterval(timer);element.hidden=true;element.textContent=''};
+ }
+ chatCancel.onclick=()=>{
+  if(chatController&&!chatController.signal.aborted){
+   chatController.abort();chatCancel.disabled=true;chatStatus.textContent='Отменяем ожидание…';
+  }
+ };
  chatSend.onclick=async()=>{
   const body=chatRequest();
   if(active||discovering||!body.model||!validChatText(chatInput.value,8192)||!chatFits(body)||!chatCanGrow(chatInput.value))return;
@@ -726,6 +740,7 @@
   controls();cancel.disabled=false;
   invalidateRuntime('Выполняется диалог: состояние загруженных моделей может измениться.');
   chatStatus.textContent='Модель отвечает…';
+  const stopElapsed=startChatElapsed($('chatElapsed'));
   try{
    const response=await fetch('./chat',{method:'POST',headers:{'Content-Type':'application/json','X-Nexus-Session':NEXUS_PLANNER_SESSION},body:JSON.stringify(body),credentials:'omit',cache:'no-store',signal:controller.signal});
    const data=await response.json();
@@ -737,7 +752,7 @@
    history.push(user,assistant);historyBytes+=byteLength(user.content)+byteLength(assistant.content);addChatMessage(user);addChatMessage(assistant);chatInput.value='';completed=true;
    chatStatus.textContent=(data.truncated?'Ответ ограничен лимитом токенов.':'Ответ получен.')+chatMetricsLabel(data.metrics);
   }catch(e){if(active===controller)chatStatus.textContent=controller.signal.aborted?'Ожидание отменено. Сообщение сохранено в поле ввода; модель может ещё обрабатывать запрос.':String(e?.message||e)}
-  finally{if(active===controller){active=chatController=null;cancel.disabled=true;controls();if(completed)await discover(true);else invalidateRuntime((llamaMode?'Состояние llama.cpp':'Состояние Ollama')+' могло измениться. Обновите список для актуальной диагностики.')}}
+  finally{stopElapsed();if(active===controller){active=chatController=null;cancel.disabled=true;controls();if(completed)await discover(true);else invalidateRuntime((llamaMode?'Состояние llama.cpp':'Состояние Ollama')+' могло измениться. Обновите список для актуальной диагностики.')}}
  };
  function controls(){model.disabled=!!active||discovering;refresh.disabled=!!active||discovering;generate.disabled=llamaMode||!!active||discovering||!model.value;benchmark.disabled=!!active||discovering||!model.value;quality.disabled=llamaMode||!!active||discovering||!model.value;comparisonExport.disabled=!!active||discovering||!comparisonRows().some(r=>r.speed||r.quality);updateChatControls()}
  function gib(bytes){return (bytes/1073741824).toFixed(1)+' GiB'}
