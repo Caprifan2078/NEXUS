@@ -40,7 +40,7 @@ type ModelInfo struct {
 }
 
 func assessModel(size, available uint64, known bool) string {
-	if !known || available == 0 || size == 0 {
+	if !known || size == 0 {
 		return "unknown"
 	}
 	// Deliberately conservative file-size heuristic, not a promise about VRAM or runtime use.
