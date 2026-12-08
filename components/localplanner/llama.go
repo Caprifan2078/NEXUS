@@ -4,6 +4,7 @@ import (
  "context"
  "encoding/json"
  "errors"
+ "fmt"
  "math"
  "regexp"
  "time"
@@ -30,6 +31,7 @@ func(c *LlamaClient)Diagnostics(ctx context.Context)(Diagnostics,error){
  system:=SystemContext(ctx)
  note:="llama.cpp: размер весов и оценка памяти неизвестны."
  if c.managedSize>0{note="Размер выбранного GGUF известен; оценка по доступной RAM ориентировочная и не учитывает KV-кэш или выгрузку на GPU."}
+ if c.managedContext>0{note+=fmt.Sprintf(" Настроенный контекст: %d токенов. Перед генерацией проверяется бюджет токенов, если движок поддерживает подсчёт; в старых версиях действует прежний режим.",c.managedContext)}
  return Diagnostics{System:system,Models:[]ModelInfo{{Name:names[0],SizeBytes:c.managedSize,Fit:assessModel(c.managedSize,system.MemoryAvailableBytes,system.MemoryKnown)}},RuntimeModels:[]RuntimeModelInfo{},RuntimeModelsKnown:false,RuntimeNote:"llama.cpp: сведения о загруженных моделях и VRAM не измеряются.",Note:note},nil
 }
 // Benchmark uses native completion timings. The server is already loaded;
