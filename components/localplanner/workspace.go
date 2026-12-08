@@ -207,7 +207,8 @@ func NewWorkspaceWithStore(html []byte,backend Backend,preferred string,timeout 
    chatBackend,ok:=backend.(interface{Chat(context.Context,string,[]ChatMessage)(ChatReply,error)})
    if !ok{fail(501,"Чат недоступен в этой сборке.");return}
    result,e:=chatBackend.Chat(ctx,model,messages)
-   if e!=nil||!validChatReply(result.Text){fail(502,"Не удалось получить ответ локальной модели.");return}
+   if e!=nil{status,message:=chatFailure(e);fail(status,message);return}
+   if !validChatReply(result.Text){fail(502,"Не удалось получить ответ локальной модели.");return}
    send(200,result);return
   }
   if benchmark{
