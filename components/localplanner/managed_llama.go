@@ -85,6 +85,7 @@ func startManagedLlamaWithContext(parent context.Context,executable,model string
  client,e:=NewLlamaClient(port,requestTimeout);if e!=nil{return nil,e}
  client.transport.apiKey=key
  client.managedSize=uint64(info.SizeBytes)
+ client.managedContext=contextTokens
  cmd:=exec.Command(exe,managedArgumentsWithContext(gguf,port,gpu,contextTokens)...)
  cmd.Dir=filepath.Dir(exe);cmd.Env=managedEnvironment(os.Environ(),key)
  // Do not leak model paths or key into the workspace's URL output or logs.
