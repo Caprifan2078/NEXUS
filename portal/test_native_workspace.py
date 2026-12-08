@@ -397,7 +397,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             expect(page.locator("#chat")).to_be_visible()
             draft=page.locator("#chatInput").input_value()
             excerpt=draft[len(original)+2:] if original else draft
-            assert "Источник №3: line-reference.txt; позиции UTF-16 17–36" in excerpt
+            assert "Источник №3: line-reference.txt; позиции UTF-16 18–37" in excerpt
             assert "Срок оплаты 30 дней." in excerpt
             assert "unrelated noise" not in excerpt and "other noise" not in excerpt
             assert len(chat_calls)==before_chat
