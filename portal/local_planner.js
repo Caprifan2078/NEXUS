@@ -738,7 +738,7 @@
   if(!system||typeof system.os!=='string'||typeof system.arch!=='string'||!Number.isInteger(system.cpuThreads)){systemStatus.textContent='Данные об оборудовании недоступны.';runtimeStatus.textContent='Состояние Ollama недоступно.';return}
   const cpu=system.cpuThreads+' потоков CPU';
   const memory=system.memoryKnown&&Number.isFinite(system.memoryTotalBytes)&&Number.isFinite(system.memoryAvailableBytes)
-   ?' · RAM свободно '+gib(system.memoryAvailableBytes)+' / '+gib(system.memoryTotalBytes)
+   ?' · RAM доступно '+gib(system.memoryAvailableBytes)+' / '+gib(system.memoryTotalBytes)
    :' · объём доступной RAM не определён';
   const gpus=Array.isArray(system.gpus)?system.gpus:[];
   const gpuText=gpus.length?' · GPU: '+gpus.map(g=>{
@@ -748,7 +748,8 @@
   }).join('; '):system.gpuStatus==='unavailable'?' · GPU: не удалось прочитать телеметрию':
     ' · NVIDIA GPU: телеметрия не обнаружена; другие GPU могут присутствовать';
   const gpuNote=typeof system.gpuStatusNote==='string'?system.gpuStatusNote.trim():'';
-  systemStatus.textContent=system.os+' / '+system.arch+' · '+cpu+memory+gpuText+(gpuNote?' · '+gpuNote:'');
+  const memoryNote=typeof system.memoryNote==='string'?system.memoryNote.trim():'';
+  systemStatus.textContent=system.os+' / '+system.arch+' · '+cpu+memory+gpuText+(gpuNote?' · '+gpuNote:'')+(memoryNote?' · '+memoryNote:'');
   runtimeInventoryKnown=runtimeKnown===true&&Array.isArray(loadedModels);
   if(runtimeInventoryKnown){
    runtimeObservedAt=new Date().toISOString();
