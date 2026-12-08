@@ -360,6 +360,12 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             pattern="**/embed"
             page.route(pattern,lambda route:route.fulfill(status=429,content_type="application/json",body=json.dumps({"error":"busy fixture"})))
             try:
+                page.once("dialog",lambda d:d.accept())
+                page.locator("#kbSemanticBuild").click()
+                expect(page.locator("#kbSemanticStatus")).to_contain_text("Предыдущий индекс сохранён")
+                expect(page.locator("#kbSemanticSearch")).to_be_enabled()
+                expect(page.locator("#kbResults article")).to_have_count(2)
+                assert len(embed_calls)==3
                 page.locator("#kbSemanticSearch").click()
                 expect(page.locator("#kbSemanticStatus")).to_contain_text("Индекс сохранён")
                 expect(page.locator("#kbSemanticSearch")).to_be_enabled()
