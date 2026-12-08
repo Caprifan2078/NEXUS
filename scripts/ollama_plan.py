@@ -810,6 +810,20 @@ def validate_chat_messages(messages):
     return messages
 
 
+def ollama_chat_metrics(reply):
+    def bounded_int(key, lower, upper):
+        value = reply.get(key)
+        return value if type(value) is int and lower <= value <= upper else None
+    prompt = bounded_int("prompt_eval_count", 1, 1 << 20)
+    output = bounded_int("eval_count", 1, 1 << 20)
+    prompt_ns = bounded_int("prompt_eval_duration", 0, 86400000000000)
+    output_ns = bounded_int("eval_duration", 0, 86400000000000)
+    if None in (prompt, output, prompt_ns, output_ns):
+        return None
+    return {"promptTokens":prompt, "outputTokens":output,
+            "promptMs":prompt_ns / 1000000, "generationMs":output_ns / 1000000}
+
+
 def chat_model(messages, model, *, port=11434, timeout=120):
     validate_chat_messages(messages)
     deadline = time.monotonic() + timeout
@@ -832,7 +846,11 @@ def chat_model(messages, model, *, port=11434, timeout=120):
     text = message.get("content")
     if type(text) is not str or not text.strip() or "\0" in text or "\ufffd" in text or len(text.encode("utf-8")) > 32768:
         raise PlanError("Invalid chat text")
-    return {"text": text, "truncated": reply.get("done_reason") == "length"}
+    result = {"text": text, "truncated": reply.get("done_reason") == "length"}
+    metrics = ollama_chat_metrics(reply)
+    if metrics is not None:
+        result["metrics"] = metrics
+    return result
 
 
 def benchmark_model(model, *, port=11434, timeout=120):
