@@ -32,3 +32,17 @@ func TestCatalogEvidenceMeasuredValues(t *testing.T){
   for _,want:=range []string{tt.peak,tt.rate,tt.score}{if !strings.Contains(got,want){t.Fatal(tt,got)}}
  }
 }
+
+func TestCatalogEvidenceIntegration(t *testing.T){
+ if PinnedLlamaVersion!=catalogEvidenceRuntime{t.Skip("historical reference belongs to a different runtime")}
+ models:=CatalogModels()
+ if len(models)!=len(catalog){t.Fatal("catalog shape changed",len(models),len(catalog))}
+ for i,entry:=range catalog{
+  if models[i].ID!=entry.ID{t.Fatal("catalog order changed",models[i].ID,entry.ID)}
+  evidence,exists:=catalogEvidenceByID[entry.ID]
+  if !exists||entry.digest!=evidence.digest{continue}
+  note:=catalogEvidenceNote(entry.ID,entry.digest,PinnedLlamaVersion,0,false)
+  if !strings.Contains(models[i].MemoryNote,note){t.Fatal("missing historical reference",entry.ID)}
+  if strings.Contains(entry.MemoryNote,catalogEvidenceRun){t.Fatal("catalog source mutated",entry.ID)}
+ }
+}
