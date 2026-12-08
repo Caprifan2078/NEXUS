@@ -68,6 +68,11 @@ class Ollama(BaseHTTPRequestHandler):
             return
         if "format" not in body:
             chat_calls.append(body)
+            failures={"fixture deadline":504,"fixture busy":429,"fixture size":413}
+            status=failures.get(body["messages"][-1]["content"])
+            if status:
+                self.send_error(status,"private upstream diagnostic")
+                return
             self.send_json({"done":True,"done_reason":"length" if body["messages"][-1]["content"]=="continue" else "stop","message":{"role":"assistant","content":"Локальный ответ"}})
             return
         calls.append(body)
@@ -177,6 +182,20 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             assert chat_calls[-1]["options"]["num_predict"]==1024
             assert "tools" not in chat_calls[-1] and "format" not in chat_calls[-1]
             assert "private.txt" not in json.dumps(chat_calls)
+            # Real native backend failures must leave the unsent draft and
+            # transcript intact, and release the slot for the next request.
+            for draft,hint in [("fixture deadline","не успела"),("fixture busy","занят"),("fixture size","размер запроса")]:
+                page.locator("#chatInput").fill(draft)
+                page.locator("#chatSend").click()
+                expect(page.locator("#chatStatus")).to_contain_text(hint)
+                expect(page.locator("#chatStatus")).not_to_contain_text("private upstream diagnostic")
+                expect(page.locator("#chatInput")).to_have_value(draft)
+                expect(page.locator("#chatTranscript .chat-message")).to_have_count(4)
+                expect(page.locator("#chatSend")).to_be_enabled()
+            page.locator("#chatInput").fill("retry success")
+            page.locator("#chatSend").click()
+            expect(page.locator("#chatTranscript .chat-message")).to_have_count(6)
+            expect(page.locator("#chatInput")).to_have_value("")
             assert page.locator("#auditPlanText").input_value()==old_plan
             expect(page.locator("#auditSave")).to_be_enabled()
             page.locator("#chatSetup summary").click()
