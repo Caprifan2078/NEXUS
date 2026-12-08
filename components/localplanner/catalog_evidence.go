@@ -23,7 +23,7 @@ var catalogEvidenceByID = map[string]catalogEvidence{
 func catalogEvidenceNote(id,digest,runtimeVersion string,available uint64,known bool) string {
  evidence,ok:=catalogEvidenceByID[id]
  if !ok||digest!=evidence.digest||runtimeVersion!=catalogEvidenceRuntime{return ""}
- note:=fmt.Sprintf("\nКонтрольный тест Windows CPU (8192 токена, 08.12.2026): пик RAM движка %.2f ГиБ; %.1f ток/с; %d/16 коротких заданий RU/EN. Это исторический замер, не системные требования. CI #%s.",float64(evidence.peakBytes)/(1<<30),evidence.tokensPerSecond,evidence.passed,catalogEvidenceRun)
+ note:=fmt.Sprintf("\nКонтрольный тест Windows CPU (llama.cpp %s, контекст 8192, 08.12.2026): пик RAM движка %.2f ГиБ; %.1f ток/с; %d/16 коротких заданий RU/EN. Это исторический замер, не системные требования. CI #%s.",catalogEvidenceRuntime,float64(evidence.peakBytes)/(1<<30),evidence.tokensPerSecond,evidence.passed,catalogEvidenceRun)
  if known&&available<evidence.peakBytes{note+="\nВНИМАНИЕ: доступная RAM ниже измеренного пика в контрольном CPU-тесте."}
  return note
 }
