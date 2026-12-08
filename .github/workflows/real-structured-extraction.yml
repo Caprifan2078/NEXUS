@@ -1,0 +1,38 @@
+name: Real Qwen structured extraction comparison
+on:
+  push:
+    paths:
+      - '.github/workflows/real-structured-extraction.yml'
+      - 'components/localplanner/real_structured_extraction_test.go'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: real-structured-extraction-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare-extraction:
+    runs-on: windows-latest
+    timeout-minutes: 27
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: components/localplanner/go.mod
+          cache: false
+      - name: Compare exact field values and source IDs on real Qwen models
+        working-directory: components/localplanner
+        shell: pwsh
+        env:
+          NEXUS_REAL_STRUCTURED_EXTRACTION: '1'
+        run: |
+          $env:NEXUS_STRUCTURED_EXTRACTION_REPORT = Join-Path $env:GITHUB_WORKSPACE "nexus-structured-extraction.json"
+          go test -count=1 -v -timeout 24m -run "^Test(StructuredExtractionValidation|RealStructuredExtraction)$" .
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: NEXUS-real-structured-extraction
+          path: nexus-structured-extraction.json
+          if-no-files-found: warn
