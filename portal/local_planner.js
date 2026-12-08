@@ -710,6 +710,14 @@
   }catch(e){chatBackupStatus.textContent='Диалог не изменён: '+String(e.message||e)}
   finally{if(active===controller){active=null;chatRestoring=false;controls()}}
  };
+ function chatMetricsLabel(metrics){
+  const count=n=>Number.isSafeInteger(n)&&n>0&&n<=1048576;
+  const duration=n=>Number.isFinite(n)&&n>=0&&n<=86400000;
+  if(!metrics||!count(metrics.promptTokens)||!count(metrics.outputTokens)||!duration(metrics.promptMs)||!duration(metrics.generationMs))return '';
+  const seconds=n=>n===0?'0':n<10?'<0,01':(n/1000).toFixed(2).replace('.',',');
+  const cached=Number.isSafeInteger(metrics.cachedTokens)&&metrics.cachedTokens>=0&&metrics.cachedTokens<=metrics.promptTokens?' (из кэша '+metrics.cachedTokens+')':'';
+  return ' Обработка входа: '+seconds(metrics.promptMs)+' с, '+metrics.promptTokens+' токенов'+cached+'. Генерация: '+seconds(metrics.generationMs)+' с, '+metrics.outputTokens+' токенов. По данным движка.';
+ }
  chatCancel.onclick=()=>{if(chatController)chatController.abort()};
  chatSend.onclick=async()=>{
   const body=chatRequest();
@@ -727,7 +735,7 @@
    const user=body.messages[body.messages.length-1],assistant={role:'assistant',content:data.text,model:body.model,truncated:data.truncated};
    if(!history.length)chatTranscript.replaceChildren();
    history.push(user,assistant);historyBytes+=byteLength(user.content)+byteLength(assistant.content);addChatMessage(user);addChatMessage(assistant);chatInput.value='';completed=true;
-   chatStatus.textContent=data.truncated?'Ответ ограничен лимитом токенов.':'Ответ получен.';
+   chatStatus.textContent=(data.truncated?'Ответ ограничен лимитом токенов.':'Ответ получен.')+chatMetricsLabel(data.metrics);
   }catch(e){if(active===controller)chatStatus.textContent=controller.signal.aborted?'Ожидание отменено. Сообщение сохранено в поле ввода; модель может ещё обрабатывать запрос.':String(e?.message||e)}
   finally{if(active===controller){active=chatController=null;cancel.disabled=true;controls();if(completed)await discover(true);else invalidateRuntime((llamaMode?'Состояние llama.cpp':'Состояние Ollama')+' могло измениться. Обновите список для актуальной диагностики.')}}
  };
