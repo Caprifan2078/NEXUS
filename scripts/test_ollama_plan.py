@@ -411,6 +411,53 @@ class PlannerTests(unittest.TestCase):
         with self.assertRaises(p.PlanError):
             p.check_local_model("dup",port=self.server.server_port,timeout=2)
 
+    def test_malformed_remote_metadata_never_authorizes_inference(self):
+        for field in ("remote_host", "remote_model"):
+            for value in (False, 0, 0.0, [], {}, True, "remote"):
+                with self.subTest(field=field, value=value):
+                    self.tags = {"models":[{"name":MODEL, field:value}]}
+                    self.calls.clear()
+                    with self.assertRaises(p.PlanError):
+                        p.chat_model([{"role":"user","content":"private fixture"}], MODEL, port=self.server.server_port, timeout=2)
+                    self.assertEqual(self.calls,[("/api/tags",None)])
+            for value in (None, ""):
+                self.tags = {"models":[{"name":MODEL, field:value}]}
+                self.assertEqual([x["name"] for x in p.list_local_models(port=self.server.server_port,timeout=2)],[MODEL])
+
+    def test_runtime_identity_and_uint64_telemetry(self):
+        invalid = [False, -1, 1.5, "12", 1 << 64]
+        self.tags = {"models":[{"name":"valid:local","size":42,"details":{"parameter_size":False,"quantization_level":[]}}]}
+        self.tags["models"] += [{"name":f"invalid{i}:local","size":value} for i,value in enumerate(invalid)]
+        self.ps = {"models":[
+            {"name":"ambiguous:local","size_vram":42},
+            {"name":"ambiguous:local","remote_host":"remote"},
+            {"name":"ambiguous2:local","remote_model":False},
+            {"name":"ambiguous2:local","size_vram":42},
+            {"name":"malformed:local","remote_model":[]},
+            {"name":"valid:local","size":42,"size_vram":0,"context_length":4096},
+            {"name":"boundary:local","size":(1 << 64)-1,"context_length":0},
+        ] + [{"name":f"invalid{i}:local","size":value,"size_vram":value,"context_length":value} for i,value in enumerate(invalid)]}
+        with patch.object(p,"_physical_memory",return_value=(100,0,True)), patch.object(p,"detect_gpus",return_value=([],"unsupported","fixture")):
+            result = p.get_diagnostics(port=self.server.server_port,timeout=2)
+        installed = {m["name"]:m for m in result["models"]}
+        self.assertEqual(installed["valid:local"]["fit"],"pressure")
+        self.assertEqual(installed["valid:local"]["parameterSize"],"")
+        self.assertEqual(installed["valid:local"]["quantization"],"")
+        runtime = {m["name"]:m for m in result["runtimeModels"]}
+        self.assertEqual(set(runtime),{"valid:local","boundary:local"}|{f"invalid{i}:local" for i in range(len(invalid))})
+        self.assertTrue(runtime["valid:local"]["vramKnown"])
+        self.assertEqual(runtime["valid:local"]["vramBytes"],0)
+        self.assertEqual(runtime["boundary:local"]["sizeBytes"],(1 << 64)-1)
+        self.assertFalse(runtime["boundary:local"]["contextKnown"])
+        for i in range(len(invalid)):
+            name = f"invalid{i}:local"
+            self.assertEqual(installed[name]["sizeBytes"],0)
+            self.assertEqual(installed[name]["fit"],"unknown")
+            for key in ("sizeKnown","vramKnown","contextKnown"):
+                self.assertFalse(runtime[name][key],(name,key))
+            for key in ("sizeBytes","vramBytes","contextLength"):
+                self.assertNotIn(key,runtime[name])
+
     def test_missing_and_remote_model(self):
         for tags in ({"models":[]},{"models":[{"name":MODEL,"remote_host":"https://example.invalid"}]},
                      {"models":[{"name":MODEL,"remote_model":"remote"}]}):
