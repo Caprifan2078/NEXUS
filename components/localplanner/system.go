@@ -12,6 +12,7 @@ type SystemInfo struct {
 	MemoryTotalBytes      uint64    `json:"memoryTotalBytes"`
 	MemoryAvailableBytes  uint64    `json:"memoryAvailableBytes"`
 	MemoryKnown           bool      `json:"memoryKnown"`
+	MemoryNote            string    `json:"memoryNote,omitempty"`
 	GPUs                  []GPUInfo `json:"gpus"`
 	GPUStatus             string    `json:"gpuStatus"`
 	GPUStatusNote         string    `json:"gpuStatusNote"`
@@ -24,9 +25,13 @@ func System() SystemInfo {
 func SystemContext(ctx context.Context) SystemInfo {
 	total, available, memoryOK := physicalMemory()
 	gpus, gpuStatus, gpuNote := detectGPUs(ctx)
+	memoryNote := ""
+	if runtime.GOOS == "linux" {
+		memoryNote = "RAM: оценка учитывает видимые лимиты cgroup v2 и начисленный файловый кэш; скрытые ограничения и cgroup v1 не измеряются."
+	}
 	return SystemInfo{
 		OS: runtime.GOOS, Arch: runtime.GOARCH, CPUThreads: runtime.NumCPU(),
-		MemoryTotalBytes: total, MemoryAvailableBytes: available, MemoryKnown: memoryOK,
+		MemoryTotalBytes: total, MemoryAvailableBytes: available, MemoryKnown: memoryOK, MemoryNote: memoryNote,
 		GPUs: gpus, GPUStatus: gpuStatus, GPUStatusNote: gpuNote,
 	}
 }
