@@ -156,6 +156,16 @@ def local_request(method, path, body=None, *, port=11434, timeout=120):
 def is_local_model_name(model):
     return type(model) is str and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}", model)) and "cloud" not in model.lower()
 
+def _remote_field(value):
+    # Match the native adapter: only null/absent or an empty string is local.
+    # Malformed falsey values must not authorize sending a private prompt.
+    return value is not None and (type(value) is not str or value != "")
+
+
+def _uint64_metric(value):
+    return type(value) is int and 0 <= value <= (1 << 64) - 1
+
+
 def list_local_models(*, port=11434, timeout=120):
     if type(port) is not int or not 1 <= port <= 65535 or not 1 <= timeout <= 600:
         raise PlanError("Invalid local connection settings")
@@ -173,7 +183,7 @@ def list_local_models(*, port=11434, timeout=120):
         if not isinstance(entry, dict):
             continue
         name = entry.get("name")
-        if not is_local_model_name(name) or counts[name] != 1 or entry.get("remote_host") or entry.get("remote_model"):
+        if not is_local_model_name(name) or counts[name] != 1 or _remote_field(entry.get("remote_host")) or _remote_field(entry.get("remote_model")):
             continue
         result.append(entry)
     return sorted(result, key=lambda entry: entry["name"])
@@ -537,18 +547,20 @@ def _runtime_models(*, port=11434, timeout=5):
         if not isinstance(entry, dict):
             continue
         name = entry.get("name")
-        if not is_local_model_name(name) or entry.get("remote_host") or entry.get("remote_model"):
+        if not is_local_model_name(name):
             continue
         counts[name] = counts.get(name, 0) + 1
+        if _remote_field(entry.get("remote_host")) or _remote_field(entry.get("remote_model")):
+            continue
         records[name] = entry
     result = []
     for name, count in counts.items():
-        if count != 1:
+        if count != 1 or name not in records:
             continue
         raw = records[name]
-        item = {"name":name, "sizeKnown":type(raw.get("size")) is int and raw["size"] >= 0,
-                "vramKnown":type(raw.get("size_vram")) is int and raw["size_vram"] >= 0,
-                "contextKnown":type(raw.get("context_length")) is int and raw["context_length"] > 0}
+        item = {"name":name, "sizeKnown":_uint64_metric(raw.get("size")),
+                "vramKnown":_uint64_metric(raw.get("size_vram")),
+                "contextKnown":_uint64_metric(raw.get("context_length")) and raw["context_length"] > 0}
         if item["sizeKnown"]:
             item["sizeBytes"] = raw["size"]
         if item["vramKnown"]:
@@ -576,14 +588,15 @@ def get_diagnostics(*, port=11434, timeout=5):
     models = []
     for raw in installed:
         details = raw.get("details") if isinstance(raw.get("details"), dict) else {}
-        size = raw.get("size") if type(raw.get("size")) is int and raw["size"] >= 0 else 0
+        size = raw["size"] if _uint64_metric(raw.get("size")) else 0
         fit = "unknown"
-        if memory_known and available > 0 and size > 0:
+        if memory_known and size > 0:
             fit = "headroom" if size <= available // 2 else (
                 "tight" if size <= available // 4 * 3 + available % 4 * 3 // 4 else "pressure")
         models.append({
-            "name":raw["name"], "sizeBytes":size, "parameterSize":details.get("parameter_size", ""),
-            "quantization":details.get("quantization_level", ""), "fit":fit,
+            "name":raw["name"], "sizeBytes":size,
+            "parameterSize":details["parameter_size"] if type(details.get("parameter_size")) is str else "",
+            "quantization":details["quantization_level"] if type(details.get("quantization_level")) is str else "", "fit":fit,
         })
     runtime_known = True
     runtime_note = ""
