@@ -1,0 +1,30 @@
+name: Real managed GGUF budget regression
+on:
+  push:
+    paths:
+      - '.github/workflows/real-managed-budget.yml'
+      - 'components/localplanner/real_managed_budget_test.go'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: real-managed-budget-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify-managed-budget:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: components/localplanner/go.mod
+          cache: false
+      - name: Verify real Qwen managed context refusal and retry
+        working-directory: components/localplanner
+        shell: pwsh
+        env:
+          NEXUS_REAL_MANAGED_BUDGET: '1'
+        run: go test -count=1 -v -timeout 15m -run "^Test(ManagedChatBudget|ManagedChatBudgetDeadline|RealManagedChatBudget)$" .
