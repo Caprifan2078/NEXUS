@@ -625,7 +625,7 @@
   docPrev.disabled=!!active||discovering||!docReady||docPartIndex===0;
   docNext.disabled=!!active||discovering||!docReady||docPartIndex>=docParts.length-1;
   docPageStatus.textContent=docReady?'Часть '+(docPartIndex+1)+' из '+docParts.length:'';
-  docBudget.textContent=docReady?'Фрагмент: '+byteLength(docExcerpt.value)+' байт. '+(excerptFits?'Помещается в текущий запрос.':'Не помещается: сократите фрагмент или включите сокращённый контекст.'):'';
+  docBudget.textContent=docReady?'Фрагмент: '+byteLength(docExcerpt.value)+' байт. '+(excerptFits?'Помещается в лимит приложения.':'Не помещается: сократите фрагмент или включите сокращённый контекст.'):'';
   recentContext.disabled=!!active||discovering;
   analysisControls();localChatControls();scheduleRecovery();
   for(const button of quickActions)button.disabled=!!active||discovering;
@@ -637,7 +637,7 @@
   $('chatModelStatus').textContent=modelsStatus.textContent;
   const omitted=history.length+1-body.messages.length;
   const contextBytes=recentContext.checked?body.messages.reduce((n,m)=>n+byteLength(m.content),0):historyBytes+byteLength(chatInput.value);
-  chatContext.textContent='Контекст запроса: '+contextBytes+' / 8192 байт · '+body.messages.length+' / 15 сообщений.'+(fits?'':' Сократите сообщение или включите сокращённый контекст.');
+  chatContext.textContent='Контекст запроса: '+contextBytes+' / 8192 байт · '+body.messages.length+' / 15 сообщений. Это лимит приложения, не число токенов модели.'+(fits?'':' Сократите сообщение или включите сокращённый контекст.');
   $('chatContextWarning').textContent=(omitted?'В запрос не войдут '+omitted+' ранних сообщений. Они остаются в истории; модель может не помнить их содержание. ':'')+(!canGrow?'Лимит хранения истории достигнут (с учётом места для следующего ответа). Скачайте диалог и начните новый.':'');
  }
  function addChatMessage(item){
