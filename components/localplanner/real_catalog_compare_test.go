@@ -21,7 +21,8 @@ type comparisonModel struct{
  DownloadMs,StartupMs int64
  TokensPerSecond float64
  Answers []comparisonAnswer
- Passed,Total,Errors int
+ Passed,StrictPassed,Total,Errors int
+ MemoryAtReady,MemoryAfterBenchmark,MemoryAfterQuality comparisonMemory
  ProductionChat string
  Failure string
 }
@@ -42,6 +43,21 @@ var comparisonCases=[]comparisonCase{
  {"RU","Из записи «Из Москвы через Тверь в Псков» извлеки конечный город. Только город в именительном падеже.","псков"},
  {"RU","Все папки пустые. А — папка. Пуста ли папка А? Только да или нет.","да"},
  {"RU","В записи сказано: отправка во вторник, доставка в четверг. В какой день доставка? Только название дня в именительном падеже.","четверг"},
+}
+// Accepted alternatives are explicit and part of the scoring-policy digest.
+var comparisonAlternatives=map[int][]string{3:{"кот"}}
+func comparisonGrade(number int,answer string)string{
+ if number<1||number>len(comparisonCases){return "wrong"}
+ normalized:=normalizeQualityAnswer(answer)
+ if normalized==comparisonCases[number-1].Expected{return "exact"}
+ for _,alt:=range comparisonAlternatives[number]{if normalized==alt{return "accepted_alternative"}}
+ return "wrong"
+}
+func TestComparisonScoring(t *testing.T){
+ for _,tt:=range []struct{number int;answer,want string}{
+  {3,"Кошка.","exact"},{3,"кот","accepted_alternative"},{3,"котик","wrong"},{3,"кот или кошка","wrong"},
+  {1,"5.","exact"},{1,"кот","wrong"},{0,"5","wrong"},{len(comparisonCases)+1,"5","wrong"},
+ }{if got:=comparisonGrade(tt.number,tt.answer);got!=tt.want{t.Fatal(tt,got)}}
 }
 func comparisonReply(ctx context.Context,c *LlamaClient,id,prompt string)(string,string,error){
  body:=map[string]any{"model":"local-gguf","messages":[]ChatMessage{{Role:"user",Content:prompt}},"stream":false,"max_tokens":128,"temperature":0,"seed":42}
@@ -65,7 +81,8 @@ func TestRealCatalogComparison(t *testing.T){
  runtimePath,e:=DownloadPinnedLlama(ctx,t.TempDir());if e!=nil{t.Fatal(e)}
  root:=t.TempDir()
  results:=make([]comparisonModel,0,len(catalog))
- corpus,_:=json.Marshal(comparisonCases)
+ prompts,_:=json.Marshal(comparisonCases)
+ corpus,_:=json.Marshal(struct{Cases []comparisonCase;AcceptedAlternatives map[int][]string}{comparisonCases,comparisonAlternatives})
  for _,entry:=range catalog{
   t.Run(entry.ID,func(t *testing.T){
    r:=comparisonModel{ID:entry.ID,Name:entry.Name,Digest:entry.digest,Total:len(comparisonCases),Answers:[]comparisonAnswer{}}
@@ -82,29 +99,43 @@ func TestRealCatalogComparison(t *testing.T){
    engine,e:=StartManagedLlama(ctx,runtimePath,path,0,120*time.Second);if e!=nil{fail("startup failed",e);return}
    defer engine.Close()
    r.StartupMs=time.Since(start).Milliseconds()
+   sample,closeHandle,memoryErr:=openComparisonMemory(engine.cmd.Process.Pid)
+   if memoryErr!=nil{t.Logf("COMPARE memory unavailable: %v",memoryErr)}else{defer closeHandle()}
+   snapshot:=func(phase string)comparisonMemory{
+    if memoryErr!=nil{return comparisonMemory{}}
+    select{case <-engine.done:return comparisonMemory{};default:}
+    m,e:=sample();if e!=nil{t.Logf("COMPARE memory %s unavailable: %v",phase,e);return comparisonMemory{}}
+    select{case <-engine.done:return comparisonMemory{};default:}
+    t.Logf("COMPARE MEMORY model=%s phase=%s working_set=%d peak_working_set=%d private_commit=%d",r.ID,phase,m.WorkingSetBytes,m.PeakWorkingSetBytes,m.PrivateCommitBytes)
+    return m
+   }
+   r.MemoryAtReady=snapshot("ready")
    speed,e:=engine.Client.Benchmark(ctx,"local-gguf");if e!=nil{fail("speed test failed",e)}else{r.TokensPerSecond=speed.TokensPerSecond}
+   r.MemoryAfterBenchmark=snapshot("benchmark")
    // One ordinary production chat check, separate from the controlled suite.
    reply,e:=engine.Client.Chat(ctx,"local-gguf",[]ChatMessage{{Role:"user",Content:"Reply with only the word OK."}})
    r.ProductionChat="ok"
-   if e!=nil{r.ProductionChat="error"}else if reply.Truncated{r.ProductionChat="truncated"}
+   if e!=nil{r.ProductionChat="error"}else if reply.Truncated{r.ProductionChat="truncated"}else if normalizeQualityAnswer(reply.Text)!="ok"{r.ProductionChat="wrong"}
    for i,sample:=range comparisonCases{
     started:=time.Now()
     text,status,e:=comparisonReply(ctx,engine.Client,entry.ID,sample.Prompt)
     if e!=nil{status="error";r.Errors++}
     if status=="ok"{
-     if normalizeQualityAnswer(text)==sample.Expected{status="exact";r.Passed++}else{status="wrong"}
+     status=comparisonGrade(i+1,text)
+     if status=="exact"{r.StrictPassed++;r.Passed++}else if status=="accepted_alternative"{r.Passed++}
     }
     a:=comparisonAnswer{Case:i+1,Language:sample.Language,Expected:sample.Expected,Answer:strings.TrimSpace(text),Status:status,LatencyMs:time.Since(started).Milliseconds()}
     r.Answers=append(r.Answers,a)
     t.Logf("COMPARE model=%s case=%d lang=%s status=%s latency_ms=%d answer=%q expected=%q",r.ID,a.Case,a.Language,a.Status,a.LatencyMs,a.Answer,a.Expected)
    }
-   t.Logf("COMPARE SUMMARY model=%s exact=%d/%d errors=%d tok_s=%.3f bytes=%d download_ms=%d startup_ms=%d production=%s",r.ID,r.Passed,r.Total,r.Errors,r.TokensPerSecond,r.Bytes,r.DownloadMs,r.StartupMs,r.ProductionChat)
+   r.MemoryAfterQuality=snapshot("quality")
+   t.Logf("COMPARE SUMMARY model=%s accepted=%d/%d exact=%d/%d errors=%d tok_s=%.3f bytes=%d download_ms=%d startup_ms=%d production=%s",r.ID,r.Passed,r.Total,r.StrictPassed,r.Total,r.Errors,r.TokensPerSecond,r.Bytes,r.DownloadMs,r.StartupMs,r.ProductionChat)
    if r.Errors==r.Total{fail("all controlled requests failed",nil)}
    engine.Close()
    select{case <-engine.done:default:fail("engine not reaped",nil)}
   })
  }
- report:=map[string]any{"schema":"nexus-catalog-comparison-v1","runtime":PinnedLlamaVersion,"os":runtime.GOOS,"arch":runtime.GOARCH,"cpuThreads":runtime.NumCPU(),"corpusSha256":fmt.Sprintf("%x",sha256.Sum256(corpus)),"settings":map[string]any{"temperature":0,"seed":42,"maxTokens":128,"qwen3ReasoningEffort":"none","contextTokens":8192,"gpuLayers":0},"cases":comparisonCases,"models":results,"note":"Synthetic exact-answer smoke suite; not general accuracy or training. Raw completion speed test differs from chat test. Production chat uses normal settings."}
+ report:=map[string]any{"schema":"nexus-catalog-comparison-v2","runtime":PinnedLlamaVersion,"os":runtime.GOOS,"arch":runtime.GOARCH,"cpuThreads":runtime.NumCPU(),"corpusSha256":fmt.Sprintf("%x",sha256.Sum256(corpus)),"promptCorpusSha256":fmt.Sprintf("%x",sha256.Sum256(prompts)),"acceptedAlternatives":comparisonAlternatives,"settings":map[string]any{"temperature":0,"seed":42,"maxTokens":128,"qwen3ReasoningEffort":"none","contextTokens":8192,"gpuLayers":0},"cases":comparisonCases,"models":results,"note":"Synthetic exact-answer smoke suite; not general accuracy or training. Raw completion speed test differs from chat test. Production chat uses normal settings and checks the requested word. Working set includes shared/mapped resident pages; private commit is not resident RAM. Peak working set is process lifetime peak; measurements exclude the workspace process and VRAM."}
  if dest:=os.Getenv("NEXUS_COMPARE_REPORT");dest!=""{
   raw,e:=json.MarshalIndent(report,"","  ");if e!=nil{t.Fatal(e)}
   if e=os.WriteFile(dest,raw,0600);e!=nil{t.Fatal(e)}
