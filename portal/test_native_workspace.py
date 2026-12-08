@@ -365,8 +365,13 @@ class Llama(Ollama):
             return
         body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         llama_calls.append(body)
-        self.send_json({"model":"local-gguf","choices":[{"finish_reason":"stop",
-                        "message":{"role":"assistant","content":"Ответ GGUF"}}]})
+        reply={"model":"local-gguf","choices":[{"finish_reason":"stop",
+                        "message":{"role":"assistant","content":"Ответ GGUF"}}],
+               "usage":{"prompt_tokens":42,"completion_tokens":9,"prompt_tokens_details":{"cached_tokens":30}},
+               "timings":{"prompt_ms":1250,"predicted_ms":40}}
+        if body["messages"][-1]["content"]=="bad metrics":
+            reply["timings"]["prompt_ms"]="invalid"
+        self.send_json(reply)
 
 with ThreadingHTTPServer(("127.0.0.1",0),Llama) as server:
     thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
@@ -391,6 +396,13 @@ with ThreadingHTTPServer(("127.0.0.1",0),Llama) as server:
             page.locator("#chatSend").click()
             expect(page.locator("#chatTranscript")).to_contain_text("Ответ GGUF")
             assert llama_calls==[{"model":"local-gguf","messages":[{"role":"user","content":"Привет"}],"stream":False,"max_tokens":1024}]
+            expect(page.locator("#chatStatus")).to_contain_text("Обработка входа: 1,25 с, 42 токенов (из кэша 30)")
+            expect(page.locator("#chatStatus")).to_contain_text("Генерация: 0,04 с, 9 токенов")
+            page.locator("#chatInput").fill("bad metrics")
+            page.locator("#chatSend").click()
+            expect(page.locator("#chatTranscript .chat-message")).to_have_count(4)
+            expect(page.locator("#chatStatus")).to_have_text("Ответ получен.")
+            assert len(llama_calls)==2
             page.locator("nav a[href='#audit']").click()
             expect(page.locator("#localPlannerGenerate")).to_be_disabled()
             expect(page.locator("#localPlannerBenchmark")).to_be_enabled()
