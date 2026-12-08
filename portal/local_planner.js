@@ -538,7 +538,7 @@
   return chatInput.value+(chatInput.value?'\n\n':'')+'--- Начало документа ---\n'+docExcerpt.value+'\n--- Конец документа ---';
  }
  function fitsDraft(value){
-  return value.length<=8192&&!/[\x00\uFFFD]/.test(value)&&chatFits(chatRequest(value));
+  return value.length<=8192&&!/[\x00\uFFFD]/.test(value)&&!/[\uD800-\uDFFF]/u.test(value)&&chatFits(chatRequest(value));
  }
  function clearChatDocument(){
   resetAnalysis();docRevision++;docReady=docLoading=false;docName='';docParts=[];docPartIndex=0;docFile.value='';docExcerpt.value='';docStatus.textContent='Выберите документ.';updateChatControls();
