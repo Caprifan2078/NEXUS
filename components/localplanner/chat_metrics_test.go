@@ -35,3 +35,27 @@ func TestLlamaChatMetrics(t *testing.T){
   raw,e:=json.Marshal(m);if e!=nil||strings.Contains(string(raw),"cachedTokens")!=tt.cached{t.Fatal(string(raw),e)}
  })}
 }
+
+func TestOllamaChatMetrics(t *testing.T){
+ for _,tt:=range []struct{name,key string;value any;valid bool}{
+  {"valid","",nil,true},
+  {"zero duration","prompt_eval_duration",json.Number("0"),true},
+  {"missing","eval_duration",nil,false},
+  {"negative","eval_duration",json.Number("-1"),false},
+  {"fractional","eval_duration",json.Number("1.5"),false},
+  {"overflow","eval_duration",json.Number("18446744073709551616"),false},
+  {"huge duration","eval_duration",json.Number("86400000000001"),false},
+  {"zero count","eval_count",json.Number("0"),false},
+  {"huge count","prompt_eval_count",json.Number("1048577"),false},
+  {"string count","prompt_eval_count","42",false},
+  {"bool duration","prompt_eval_duration",false,false},
+ }{t.Run(tt.name,func(t *testing.T){
+  raw:=map[string]any{"prompt_eval_count":json.Number("42"),"eval_count":json.Number("9"),"prompt_eval_duration":json.Number("1250000000"),"eval_duration":json.Number("40000000")}
+  if tt.key!=""{raw[tt.key]=tt.value}
+  m:=ollamaChatMetrics(raw)
+  if (m!=nil)!=tt.valid{t.Fatal(m)}
+  if m==nil{return}
+  want:=1250.0;if tt.name=="zero duration"{want=0}
+  if m.PromptTokens!=42||m.OutputTokens!=9||m.CachedTokens!=nil||m.PromptMs!=want||m.GenerationMs!=40{t.Fatal(m)}
+ })}
+}
