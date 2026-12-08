@@ -310,7 +310,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             page.locator("#kbImport").click()
             expect(page.locator("#kbStatus")).to_contain_text("Индексы сохранены")
             expect(page.locator("#kbStatus")).to_contain_text("точных повторов: 2")
-            expect(page.locator("#kbSemanticStatus")).to_contain_text("Готово: 2 фрагментов.")
+            expect(page.locator("#kbSemanticStatus")).to_contain_text("Поиск завершён.")
             expect(page.locator("#kbSemanticSearch")).to_be_enabled()
             expect(page.locator("#kbResults article")).to_have_count(2)
             assert len(embed_calls)==2
