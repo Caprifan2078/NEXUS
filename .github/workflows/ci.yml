@@ -86,6 +86,12 @@ jobs:
         run: python -m playwright install chromium
       - name: Test local planner HTTP concurrency and security
         run: python -m unittest discover -s scripts -p 'test_local_planner_workspace.py' -v
+      - name: Test model metadata safety and memory budget fixtures on Windows
+        if: runner.os == 'Windows'
+        run: |
+          python -m unittest discover -s scripts -p 'test_ollama_plan.py' -k malformed_remote_metadata -k runtime_identity_and_uint64 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s scripts -p 'test_linux_memory.py' -v
       - run: python portal/test_browser.py
       - run: python portal/test_local_planner.py
       - run: python portal/bundle.py
