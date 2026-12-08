@@ -515,7 +515,7 @@
   }
  };
  function validateVectors(result,count,digest=null){
-  if(!result||!(/^[a-f0-9]{64}$/i.test(result.digest))||digest!==null&&result.digest!==digest||!Array.isArray(result.vectors)||result.vectors.length!==count)throw Error('Модель изменилась или вернула некорректный индекс.');
+  if(!result||typeof result.digest!=='string'||!(/^[a-f0-9]{64}$/i.test(result.digest))||digest!==null&&result.digest!==digest||!Array.isArray(result.vectors)||result.vectors.length!==count)throw Error('Модель изменилась или вернула некорректный индекс.');
   const vectors=result.vectors.map(v=>{
    if(!Array.isArray(v)||v.length!==1024||v.some(x=>typeof x!=='number'||!Number.isFinite(x)||Math.abs(x)>1.0001))throw Error('Некорректный вектор.');
    const norm=Math.sqrt(v.reduce((s,x)=>s+x*x,0));if(!Number.isFinite(norm)||norm<0.000001)throw Error('Пустой вектор.');
@@ -527,7 +527,7 @@
  kbSemanticBuild.onclick=async()=>{
   if(kbJob||kbSemanticJob||!kbEmbed||!kbIndex.length||kbIndex.length>128)return;
   if(!window.confirm('Передать все '+kbIndex.length+' фрагментов локальной модели BGE-M3 для построения индекса?'))return;
-  const controller=new AbortController(),previous=kbVectors;kbSemanticJob=controller;kbControls();
+  const controller=new AbortController();kbSemanticJob=controller;kbControls();
   const vectors=[];let digest=null;
   try{
    for(let i=0;i<kbIndex.length;){
@@ -540,13 +540,13 @@
     kbSemanticStatus.textContent='Индекс: '+i+' / '+kbIndex.length+' фрагментов.';
     const result=validateVectors(await kbEmbed(batch,controller.signal),batch.length,digest);if(controller.signal.aborted)return;
     digest=result.digest;
-    if(previous&&digest!==previous.digest)kbVectors=null;
+    if(kbVectors&&digest!==kbVectors.digest){kbVectors=null;kbClearResults()}
     vectors.push(...result.vectors);i+=batch.length;
    }
    kbVectors={digest,vectors};kbSemanticStatus.textContent='Готово: '+vectors.length+' фрагментов.';
   }catch(e){
    if(!controller.signal.aborted){
-    if(e?.retryableEmbedding!==true)kbVectors=null;
+    if(e?.retryableEmbedding!==true&&kbVectors){kbVectors=null;kbClearResults()}
     kbSemanticStatus.textContent='Индекс не построен: '+String(e.message||e)+(kbVectors?'. Предыдущий индекс сохранён; его модель проверяется при поиске.':'');
    }
   }
