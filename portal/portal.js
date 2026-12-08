@@ -292,7 +292,7 @@
  let kbDocs=[],kbIndex=[],kbJob=null,kbAI=false,kbEmbed=null,kbSemanticJob=null,kbVectors=null;
  const kbSemanticBuild=$('kbSemanticBuild'),kbHybridSearch=$('kbHybridSearch'),kbSemanticSearch=$('kbSemanticSearch'),kbSemanticCancel=$('kbSemanticCancel'),kbSemanticStatus=$('kbSemanticStatus');
  const kbBytes=s=>kbEncoder.encode(s).length;
- function kbValidText(s){return typeof s==='string'&&s.trim()&&!/[\x00\uFFFD]/.test(s)&&!Array.from(s.matchAll(/[\uD800-\uDFFF]/gu)).length}
+ function kbValidText(s){return typeof s==='string'&&s.trim()&&!/[\x00\uFFFD]/.test(s)&&!/[\uD800-\uDFFF]/u.test(s)}
  function kbValidate(value){
   if(!value||Object.keys(value).length!==2||value.schema!=='nexus-knowledge-v1'||!Array.isArray(value.documents)||value.documents.length>KB_COUNT)throw Error('Неверный формат базы.');
   let bytes=0;const docs=[];
@@ -373,7 +373,10 @@
   if(kbJob||kbSemanticJob)return;const job={cancelled:false};kbJob=job;kbControls();kbStatus.textContent='Подготовка базы…';
   try{
    const next=await produce(job);if(!next||job.cancelled)return;
-   const docs=kbValidate({schema:'nexus-knowledge-v1',documents:next.docs});
+   const docs=kbValidate(Object.prototype.hasOwnProperty.call(next,'backup')?next.backup:{schema:'nexus-knowledge-v1',documents:next.docs});
+   if(docs.length===kbDocs.length&&docs.every((d,i)=>d.name===kbDocs[i].name&&d.text===kbDocs[i].text)){
+    kbStatus.textContent='База не изменилась. Индексы сохранены.'+(next.note?' '+next.note:'');return;
+   }
    const index=await kbBuild(docs,job,kbDocs,kbIndex);if(!index||job.cancelled)return;
    kbDocs=docs;kbIndex=index;kbVectors=null;kbSemanticStatus.textContent=index.length>128?'Для смыслового индекса оставьте не более 128 фрагментов.':'Индекс не построен.';kbRender();
    if(next.note)kbStatus.textContent+=' '+next.note;
@@ -396,11 +399,11 @@
   return {docs,note:'Добавлено: '+added+'; точных повторов: '+skipped+'.'};
  });
  kbRestore.onchange=()=>{
-  const file=kbRestore.files[0];kbRestore.value='';if(!file||kbJob)return;
+  const file=kbRestore.files[0];kbRestore.value='';if(!file||kbJob||kbSemanticJob)return;
   if(kbDocs.length&&!window.confirm('Заменить текущую базу? Сначала сохраните её при необходимости.'))return;
   kbTransaction(async()=>{if(file.size>KB_BACKUP)throw Error('Лимит JSON: 8 МиБ.');
    const raw=await file.arrayBuffer();if(raw.byteLength!==file.size)throw Error('Размер файла изменился.');
-   return {docs:kbValidate(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw)))};
+   return {backup:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw))};
   });
  };
  kbRemove.onclick=()=>{const i=kbDocuments.selectedIndex;if(i<0||kbJob||!window.confirm('Удалить документ из базы? Исходный файл не изменится.'))return;kbTransaction(async()=>({docs:kbDocs.filter((_,n)=>n!==i)}))};
