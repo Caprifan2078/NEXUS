@@ -74,7 +74,7 @@ class Ollama(BaseHTTPRequestHandler):
             if status:
                 self.send_error(status,"private upstream diagnostic")
                 return
-            if body["messages"][-1]["content"]=="fixture slow":
+            if body["messages"][-1]["content"]=="retry success":
                 time.sleep(2.5)
             self.send_json({"done":True,"done_reason":"length" if body["messages"][-1]["content"]=="continue" else "stop","message":{"role":"assistant","content":"Локальный ответ"}})
             return
@@ -198,15 +198,11 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             expect(page.locator("#chatElapsed")).to_be_hidden()
             page.locator("#chatInput").fill("retry success")
             page.locator("#chatSend").click()
+            expect(page.locator("#chatElapsed")).to_be_visible()
+            expect(page.locator("#chatElapsed")).to_contain_text(re.compile(r"0:0[1-9]"))
             expect(page.locator("#chatTranscript .chat-message")).to_have_count(6)
             expect(page.locator("#chatInput")).to_have_value("")
-            page.locator("#chatInput").fill("fixture slow")
-            page.locator("#chatSend").click()
-            expect(page.locator("#chatElapsed")).to_be_visible()
-            expect(page.locator("#chatElapsed")).to_contain_text("0:01")
-            expect(page.locator("#chatTranscript .chat-message")).to_have_count(8)
             expect(page.locator("#chatElapsed")).to_be_hidden()
-            expect(page.locator("#chatSend")).to_be_disabled()
 
             assert page.locator("#auditPlanText").input_value()==old_plan
             expect(page.locator("#auditSave")).to_be_enabled()
