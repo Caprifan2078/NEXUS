@@ -74,7 +74,10 @@ func StartManagedLlama(parent context.Context,executable,model string,gpu int,re
  return startManagedLlamaWithContext(parent,executable,model,gpu,requestTimeout,managedContextTokens)
 }
 func startManagedLlamaWithContext(parent context.Context,executable,model string,gpu int,requestTimeout time.Duration,contextTokens int)(*ManagedLlama,error){
- if !validManagedContext(contextTokens)||gpu<0||gpu>999||parent.Err()!=nil{return nil,errors.New("invalid managed engine settings")}
+ return startManagedLlamaWithCPUProfile(parent,executable,model,gpu,requestTimeout,contextTokens,managedCPUProfile{})
+}
+func startManagedLlamaWithCPUProfile(parent context.Context,executable,model string,gpu int,requestTimeout time.Duration,contextTokens int,profile managedCPUProfile)(*ManagedLlama,error){
+ if !profile.valid(gpu)||!validManagedContext(contextTokens)||gpu<0||gpu>999||parent.Err()!=nil{return nil,errors.New("invalid managed engine settings")}
  info,e:=InspectManagedGGUF(executable,model);if e!=nil{return nil,e}
  exe,gguf:=info.Executable,info.Model
  listener,e:=net.Listen("tcp4","127.0.0.1:0");if e!=nil{return nil,e}
@@ -86,7 +89,7 @@ func startManagedLlamaWithContext(parent context.Context,executable,model string
  client.transport.apiKey=key
  client.managedSize=uint64(info.SizeBytes)
  client.managedContext=contextTokens
- cmd:=exec.Command(exe,managedArgumentsWithContext(gguf,port,gpu,contextTokens)...)
+ cmd:=exec.Command(exe,managedProfileArguments(gguf,port,gpu,contextTokens,profile)...)
  cmd.Dir=filepath.Dir(exe);cmd.Env=managedEnvironment(os.Environ(),key)
  // Do not leak model paths or key into the workspace's URL output or logs.
  if e=cmd.Start();e!=nil{return nil,errors.New("could not launch llama-server")}
