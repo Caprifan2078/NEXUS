@@ -1,0 +1,47 @@
+name: Real Qwen matched-line retrieval comparison
+on:
+  push:
+    paths:
+      - '.github/workflows/real-retrieval-lines.yml'
+      - 'components/localplanner/real_retrieval_lines_test.go'
+      - 'portal/retrieval_lines_eval.cjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: real-retrieval-lines-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare-lines:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: components/localplanner/go.mod
+          cache: false
+      - name: Generate held-out prompts using actual retrieval code
+        run: node portal/retrieval_lines_eval.cjs nexus-lines-fixture.json
+      - name: Compare matched lines and compact source template on real Qwen
+        working-directory: components/localplanner
+        shell: pwsh
+        env:
+          NEXUS_REAL_RETRIEVAL_LINES: '1'
+        run: |
+          $env:NEXUS_RETRIEVAL_LINES_FIXTURE = Join-Path $env:GITHUB_WORKSPACE "nexus-lines-fixture.json"
+          $env:NEXUS_RETRIEVAL_LINES_REPORT = Join-Path $env:GITHUB_WORKSPACE "nexus-lines-report.json"
+          go test -count=1 -v -timeout 18m -run "^Test(RetrievalLinesGrade|RealRetrievalLinesComparison)$" .
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: NEXUS-real-retrieval-lines
+          path: |
+            nexus-lines-fixture.json
+            nexus-lines-report.json
+          if-no-files-found: warn
