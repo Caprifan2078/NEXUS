@@ -1,0 +1,38 @@
+name: Real Qwen token budget verification
+on:
+  push:
+    paths:
+      - '.github/workflows/real-token-budget.yml'
+      - 'components/localplanner/real_token_budget_test.go'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: real-token-budget-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify-token-counts:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: components/localplanner/go.mod
+          cache: false
+      - name: Compare native token counts with real Qwen prompt usage
+        working-directory: components/localplanner
+        shell: pwsh
+        env:
+          NEXUS_REAL_TOKEN_BUDGET: '1'
+        run: |
+          $env:NEXUS_TOKEN_BUDGET_REPORT = Join-Path $env:GITHUB_WORKSPACE "nexus-token-budget.json"
+          go test -count=1 -v -timeout 22m -run "^Test(ProbeChatTokenCountHTTP|ProbeOutputBudget|TokenProbeCorpus|RealTokenBudget)$" .
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: NEXUS-real-token-budget
+          path: nexus-token-budget.json
+          if-no-files-found: warn
