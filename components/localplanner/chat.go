@@ -60,6 +60,6 @@ func(c *Client)Chat(ctx context.Context,model string,messages []ChatMessage)(Cha
  m,ok:=r["message"].(map[string]any);if !ok||m["role"]!="assistant"{return ChatReply{},errors.New("invalid chat message")}
  if calls:=m["tool_calls"];calls!=nil{a,ok:=calls.([]any);if !ok||len(a)!=0{return ChatReply{},errors.New("unexpected tool calls")}}
  text,ok:=m["content"].(string);if !ok||!validChatReply(text){return ChatReply{},errors.New("invalid chat text")}
- return ChatReply{Text:text,Truncated:reason=="length"},nil
+ return ChatReply{Text:text,Truncated:reason=="length",Metrics:ollamaChatMetrics(r)},nil
 }
 func validChatReply(text string)bool{return utf8.ValidString(text)&&jsTrim(text)!=""&&len(text)<=MaxChatReply&&!strings.ContainsRune(text,0)&&!strings.ContainsRune(text,utf8.RuneError)}
