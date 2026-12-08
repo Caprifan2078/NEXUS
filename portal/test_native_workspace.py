@@ -314,6 +314,23 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             expect(page.locator("#kbSemanticSearch")).to_be_enabled()
             expect(page.locator("#kbResults article")).to_have_count(2)
             assert len(embed_calls)==2
+            # An identical backup also preserves the index; malformed
+            # envelopes must be rejected before the existing state changes.
+            with page.expect_download() as saved:
+                page.locator("#kbExport").click()
+            backup=Path(saved.value.path()).read_bytes()
+            page.once("dialog",lambda d:d.accept())
+            page.locator("#kbRestore").set_input_files({"name":"same.json","mimeType":"application/json","buffer":backup})
+            expect(page.locator("#kbStatus")).to_have_text("База не изменилась. Индексы сохранены.")
+            expect(page.locator("#kbSemanticSearch")).to_be_enabled()
+            invalid=json.loads(backup)
+            invalid["unexpected"]=True
+            page.once("dialog",lambda d:d.accept())
+            page.locator("#kbRestore").set_input_files({"name":"invalid.json","mimeType":"application/json","buffer":json.dumps(invalid).encode("utf-8")})
+            expect(page.locator("#kbStatus")).to_contain_text("База не изменена: Неверный формат базы")
+            expect(page.locator("#kbSemanticSearch")).to_be_enabled()
+            expect(page.locator("#kbResults article")).to_have_count(2)
+            assert len(embed_calls)==2
             # Transfer two ranked sources into a draft, not an inference call.
             before_chat=len(chat_calls)
             original=page.locator("#chatInput").input_value()
