@@ -7,6 +7,7 @@ import io
 import json
 import os
 import platform
+import posixpath
 import re
 import shutil
 import subprocess
@@ -497,6 +498,106 @@ def detect_gpus():
             return adapters, "detected", "nvidia-smi недоступен; адаптеры обнаружены через системный интерфейс без догадок о VRAM."
         return [], "unavailable", "Не удалось получить достоверные данные GPU через nvidia-smi."
 
+def _memory_uint(value):
+    if not re.fullmatch(r"[0-9]{1,20}", value):
+        raise ValueError("Invalid memory counter")
+    number = int(value)
+    if number > (1 << 64) - 1:
+        raise ValueError("Memory counter overflow")
+    return number
+
+
+def _host_memory(raw):
+    values = {}
+    for line in raw.split("\n"):
+        fields = line.split()
+        if not fields or fields[0] not in ("MemTotal:", "MemAvailable:"):
+            continue
+        if len(fields) != 3 or fields[2] != "kB" or fields[0] in values:
+            raise ValueError("Invalid host memory telemetry")
+        value = _memory_uint(fields[1]) * 1024
+        if value > (1 << 64) - 1:
+            raise ValueError("Memory counter overflow")
+        values[fields[0]] = value
+    total, available = values["MemTotal:"], values["MemAvailable:"]
+    if not 0 <= available <= total or total == 0:
+        raise ValueError("Invalid host memory budget")
+    return total, available
+
+
+def _canonical_cgroup_path(path):
+    return path.startswith("/") and not path.startswith("//") and posixpath.normpath(path) == path
+
+
+def _mount_unescape(path):
+    # Single pass: an escaped backslash must not introduce a new escape.
+    return re.sub(r"\\(?:040|011|012|134)", lambda m: chr(int(m.group()[1:], 8)), path)
+
+
+def _cgroup_memory(total, available, membership, mounts, read):
+    group = None
+    for line in membership.split("\n"):
+        fields = line.split(":", 2)
+        if len(fields) != 3:
+            continue
+        if fields[0] == "0" and fields[1] == "":
+            if group is not None or not _canonical_cgroup_path(fields[2]):
+                raise ValueError("Invalid cgroup membership")
+            group = fields[2]
+        if "memory" in fields[1].split(","):
+            raise ValueError("Legacy cgroup memory controller unavailable")
+    if group is None:
+        return total, available
+    selected = None
+    for line in mounts.split("\n"):
+        sides = line.split(" - ", 1)
+        if len(sides) != 2:
+            continue
+        fields, fs = sides[0].split(), sides[1].split()
+        if len(fields) < 6 or not fs or fs[0] != "cgroup2":
+            continue
+        root, mount = _mount_unescape(fields[3]), _mount_unescape(fields[4])
+        if not _canonical_cgroup_path(root) or not _canonical_cgroup_path(mount):
+            continue
+        relative = posixpath.relpath(group, root)
+        if relative == ".." or relative.startswith("../"):
+            continue
+        if selected is None or len(root) < len(selected[0]):
+            selected = root, mount, relative
+    if selected is None:
+        raise ValueError("No visible cgroup mount")
+    _, mount, relative = selected
+    directory = posixpath.normpath(posixpath.join(mount, relative))
+    while True:
+        try:
+            raw = read(posixpath.join(directory, "memory.max")).strip()
+        except FileNotFoundError:
+            raw = "max"  # No memory controller at this visible ancestor.
+        if raw != "max":
+            limit = _memory_uint(raw)
+            if limit == 0:
+                raise ValueError("Invalid cgroup limit")
+            used = _memory_uint(read(posixpath.join(directory, "memory.current")).strip())
+            total = min(total, limit)
+            available = min(available, max(0, limit - used))
+        if directory == mount:
+            return total, available
+        directory = posixpath.dirname(directory)
+
+
+def _linux_memory(read=None):
+    if read is None:
+        def read(path):
+            with open(path, "r", encoding="utf-8", errors="surrogateescape") as source:
+                return source.read()
+    try:
+        total, available = _host_memory(read("/proc/meminfo"))
+        total, available = _cgroup_memory(total, available, read("/proc/self/cgroup"), read("/proc/self/mountinfo"), read)
+        return total, available, True
+    except (OSError, ValueError, KeyError, OverflowError):
+        return 0, 0, False
+
+
 def _physical_memory():
     try:
         if sys.platform == "win32":
@@ -515,15 +616,7 @@ def _physical_memory():
                 if total > 0 and 0 <= available <= total:
                     return total, available, True
         elif sys.platform == "linux":
-            values = {}
-            with open("/proc/meminfo", "r", encoding="ascii") as source:
-                for line in source:
-                    fields = line.split()
-                    if len(fields) >= 3 and fields[0] in ("MemTotal:", "MemAvailable:") and fields[2] == "kB":
-                        values[fields[0]] = int(fields[1]) * 1024
-            total, available = values["MemTotal:"], values["MemAvailable:"]
-            if total > 0 and 0 <= available <= total:
-                return total, available, True
+            return _linux_memory()
         elif hasattr(os, "sysconf"):
             page_size = os.sysconf("SC_PAGE_SIZE")
             total_pages = os.sysconf("SC_PHYS_PAGES")
@@ -585,6 +678,8 @@ def get_diagnostics(*, port=11434, timeout=5):
         "memoryTotalBytes":total, "memoryAvailableBytes":available, "memoryKnown":memory_known,
         "gpus":gpus, "gpuStatus":gpu_status, "gpuStatusNote":gpu_note,
     }
+    if sys.platform == "linux":
+        system["memoryNote"] = "RAM: оценка учитывает видимые лимиты cgroup v2 процесса NEXUS. Файловый кэш входит в использованную память. Скрытые ограничения и cgroup v1 не измеряются; отдельный Ollama может иметь другие лимиты."
     models = []
     for raw in installed:
         details = raw.get("details") if isinstance(raw.get("details"), dict) else {}
