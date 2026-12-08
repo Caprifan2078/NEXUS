@@ -131,6 +131,7 @@ func extractionCompletion(ctx context.Context,client *LlamaClient,id,mode string
  result:=extractionResult{Model:id,Case:c.ID,Mode:mode,FieldTotal:len(c.Expected)}
  fail:=func(message string)extractionResult{result.Failure=message;return result}
  body:=map[string]any{"model":"local-gguf","messages":[]ChatMessage{{Role:"user",Content:extractionPrompt(c)}},"stream":false,"max_tokens":160,"temperature":0,"seed":42,"cache_prompt":false}
+ if id=="qwen3-4b"{body["reasoning_effort"]="none"}
  if mode=="schema"{body["response_format"]=extractionSchema(c)}
  countCtx,stop:=context.WithTimeout(ctx,2*time.Second)
  count,e:=probeChatTokenCount(countCtx,client.transport,body);stop()
@@ -143,7 +144,8 @@ func extractionCompletion(ctx context.Context,client *LlamaClient,id,mode string
  message,ok:=choice["message"].(map[string]any);if !ok||message["role"]!="assistant"||message["function_call"]!=nil{return fail("invalid assistant message")}
  if calls:=message["tool_calls"];calls!=nil{a,ok:=calls.([]any);if !ok||len(a)!=0{return fail("unexpected tool calls")}}
  result.Answer,_=message["content"].(string);result.FinishReason,_=choice["finish_reason"].(string)
- if !validChatReply(result.Answer)||result.FinishReason!="stop"&&result.FinishReason!="length"{return fail("invalid answer")}
+ if result.FinishReason!="stop"&&result.FinishReason!="length"{return fail("invalid finish reason")}
+ if result.FinishReason=="stop"&&!validChatReply(result.Answer){return fail("invalid completed answer")}
  result.Metrics=llamaChatMetrics(reply)
  if result.Metrics==nil||result.Metrics.PromptTokens!=count||result.Metrics.CachedTokens==nil||*result.Metrics.CachedTokens!=0{return fail("missing or inconsistent cold phase telemetry")}
  if result.FinishReason=="stop"{
@@ -182,7 +184,7 @@ func TestRealStructuredExtraction(t *testing.T){
   t.Logf("EXTRACT SUMMARY model=%s mode=%s shape=%d/8 literal_grounding=%d/8 exact=%d/8 fields=%d/%d",id,mode,shape,grounded,correct,fields,total)
  }}
  corpus,_:=json.Marshal(extractionCases)
- report:=map[string]any{"schema":"nexus-structured-extraction-v1","runtime":PinnedLlamaVersion,"modelDigests":digests,"corpusSha256":fmt.Sprintf("%x",sha256.Sum256(corpus)),"cases":extractionCases,"results":results,"failures":failures,"note":"Eight new synthetic cases, two models, free JSON vs schema-constrained output. Exact field value plus source ID is required, not just code set. Literal evidence check does not prove semantic correctness or justified abstention. Schema does not contain gold codes. Cold requests, temperature 0, seed 42, cap 160, context 8192; no automatic production changes or training."}
+ report:=map[string]any{"schema":"nexus-structured-extraction-v1","runtime":PinnedLlamaVersion,"modelDigests":digests,"corpusSha256":fmt.Sprintf("%x",sha256.Sum256(corpus)),"cases":extractionCases,"results":results,"failures":failures,"note":"Eight new synthetic cases, two models, free JSON vs schema-constrained output. Exact field value plus source ID is required, not just code set. Literal evidence check does not prove semantic correctness or justified abstention. Schema does not contain gold codes. Cold requests, temperature 0, seed 42, cap 160, context 8192, Qwen3 reasoning disabled; no automatic production changes or training."}
  if dest:=os.Getenv("NEXUS_STRUCTURED_EXTRACTION_REPORT");dest!=""{b,e:=json.MarshalIndent(report,"","  ");if e!=nil{t.Fatal(e)};if e=os.WriteFile(dest,b,0600);e!=nil{t.Fatal(e)}}
  if failures>0{t.Errorf("%d structured extraction infrastructure failures",failures)}
 }
