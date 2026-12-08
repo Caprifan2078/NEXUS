@@ -42,3 +42,19 @@ func llamaChatMetrics(reply map[string]any)*ChatMetrics{
  }
  return result
 }
+
+// Ollama reports integer nanoseconds and does not provide a cached-token
+// count here. Keep that value unknown instead of guessing zero.
+func ollamaChatMetrics(reply map[string]any)*ChatMetrics{
+ duration:=func(value any)(float64,bool){
+  n,ok:=value.(json.Number);if !ok{return 0,false}
+  ns,e:=strconv.ParseUint(n.String(),10,64);if e!=nil||ns>86400000000000{return 0,false}
+  return float64(ns)/1000000,true
+ }
+ prompt,pOK:=chatMetricCount(reply["prompt_eval_count"])
+ output,oOK:=chatMetricCount(reply["eval_count"])
+ pms,pmOK:=duration(reply["prompt_eval_duration"])
+ gms,gmOK:=duration(reply["eval_duration"])
+ if !pOK||!oOK||!pmOK||!gmOK||prompt==0||output==0{return nil}
+ return &ChatMetrics{PromptTokens:prompt,OutputTokens:output,PromptMs:pms,GenerationMs:gms}
+}
