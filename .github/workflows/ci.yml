@@ -257,6 +257,10 @@ jobs:
         run: node portal/knowledge_transfer.test.cjs
       - name: Test retrieval prompt coverage and provenance
         run: node portal/retrieval_quality.test.cjs
+      - name: Test matched-line retrieval and held-out prompt bounds
+        run: |
+          node portal/knowledge_lines.test.cjs
+          node portal/retrieval_lines_eval.cjs
       - name: Test exact text comparison
         run: node portal/text_diff.test.cjs
       - name: Test validated audit plans
