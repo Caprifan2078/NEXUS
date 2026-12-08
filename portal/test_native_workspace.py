@@ -380,6 +380,28 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             page.locator("#kbQuery").fill("машина")
             page.locator("#kbSearch").click()
             expect(page.locator("#kbResults article h3").first).to_have_text("1. travel.txt")
+            # Whole-line action must narrow a multiline record without
+            # altering the source, generating a response, or cutting a line.
+            page.locator("#kbFiles").set_input_files({"name":"line-reference.txt","mimeType":"text/plain","buffer":"unrelated noise\r\nСрок оплаты 30 дней.\r\nother noise".encode("utf-8")})
+            page.locator("#kbImport").click()
+            expect(page.locator("#kbStatus")).to_contain_text("Документов: 3")
+            page.locator("#kbQuery").fill("оплаты")
+            page.locator("#kbSearch").click()
+            expect(page.locator("#kbResults article")).to_have_count(1)
+            expect(page.locator("#kbResults .kb-chat-lines")).to_have_text("Добавить строки с совпадениями (1)")
+            original=page.locator("#chatInput").input_value()
+            before_chat=len(chat_calls)
+            if original:
+                page.once("dialog",lambda d:d.accept())
+            page.locator("#kbResults .kb-chat-lines").click()
+            expect(page.locator("#chat")).to_be_visible()
+            draft=page.locator("#chatInput").input_value()
+            excerpt=draft[len(original)+2:] if original else draft
+            assert "Источник №3: line-reference.txt; позиции UTF-16 17–36" in excerpt
+            assert "Срок оплаты 30 дней." in excerpt
+            assert "unrelated noise" not in excerpt and "other noise" not in excerpt
+            assert len(chat_calls)==before_chat
+            page.locator("#chatInput").fill(original)
             origin=url.split("/session/")[0]+"/"
             assert all(u.startswith(origin) for u in requests),requests
             assert not errors,errors
