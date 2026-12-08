@@ -195,16 +195,17 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             status, payload = 200, json.dumps(result, ensure_ascii=False).encode("utf-8")
         except planner.UnsupportedTask:
             status, payload = self.error_payload(422, "Модель не предложила поддерживаемый план.")
-        except (ValueError, OSError):
+        except (ValueError, OSError) as exc:
+            code = 502
             if is_pull:
                 message = "Не удалось подтвердить установку. Проверьте Ollama, интернет и свободное место."
             elif is_chat:
-                message = "Не удалось получить ответ локальной модели."
+                code, message = planner.chat_failure(exc)
             elif is_benchmark:
                 message = "Не удалось измерить производительность локальной модели."
             else:
                 message = "Не удалось получить корректный план локальной модели."
-            status, payload = self.error_payload(502, message)
+            status, payload = self.error_payload(code, message)
         finally:
             s.inference_slot.release()
         # A sequential client can submit its next request as soon as the
