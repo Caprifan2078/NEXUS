@@ -1,0 +1,38 @@
+name: Real Qwen CPU profile comparison
+on:
+  push:
+    paths:
+      - '.github/workflows/real-cpu-profile.yml'
+      - 'components/localplanner/real_cpu_profile_test.go'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: real-cpu-profile-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare-cpu:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: components/localplanner/go.mod
+          cache: false
+      - name: Compare cold prompt throughput, decode and memory
+        working-directory: components/localplanner
+        shell: pwsh
+        env:
+          NEXUS_REAL_CPU_PROFILE: '1'
+        run: |
+          $env:NEXUS_CPU_PROFILE_REPORT = Join-Path $env:GITHUB_WORKSPACE "nexus-cpu-profile.json"
+          go test -count=1 -v -timeout 27m -run "^Test(ManagedCPUProfile|CPUTrialCorpus|RealCPUProfileComparison)$" .
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: NEXUS-real-cpu-profile
+          path: nexus-cpu-profile.json
+          if-no-files-found: warn

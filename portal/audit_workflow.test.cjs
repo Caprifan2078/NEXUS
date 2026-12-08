@@ -24,7 +24,7 @@ const file=(name,text)=>{const bytes=new TextEncoder().encode(text);return {name
  assert.equal(mixed.status,'partial');assert.equal(mixed.steps[0].result.skipped.length,1);
  const broken={name:'broken',size:1,arrayBuffer:async()=>{throw Error('read failed')}};
  const failed=await run([broken],{duplicates:false,integrity:true});
- assert.equal(failed.status,'error');assert.equal(failed.steps[0].error,'read failed');
+ assert.equal(failed.status,'error');assert.deepEqual(failed.steps[0].result.skipped,[{file:'broken',fileIndex:1,reason:'read failed'}]);assert.equal(failed.steps[0].result.manifest.files.length,0);
  // Underlying providers may change between calls. Every stage must see the
  // same captured bytes, not a second version, and read each source once.
  const readsByFile=[0,0];
@@ -41,14 +41,35 @@ const file=(name,text)=>{const bytes=new TextEncoder().encode(text);return {name
  const flaky={name:'flaky',size:1,arrayBuffer:async()=>{if(++attempts===1)throw Error('first read failed');return Uint8Array.of(120).buffer}};
  const failedCapture=await run([flaky,file('ok','x')],{query:'x'});
  assert.equal(attempts,1);
- assert.deepEqual(failedCapture.steps.map(s=>s.status),['error','error','partial']);
+ assert.deepEqual(failedCapture.steps.map(s=>s.status),['partial','partial','partial']);
+ assert.equal(failedCapture.steps[0].result.hashed,1);assert.equal(failedCapture.steps[0].result.duplicateCopies,0);
+ assert.deepEqual(failedCapture.steps[0].result.skipped,[{file:'flaky',fileIndex:1,reason:'first read failed'}]);
  assert.equal(failedCapture.capture.readFailures,1);
  assert.equal(failedCapture.capture.readFiles,1);
  assert.equal(failedCapture.steps[2].result.matchedLines,1);
  const wrongSize={name:'wrong',size:2,arrayBuffer:async()=>new ArrayBuffer(1)};
  const wrong=await run([wrongSize],{duplicates:false,integrity:true,query:'x'});
- assert.deepEqual(wrong.steps.map(s=>s.status),['error','partial']);
+ assert.deepEqual(wrong.steps.map(s=>s.status),['error','error']);assert.equal(wrong.status,'error');
  assert.equal(wrong.capture.readFailures,1);assert.equal(wrong.capture.bytes,0);
+ // Unreadable first candidate cannot hide a valid group later in the same size bucket.
+ const recovered=await run([broken,file('b','x'),file('c','x'),file('d','y')],{query:'x'});
+ assert.equal(recovered.status,'partial');
+ assert.deepEqual(recovered.steps.map(s=>s.status),['partial','partial','partial']);
+ assert.equal(recovered.steps[0].result.hashed,3);
+ assert.deepEqual(recovered.steps[0].result.groups[0].files,[{index:1,name:'b'},{index:2,name:'c'}]);
+ assert.equal(recovered.steps[0].result.duplicateCopies,1);
+ assert.deepEqual(recovered.steps[0].result.skipped,[{file:'broken',fileIndex:1,reason:'read failed'}]);
+ assert.equal(recovered.steps[1].result.manifest.files.length,3);
+ assert.equal(recovered.steps[2].result.matchedLines,2);
+ const anotherBroken={...broken,name:'broken2'};
+ const allBroken=await run([broken,anotherBroken],{duplicates:true,integrity:false});
+ assert.equal(allBroken.status,'error');assert.equal(allBroken.steps[0].result.hashed,0);
+ assert.equal(allBroken.steps[0].result.skipped.length,2);
+ const {scanExactDuplicates}=require('./duplicate_core.js');
+ await assert.rejects(scanExactDuplicates([broken,file('b','x')]),/read failed/);
+ // Cryptographic and confirmation errors must never be treated as skipped reads.
+ await assert.rejects(scanExactDuplicates([file('b','x'),file('c','x')],()=>{},()=>false,async()=>{throw Error('digest failed')},true),/digest failed/);
+ await assert.rejects(scanExactDuplicates([file('b','x'),file('c','y')],()=>{},()=>false,async()=> 'same',true),/побайтово/);
  let uniqueReads=0;
  const unique=await run([1,2,3].map(size=>({name:'unique'+size,size,arrayBuffer:async()=>{uniqueReads++;return new ArrayBuffer(size)}})),{duplicates:true,integrity:false});
  assert.equal(uniqueReads,0);assert.equal(unique.capture.readFiles,0);

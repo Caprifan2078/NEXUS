@@ -12,6 +12,7 @@ type SystemInfo struct {
 	MemoryTotalBytes      uint64    `json:"memoryTotalBytes"`
 	MemoryAvailableBytes  uint64    `json:"memoryAvailableBytes"`
 	MemoryKnown           bool      `json:"memoryKnown"`
+	MemoryNote            string    `json:"memoryNote,omitempty"`
 	GPUs                  []GPUInfo `json:"gpus"`
 	GPUStatus             string    `json:"gpuStatus"`
 	GPUStatusNote         string    `json:"gpuStatusNote"`
@@ -24,9 +25,13 @@ func System() SystemInfo {
 func SystemContext(ctx context.Context) SystemInfo {
 	total, available, memoryOK := physicalMemory()
 	gpus, gpuStatus, gpuNote := detectGPUs(ctx)
+	memoryNote := ""
+	if runtime.GOOS == "linux" {
+		memoryNote = "RAM: оценка учитывает видимые лимиты cgroup v2 процесса NEXUS. Файловый кэш входит в использованную память. Скрытые ограничения и cgroup v1 не измеряются; отдельный Ollama может иметь другие лимиты."
+	}
 	return SystemInfo{
 		OS: runtime.GOOS, Arch: runtime.GOARCH, CPUThreads: runtime.NumCPU(),
-		MemoryTotalBytes: total, MemoryAvailableBytes: available, MemoryKnown: memoryOK,
+		MemoryTotalBytes: total, MemoryAvailableBytes: available, MemoryKnown: memoryOK, MemoryNote: memoryNote,
 		GPUs: gpus, GPUStatus: gpuStatus, GPUStatusNote: gpuNote,
 	}
 }
@@ -40,7 +45,7 @@ type ModelInfo struct {
 }
 
 func assessModel(size, available uint64, known bool) string {
-	if !known || available == 0 || size == 0 {
+	if !known || size == 0 {
 		return "unknown"
 	}
 	// Deliberately conservative file-size heuristic, not a promise about VRAM or runtime use.

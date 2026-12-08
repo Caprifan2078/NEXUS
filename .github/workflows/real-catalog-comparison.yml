@@ -1,0 +1,38 @@
+name: Real Qwen catalog comparison
+on:
+  push:
+    paths:
+      - '.github/workflows/real-catalog-comparison.yml'
+      - 'components/localplanner/real_catalog_compare_test.go'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: real-catalog-comparison-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare-windows-cpu:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: components/localplanner/go.mod
+          cache: false
+      - name: Compare all three pinned models on the same runner
+        working-directory: components/localplanner
+        shell: pwsh
+        env:
+          NEXUS_REAL_COMPARE: '1'
+        run: |
+          $env:NEXUS_COMPARE_REPORT = Join-Path $env:GITHUB_WORKSPACE "nexus-model-comparison.json"
+          go test -count=1 -v -timeout 28m -run "^TestRealCatalogComparison$" .
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: NEXUS-real-model-comparison
+          path: nexus-model-comparison.json
+          if-no-files-found: warn

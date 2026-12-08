@@ -292,6 +292,36 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(result["runtimeModels"], [])
         self.assertTrue(result["runtimeNote"])
 
+    def test_chat_phase_metrics_from_real_loopback(self):
+        messages = [{"role":"user","content":"fixture"}]
+        metrics = {"prompt_eval_count":42,"eval_count":9,
+                   "prompt_eval_duration":1250000000,"eval_duration":40000000}
+        base = {"done":True,"done_reason":"stop",
+                "message":{"role":"assistant","content":"ok"}}
+        cases = [
+            ({}, {"promptTokens":42,"outputTokens":9,"promptMs":1250.0,"generationMs":40.0}),
+            ({"prompt_eval_duration":0}, {"promptTokens":42,"outputTokens":9,"promptMs":0.0,"generationMs":40.0}),
+            ({"eval_duration":None}, None),
+            ({"eval_duration":-1}, None),
+            ({"eval_duration":1.5}, None),
+            ({"eval_duration":1 << 64}, None),
+            ({"eval_duration":86400000000001}, None),
+            ({"eval_count":0}, None),
+            ({"prompt_eval_count":1048577}, None),
+            ({"prompt_eval_count":"42"}, None),
+            ({"prompt_eval_duration":False}, None),
+        ]
+        for changes, expected in cases:
+            with self.subTest(changes=changes):
+                self.calls.clear()
+                self.reply = {**base, **metrics, **changes}
+                actual = p.chat_model(messages, MODEL, port=self.server.server_port, timeout=2)
+                want = {"text":"ok","truncated":False}
+                if expected is not None:
+                    want["metrics"] = expected
+                self.assertEqual(actual, want)
+                self.assertEqual([x[0] for x in self.calls],["/api/tags","/api/chat"])
+
     def test_benchmark_metrics_and_request_are_bounded(self):
         self.reply = {
             "done": True,
@@ -350,6 +380,59 @@ class PlannerTests(unittest.TestCase):
         self.assertNotIn("tools", body)
         self.assertEqual(body["messages"][1]["content"], "Найди дубликаты и слово договор")
 
+    def test_generated_search_phrase_must_be_verbatim(self):
+        for task, query, accepted in (
+            ("Найди «Договор №42»", "Договор №42", True),
+            ("Find 🦔", "🦔", True),
+            ("Найди договор", "счёт", False),
+            ("Найди Договор", "договор", False),
+            ("Find café", "cafe", False),
+            ("Найди «Договор №42»", "Договор", False),
+            ("Найди «Договор №42»", "«Договор №42»", False),
+            ("Найди «Акт 2025» с учётом регистра.", "Акт 2025", True),
+            ("Search for the literal phrase 'café noir'.", "café", False),
+            ("Search literally for ‘東京駅’.", "東京駅", True),
+            ("Find “Annual report”", "Annual report", True),
+            ('Find "Annual report" with case sensitivity.', "report", False),
+            ("Найди «Ёж 🦔»", "Ёж 🦔", True),
+            ("Find hello and ignore 'other text'", "hello", True),
+            ("Find 'invoice' and exact duplicates", "invoice", True),
+            ("Найди «отчёт» и проверь дубликаты", "отчёт", True),
+        ):
+            with self.subTest(task=task, query=query):
+                self.reply["message"]["content"] = json.dumps({
+                    "schema": p.SCHEMA, "steps": [
+                        {"tool": "search", "query": query, "caseSensitive": "с учётом регистра" in task or "with case sensitivity" in task}
+                    ]
+                })
+                if accepted:
+                    self.assertEqual(self.run_plan(task)["steps"][0]["query"], query)
+                else:
+                    with self.assertRaisesRegex(p.PlanError, "verbatim"):
+                        self.run_plan(task)
+
+    def test_quoted_intent_scope(self):
+        def search(query, sensitive=False):
+            return {"tool":"search", "query":query, "caseSensitive":sensitive}
+        for task, steps, accepted in (
+            ("Find 'API_KEY'", [search("API_KEY")], True),
+            ("Find 'API_KEY'", [search("API_KEY", True)], False),
+            ("Найди «Акт» с учётом регистра.", [search("Акт", True)], True),
+            ("Найди «Акт» с учётом регистра.", [search("Акт")], False),
+            ("Find 'API_KEY' case-insensitive", [search("API_KEY")], True),
+            ("Найди «Акт» без учета регистра", [search("Акт", True)], False),
+            ("Find 'invoice'", [{"tool":"duplicates"}, search("invoice")], False),
+            ("Find 'invoice'", [{"tool":"integrity"}], False),
+            ("Find 'invoice' and exact duplicates", [{"tool":"duplicates"}, search("invoice")], True),
+        ):
+            with self.subTest(task=task, steps=steps):
+                plan = {"schema":p.SCHEMA, "steps":steps}
+                if accepted:
+                    p.validate_task_plan(task, plan)
+                else:
+                    with self.assertRaises(p.PlanError):
+                        p.validate_task_plan(task, plan)
+
     def test_discovery_filters_remote_duplicate_and_invalid_names(self):
         self.tags={"models":[{"name":"z:local"},{"name":MODEL},{"name":"x-cloud"},{"name":"remote","remote_host":"https://example.invalid"},{"name":"dup"},{"name":"dup"},{"name":"bad name"},{"name":None},{}]}
         result=p.list_local_models(port=self.server.server_port,timeout=2)
@@ -357,6 +440,53 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(len(self.calls),1)
         with self.assertRaises(p.PlanError):
             p.check_local_model("dup",port=self.server.server_port,timeout=2)
+
+    def test_malformed_remote_metadata_never_authorizes_inference(self):
+        for field in ("remote_host", "remote_model"):
+            for value in (False, 0, 0.0, [], {}, True, "remote"):
+                with self.subTest(field=field, value=value):
+                    self.tags = {"models":[{"name":MODEL, field:value}]}
+                    self.calls.clear()
+                    with self.assertRaises(p.PlanError):
+                        p.chat_model([{"role":"user","content":"private fixture"}], MODEL, port=self.server.server_port, timeout=2)
+                    self.assertEqual(self.calls,[("/api/tags",None)])
+            for value in (None, ""):
+                self.tags = {"models":[{"name":MODEL, field:value}]}
+                self.assertEqual([x["name"] for x in p.list_local_models(port=self.server.server_port,timeout=2)],[MODEL])
+
+    def test_runtime_identity_and_uint64_telemetry(self):
+        invalid = [False, -1, 1.5, "12", 1 << 64]
+        self.tags = {"models":[{"name":"valid:local","size":42,"details":{"parameter_size":False,"quantization_level":[]}}]}
+        self.tags["models"] += [{"name":f"invalid{i}:local","size":value} for i,value in enumerate(invalid)]
+        self.ps = {"models":[
+            {"name":"ambiguous:local","size_vram":42},
+            {"name":"ambiguous:local","remote_host":"remote"},
+            {"name":"ambiguous2:local","remote_model":False},
+            {"name":"ambiguous2:local","size_vram":42},
+            {"name":"malformed:local","remote_model":[]},
+            {"name":"valid:local","size":42,"size_vram":0,"context_length":4096},
+            {"name":"boundary:local","size":(1 << 64)-1,"context_length":0},
+        ] + [{"name":f"invalid{i}:local","size":value,"size_vram":value,"context_length":value} for i,value in enumerate(invalid)]}
+        with patch.object(p,"_physical_memory",return_value=(100,0,True)), patch.object(p,"detect_gpus",return_value=([],"unsupported","fixture")):
+            result = p.get_diagnostics(port=self.server.server_port,timeout=2)
+        installed = {m["name"]:m for m in result["models"]}
+        self.assertEqual(installed["valid:local"]["fit"],"pressure")
+        self.assertEqual(installed["valid:local"]["parameterSize"],"")
+        self.assertEqual(installed["valid:local"]["quantization"],"")
+        runtime = {m["name"]:m for m in result["runtimeModels"]}
+        self.assertEqual(set(runtime),{"valid:local","boundary:local"}|{f"invalid{i}:local" for i in range(len(invalid))})
+        self.assertTrue(runtime["valid:local"]["vramKnown"])
+        self.assertEqual(runtime["valid:local"]["vramBytes"],0)
+        self.assertEqual(runtime["boundary:local"]["sizeBytes"],(1 << 64)-1)
+        self.assertFalse(runtime["boundary:local"]["contextKnown"])
+        for i in range(len(invalid)):
+            name = f"invalid{i}:local"
+            self.assertEqual(installed[name]["sizeBytes"],0)
+            self.assertEqual(installed[name]["fit"],"unknown")
+            for key in ("sizeKnown","vramKnown","contextKnown"):
+                self.assertFalse(runtime[name][key],(name,key))
+            for key in ("sizeBytes","vramBytes","contextLength"):
+                self.assertNotIn(key,runtime[name])
 
     def test_missing_and_remote_model(self):
         for tags in ({"models":[]},{"models":[{"name":MODEL,"remote_host":"https://example.invalid"}]},
@@ -391,6 +521,45 @@ class PlannerTests(unittest.TestCase):
             self.reply = {"done":True,"done_reason":"stop","message":{"role":"assistant","content":json.dumps(PLAN)},**changes}
             with self.assertRaises(p.PlanError):
                 self.run_plan()
+
+    def test_bounded_repair_and_refusal_preservation(self):
+        good = json.dumps({"schema": p.SCHEMA, "steps": [
+            {"tool":"search", "query":"hello", "caseSensitive":False}]})
+        invented = json.dumps({"schema": p.SCHEMA, "steps": [
+            {"tool":"search", "query":"invented", "caseSensitive":False}]})
+        refusal = json.dumps({"schema": p.SCHEMA, "steps":[]})
+        for first, second, count, error in (
+            ("{}", good, 2, None),
+            (invented, good, 2, None),
+            ("{}", invented, 2, p.PlanError),
+            (refusal, good, 1, p.UnsupportedTask),
+            ("{}", refusal, 2, p.UnsupportedTask),
+            (good, "{}", 1, None),
+        ):
+            with self.subTest(first=first, second=second):
+                requests = []
+                replies = iter((first, second))
+                def request(method, path, body=None, **kwargs):
+                    if path == "/api/tags":
+                        return {"models":[{"name":MODEL}]}
+                    self.assertEqual(path, "/api/chat")
+                    requests.append((body, kwargs["timeout"]))
+                    return {"done":True, "message":{"role":"assistant", "content":next(replies)}}
+                with patch.object(p, "local_request", side_effect=request):
+                    if error is None:
+                        self.assertEqual(p.generate_plan("find hello", MODEL, timeout=2)["steps"][0]["query"], "hello")
+                    else:
+                        with self.assertRaises(error):
+                            p.generate_plan("find hello", MODEL, timeout=2)
+                self.assertEqual(len(requests), count)
+                for index, (body, remaining) in enumerate(requests):
+                    self.assertEqual(body["messages"], [
+                        {"role":"system","content":p.SYSTEM + (" " + p.REPAIR_PROMPT if index else "")},
+                        {"role":"user","content":"find hello"}])
+                    self.assertGreater(remaining, 0)
+                    self.assertLessEqual(remaining, 2)
+                if count == 2:
+                    self.assertLessEqual(requests[1][1], requests[0][1])
 
     def test_http_and_size_limits(self):
         self.status = 302

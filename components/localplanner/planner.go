@@ -119,6 +119,7 @@ func ParsePlan(raw []byte)(Plan,error){
 type Client struct{
  base string
  http *http.Client
+ apiKey string
 }
 func NewClient(port int, timeout time.Duration)(*Client,error){
  if port<1||port>65535||timeout<time.Second||timeout>600*time.Second{return nil,errors.New("invalid local connection settings")}
@@ -131,9 +132,9 @@ func(c *Client)request(ctx context.Context,method,path string,body any)(map[stri
  var reader io.Reader
  if body!=nil{data,e:=json.Marshal(body);if e!=nil{return nil,e};reader=bytes.NewReader(data)}
  req,e:=http.NewRequestWithContext(ctx,method,c.base+path,reader);if e!=nil{return nil,e}
- req.Header.Set("Accept","application/json");if body!=nil{req.Header.Set("Content-Type","application/json")}
+ req.Header.Set("Accept","application/json");if c.apiKey!=""{req.Header.Set("Authorization","Bearer "+c.apiKey)};if body!=nil{req.Header.Set("Content-Type","application/json")}
  res,e:=c.http.Do(req);if e!=nil{return nil,fmt.Errorf("local Ollama request: %w",e)};defer res.Body.Close()
- if res.StatusCode!=200{return nil,fmt.Errorf("Ollama HTTP %d",res.StatusCode)}
+ if res.StatusCode!=200{return nil,&localEngineHTTPError{status:res.StatusCode}}
  raw,e:=io.ReadAll(io.LimitReader(res.Body,maxReply+1));if e!=nil{return nil,e}
  v,e:=strictValue(raw,maxReply);if e!=nil{return nil,e}
  out,ok:=v.(map[string]any);if !ok{return nil,errors.New("invalid Ollama response")};return out,nil
@@ -148,19 +149,48 @@ func(c *Client)Models(ctx context.Context)([]string,error){
 }
 
 const formatJSON = `{"type":"object","additionalProperties":false,"required":["schema","steps"],"properties":{"schema":{"const":"nexus-audit-plan-v1"},"steps":{"type":"array","minItems":0,"maxItems":3,"items":{"oneOf":[{"type":"object","additionalProperties":false,"required":["tool"],"properties":{"tool":{"enum":["duplicates","integrity"]}}},{"type":"object","additionalProperties":false,"required":["tool","query","caseSensitive"],"properties":{"tool":{"const":"search"},"query":{"type":"string","minLength":1,"maxLength":160},"caseSensitive":{"type":"boolean"}}}]}}}}`
-const systemPrompt="Translate the user's task into a NEXUS read-only audit plan. Use duplicates for exact duplicate detection, integrity for SHA-256 manifest generation, search for literal text search. Include only explicitly requested operations. For unsupported, destructive, ambiguous or mixed supported/unsupported requests, return empty steps. Never invent a search phrase or add paths, commands or tools. Search is case-insensitive unless explicitly requested. Return JSON only. Do not execute anything. Schema: "+formatJSON
+const systemPrompt="Translate the user's task into a NEXUS read-only audit plan. Use duplicates for exact duplicate detection, integrity for SHA-256 manifest generation, search for literal text search. Include only explicitly requested operations. For unsupported, destructive, ambiguous or mixed supported/unsupported requests, return empty steps. Copy the entire literal search phrase verbatim from the task, excluding its surrounding quotation marks. Never invent a search phrase or add paths, commands or tools. Search is case-insensitive unless explicitly requested. Return JSON only. Do not execute anything. Schema: "+formatJSON
+// Recognize only simple, whole-task quoted search commands. More complex tasks
+// retain ordinary substring grounding, rather than guessing which quotation is meant.
+var quotedSearch = regexp.MustCompile(`(?i)^[ \t]*(?:найди(?:[ \t]+(?:буквальную[ \t]+фразу|буквальный[ \t]+текст|фразу|слово|текст))?|find|search(?:[ \t]+(?:for(?:[ \t]+the[ \t]+literal[ \t]+phrase)?|literally(?:[ \t]+for)?))?)[ \t]+(?:«([^«»\r\n]+)»|“([^“”\r\n]+)”|"([^"\r\n]+)"|'([^'\r\n]+)'|‘([^‘’\r\n]+)’)(?:[ \t]+(?:(с[ \t]+уч[её]том[ \t]+регистра|with[ \t]+case[ \t]+sensitivity|case-sensitive)|без[ \t]+уч[её]та[ \t]+регистра|case-insensitive))?[ \t]*[.!?]?[ \t]*$`)
+// Enforce exact intent only where the complete command matches a narrow grammar.
+func validateTaskPlan(task string,plan Plan)error{
+ if match:=quotedSearch.FindStringSubmatch(task);match!=nil{
+  phrase:=""
+  for _,value:=range match[1:6]{if value!=""{phrase=value;break}}
+  if len(plan.Steps)!=1||plan.Steps[0].Tool!="search"||plan.Steps[0].Query!=phrase{
+   return errors.New("search phrase must appear verbatim in the task and be the only requested operation")
+  }
+  if plan.Steps[0].CaseSensitive!=(match[6]!=""){return errors.New("search case sensitivity does not match the task")}
+ }
+ for _,step:=range plan.Steps{
+  if step.Tool=="search"&&!strings.Contains(task,step.Query){return errors.New("search phrase must appear verbatim in the task")}
+ }
+ return nil
+}
+const repairPrompt="The previous reply did not satisfy the plan schema or literal search grounding. Try once more using only the original task. Copy the complete search text exactly, excluding surrounding quotation marks. Match the requested case sensitivity and do not add unrequested steps. Return an empty steps array if the task is unsupported or ambiguous. Return only the required JSON."
 func(c *Client)Generate(ctx context.Context,model,task string)(Plan,error){
  if !validName(model)||!utf8.ValidString(task)||jsTrim(task)==""||len(task)>MaxTask||strings.ContainsRune(task,0){return Plan{},errors.New("invalid model or task")}
  names,e:=c.Models(ctx);if e!=nil{return Plan{},e}
  found:=false;for _,name:=range names{if name==model{found=true;break}}
  if !found{return Plan{},errors.New("model not installed locally or marked remote")}
- body:=map[string]any{"model":model,"stream":false,"format":json.RawMessage(formatJSON),
-  "messages":[]map[string]string{{"role":"system","content":systemPrompt},{"role":"user","content":task}},
-  "options":map[string]any{"temperature":0,"num_predict":1024}}
- r,e:=c.request(ctx,"POST","/api/chat",body);if e!=nil{return Plan{},e}
- if r["done"]!=true||(r["done_reason"]!=nil&&r["done_reason"]!="stop"){return Plan{},errors.New("incomplete model response")}
- m,ok:=r["message"].(map[string]any);if !ok||m["role"]!="assistant"{return Plan{},errors.New("invalid model message")}
- if calls,exists:=m["tool_calls"];exists&&calls!=nil{a,ok:=calls.([]any);if !ok||len(a)!=0{return Plan{},errors.New("unexpected tool calls")}}
- text,ok:=m["content"].(string);if !ok{return Plan{},errors.New("missing plan text")}
- return ParsePlan([]byte(text))
+ // The initial inference and its optional repair share one timeout budget.
+ ctx,cancel:=context.WithTimeout(ctx,c.http.Timeout);defer cancel()
+ for attempt:=0;attempt<2;attempt++{
+  prompt:=systemPrompt;if attempt==1{prompt+=" "+repairPrompt}
+  body:=map[string]any{"model":model,"stream":false,"format":json.RawMessage(formatJSON),
+   "messages":[]map[string]string{{"role":"system","content":prompt},{"role":"user","content":task}},
+   "options":map[string]any{"temperature":0,"num_predict":1024}}
+  r,e:=c.request(ctx,"POST","/api/chat",body);if e!=nil{return Plan{},e}
+  if r["done"]!=true||(r["done_reason"]!=nil&&r["done_reason"]!="stop"){return Plan{},errors.New("incomplete model response")}
+  m,ok:=r["message"].(map[string]any);if !ok||m["role"]!="assistant"{return Plan{},errors.New("invalid model message")}
+  if calls,exists:=m["tool_calls"];exists&&calls!=nil{a,ok:=calls.([]any);if !ok||len(a)!=0{return Plan{},errors.New("unexpected tool calls")}}
+  text,ok:=m["content"].(string);if !ok{return Plan{},errors.New("missing plan text")}
+  plan,err:=ParsePlan([]byte(text))
+  if errors.Is(err,ErrUnsupported){return Plan{},err}
+  if err==nil{err=validateTaskPlan(task,plan)}
+  if err==nil{return plan,nil}
+  if attempt==1||ctx.Err()!=nil{return Plan{},err}
+ }
+ return Plan{},errors.New("invalid audit plan")
 }

@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import ollama_plan as planner
+from planner_quality import CASES, corpus_digest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -22,9 +23,9 @@ from portal.bundle import bundle
 MAX_BODY = 16 * 1024
 PANEL = """<div class="panel-title"><h3>Локальный ИИ-планировщик</h3></div>
 <p class="help">Только текст задачи отправляется локальной модели. Файлы не передаются. План не запускается автоматически.</p>
-<div class="row"><label>Локальная модель<select id="localPlannerModel"><option value="">Выберите модель</option></select></label><button id="localPlannerRefresh" class="secondary">Обновить список</button></div><p id="localPlannerModelsStatus" role="status"></p><details id="localPlannerDiagnostics"><summary>Совместимость и оборудование</summary><p id="localPlannerSystemStatus" role="status">Проверка оборудования…</p><p id="localPlannerRuntimeStatus" role="status">Проверка загруженных моделей Ollama…</p><p id="localPlannerModelFit" role="status">Выберите модель для оценки.</p><p class="help">Оценка RAM по размеру файла ориентировочная. NVIDIA VRAM читается через nvidia-smi; Linux может сообщать доступные метрики AMD/Intel через DRM sysfs. Windows D3DKMT может сообщить объём выделенной видеопамяти адаптера, но не текущую занятость. Фактическое выделение VRAM и контекст загруженных моделей доступны через Ollama. Отсутствие телеметрии не означает отсутствие GPU.</p></details><div class="row"><button id="localPlannerBenchmark" class="secondary" disabled>Измерить скорость</button></div><p id="localPlannerBenchmarkStatus" role="status">По нажатию отправляется только фиксированный запрос — не ваша задача и не файлы. Генерация ограничена 96 токенами; возможна временная нагрузка на ПК.</p><p id="localPlannerBenchmarkHistory" role="status">Измерения моделей появятся здесь после тестирования.</p><label>Задача для ИИ<textarea id="localPlannerTask" maxlength="8192" placeholder="Например: найди дубликаты и слово договор"></textarea></label>
+<div class="row"><label>Локальная модель<select id="localPlannerModel"><option value="">Выберите модель</option></select></label><button id="localPlannerRefresh" class="secondary">Обновить список</button></div><p id="localPlannerModelsStatus" role="status"></p><details id="localPlannerSetup"><summary>Нет моделей? Как начать</summary><p>1. Установите Ollama для Windows с официального сайта ollama.com/download/windows. 2. В командной строке выполните команду установки выбранной модели. 3. Вернитесь в NEXUS и нажмите «Обновить список».</p><label>Пример команды установки (выполняется вручную)<input id="localPlannerInstallCommand" readonly value="ollama pull qwen3:4b"></label><p class="help">Команда скачивает веса через Ollama; размер и скорость зависят от модели. NEXUS не запускает загрузку автоматически. Если модели уже установлены, проверьте командой ollama list.</p></details><label>Задача для ИИ<textarea id="localPlannerTask" maxlength="8192" placeholder="Например: найди дубликаты и слово договор"></textarea></label>
 <div class="row"><button id="localPlannerGenerate" disabled>Сформировать план</button><button id="localPlannerCancel" class="secondary" disabled>Отмена ожидания</button></div>
-<p id="localPlannerStatus" role="status"></p>"""
+<p id="localPlannerStatus" role="status"></p><h3>Дополнительная диагностика модели</h3><details id="localPlannerDiagnostics"><summary>Совместимость и оборудование</summary><p id="localPlannerSystemStatus" role="status">Проверка оборудования…</p><p id="localPlannerRuntimeStatus" role="status">Проверка загруженных моделей Ollama…</p><p id="localPlannerModelFit" role="status">Выберите модель для оценки.</p><p class="help">Оценка RAM по размеру файла ориентировочная. NVIDIA VRAM читается через nvidia-smi; Linux может сообщать доступные метрики AMD/Intel через DRM sysfs. Windows D3DKMT может сообщить объём выделенной видеопамяти адаптера, но не текущую занятость. Фактическое выделение VRAM и контекст загруженных моделей доступны через Ollama. Отсутствие телеметрии не означает отсутствие GPU.</p></details><div class="row"><button id="localPlannerBenchmark" class="secondary" disabled>Измерить скорость</button></div><p id="localPlannerBenchmarkStatus" role="status">По нажатию отправляется только фиксированный запрос — не ваша задача и не файлы. Генерация ограничена 96 токенами; возможна временная нагрузка на ПК.</p><p id="localPlannerBenchmarkHistory" role="status">Измерения моделей появятся здесь после тестирования.</p><details><summary>Качество ответов ИИ</summary><p class="help">18 фиксированных задач RU/EN. Проверка не читает файлы и не изменяет план. Возможна длительная нагрузка. Результат относится к выбранному имени модели, без проверки её версии.</p><div class="row"><button id="localPlannerQuality" class="secondary" disabled>Проверить качество</button></div><p id="localPlannerQualityStatus" role="status">Тест ещё не запускался.</p></details>"""
 
 def workspace_html(token):
     html = bundle()
@@ -33,7 +34,10 @@ def workspace_html(token):
     marker = '<label>Файлы<input id="auditFiles"'
     if html.count(marker) != 1:
         raise ValueError("Unexpected audit panel")
-    script = "const NEXUS_PLANNER_SESSION=" + json.dumps(token) + ";\n" + (ROOT / "portal/local_planner.js").read_text(encoding="utf-8")
+    quality = json.dumps({"cases": CASES, "corpusSha256": corpus_digest()}, ensure_ascii=True, separators=(",", ":"))
+    script = ("const NEXUS_PLANNER_SESSION=" + json.dumps(token) + ";\n"
+              + "const NEXUS_QUALITY_CORPUS=" + quality + ";\n"
+              + (ROOT / "portal/local_planner.js").read_text(encoding="utf-8"))
     if "</script" in script.lower() or "<!--" in script:
         raise ValueError("Unsafe script delimiter")
     digest = base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode("ascii")
@@ -46,12 +50,14 @@ class WorkspaceServer(ThreadingHTTPServer):
     daemon_threads = True
     block_on_close = False
 
-    def __init__(self, model, ollama_port=11434, timeout=120, *, generate=planner.generate_plan, discover=planner.list_local_models, benchmark=planner.benchmark_model, diagnose=planner.get_diagnostics):
+    def __init__(self, model, ollama_port=11434, timeout=120, *, generate=planner.generate_plan, discover=planner.list_local_models, benchmark=planner.benchmark_model, diagnose=planner.get_diagnostics, chat=planner.chat_model, pull=planner.pull_model):
         self.token = secrets.token_hex(32)
         self.model = model
         self.ollama_port = ollama_port
         self.model_timeout = timeout
         self.generate = generate
+        self.chat = chat
+        self.pull = pull
         self.discover = discover
         self.benchmark = benchmark
         self.diagnose = diagnose
@@ -88,8 +94,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         except OSError:
             pass
 
+    @staticmethod
+    def error_payload(status, message):
+        return status, json.dumps({"error":message}, ensure_ascii=False).encode("utf-8")
+
     def error(self, status, message):
-        self.reply(status, json.dumps({"error":message}, ensure_ascii=False).encode("utf-8"))
+        self.reply(*self.error_payload(status, message))
 
     def header_is(self, name, value):
         return self.headers.get_all(name) == [value]
@@ -102,7 +112,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         s = self.server
-        if not self.header_is("Host", s.host) or self.path not in (s.page_path + "plan", s.page_path + "models", s.page_path + "benchmark", s.page_path + "diagnostics"):
+        if not self.header_is("Host", s.host) or self.path not in (s.page_path + "plan", s.page_path + "models", s.page_path + "benchmark", s.page_path + "diagnostics", s.page_path + "chat", s.page_path + "pull"):
             self.error(404, "Not found")
             return
         if not self.header_is("Origin", s.origin) or not self.header_is("X-Nexus-Session", s.token):
@@ -135,7 +145,18 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 self.model_list()
                 return
             is_benchmark = self.path == s.page_path + "benchmark"
-            if is_benchmark:
+            is_chat = self.path == s.page_path + "chat"
+            is_pull = self.path == s.page_path + "pull"
+            if is_pull:
+                if type(obj) is not dict or set(obj) != {"model"} or type(obj["model"]) is not str or obj["model"] not in planner.PULL_CATALOG:
+                    raise ValueError("Invalid installation model")
+                model = obj["model"]
+            elif is_chat:
+                if type(obj) is not dict or set(obj) != {"model", "messages"} or not planner.is_local_model_name(obj["model"]):
+                    raise ValueError("Invalid chat request")
+                model = obj["model"]
+                messages = planner.validate_chat_messages(obj["messages"])
+            elif is_benchmark:
                 if type(obj) is not dict or set(obj) != {"model"}:
                     raise ValueError("Invalid benchmark request")
                 model = obj["model"]
@@ -158,22 +179,43 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             self.error(429, "Модель ещё обрабатывает предыдущий запрос.")
             return
         try:
-            if is_benchmark:
+            if is_pull:
+                s.pull(model, port=s.ollama_port)
+                result = {"model":model,"status":"installed"}
+            elif is_chat:
+                result = s.chat(messages, model, port=s.ollama_port, timeout=s.model_timeout)
+                if type(result) is not dict or not {"text", "truncated"} <= set(result) <= {"text", "truncated", "metrics"} or type(result["text"]) is not str or not result["text"].strip() or len(result["text"].encode("utf-8")) > 32768 or type(result["truncated"]) is not bool:
+                    raise ValueError("Invalid chat reply")
+                metrics = result.get("metrics")
+                # Optional telemetry must never break otherwise valid chat.
+                if type(metrics) is not dict or set(metrics) != {"promptTokens", "outputTokens", "promptMs", "generationMs"} or not all(type(metrics[k]) is int and 1 <= metrics[k] <= 1 << 20 for k in ("promptTokens", "outputTokens")) or not all(type(metrics[k]) in (int, float) and 0 <= metrics[k] <= 86400000 for k in ("promptMs", "generationMs")):
+                    result = {"text": result["text"], "truncated": result["truncated"]}
+            elif is_benchmark:
                 result = s.benchmark(model, port=s.ollama_port, timeout=s.model_timeout)
-                self.reply(200, json.dumps(result, ensure_ascii=False).encode("utf-8"))
-                return
-            plan = s.generate(task, model, port=s.ollama_port, timeout=s.model_timeout)
-            plan = planner.normalize_plan(json.dumps(plan, ensure_ascii=False))
-            self.reply(200, json.dumps({"plan":plan}, ensure_ascii=False).encode("utf-8"))
-        except planner.UnsupportedTask:
-            self.error(422, "Модель не предложила поддерживаемый план.")
-        except (ValueError, OSError):
-            if is_benchmark:
-                self.error(502, "Не удалось измерить производительность локальной модели.")
             else:
-                self.error(502, "Не удалось получить корректный план локальной модели.")
+                plan = s.generate(task, model, port=s.ollama_port, timeout=s.model_timeout)
+                plan = planner.normalize_plan(json.dumps(plan, ensure_ascii=False))
+                result = {"plan":plan}
+            status, payload = 200, json.dumps(result, ensure_ascii=False).encode("utf-8")
+        except planner.UnsupportedTask:
+            status, payload = self.error_payload(422, "Модель не предложила поддерживаемый план.")
+        except (ValueError, OSError) as exc:
+            code = 502
+            if is_pull:
+                message = "Не удалось подтвердить установку. Проверьте Ollama, интернет и свободное место."
+            elif is_chat:
+                code, message = planner.chat_failure(exc)
+            elif is_benchmark:
+                message = "Не удалось измерить производительность локальной модели."
+            else:
+                message = "Не удалось получить корректный план локальной модели."
+            status, payload = self.error_payload(code, message)
         finally:
             s.inference_slot.release()
+        # A sequential client can submit its next request as soon as the
+        # response is visible. Release only after inference and serialization,
+        # but before sending headers or body.
+        self.reply(status, payload)
 
     def model_diagnostics(self):
         s = self.server
@@ -187,11 +229,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             names = [item.get("name") for item in result.get("models", []) if isinstance(item, dict)]
             if s.model in names:
                 result["preferred"] = s.model
-            self.reply(200, json.dumps(result, ensure_ascii=False).encode("utf-8"))
+            status, payload = 200, json.dumps(result, ensure_ascii=False).encode("utf-8")
         except (ValueError, OSError):
-            self.error(503, "Не удалось получить локальную диагностику. Проверьте Ollama.")
+            status, payload = self.error_payload(503, "Не удалось получить локальную диагностику. Проверьте Ollama.")
         finally:
             s.inference_slot.release()
+        self.reply(status, payload)
 
     def model_list(self):
         s = self.server
@@ -201,11 +244,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         try:
             entries = s.discover(port=s.ollama_port, timeout=min(5, s.model_timeout))
             names = [e["name"] for e in entries]
-            self.reply(200, json.dumps({"models":names, "preferred":s.model if s.model in names else None}, ensure_ascii=False).encode("utf-8"))
+            status, payload = 200, json.dumps({"models":names, "preferred":s.model if s.model in names else None}, ensure_ascii=False).encode("utf-8")
         except (ValueError, OSError):
-            self.error(503, "Ollama недоступна. Запустите локальный сервер и обновите список.")
+            status, payload = self.error_payload(503, "Ollama недоступна. Запустите локальный сервер и обновите список.")
         finally:
             s.inference_slot.release()
+        self.reply(status, payload)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

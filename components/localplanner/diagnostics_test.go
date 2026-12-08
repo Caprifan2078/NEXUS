@@ -17,7 +17,8 @@ func TestAssessModel(t *testing.T){
   {"pressure",76,100,true,"pressure"},
   {"unknown",10,100,false,"unknown"},
   {"missing-size",0,100,true,"unknown"},
-  {"missing-memory",10,0,true,"unknown"},
+  {"exhausted-memory",10,0,true,"pressure"},
+  {"unknown-zero-memory",10,0,false,"unknown"},
   {"small-boundary",3,3,true,"pressure"},
  }
  for _,tt:=range tests{t.Run(tt.name,func(t *testing.T){if got:=assessModel(tt.size,tt.available,tt.known);got!=tt.want{t.Fatalf("got %s want %s",got,tt.want)}})}
@@ -128,4 +129,15 @@ func TestBenchmarkRejectsIncompleteSamples(t *testing.T){
   },2*time.Second)
   if _,e:=c.Benchmark(context.Background(),"qwen:local");e==nil{t.Fatal("expected invalid benchmark response")}
  })}
+}
+
+func TestInventoryMalformedSizesAndAmbiguousRuntime(t *testing.T){
+ tags:=`{"models":[{"name":"overflow:local","size":18446744073709551616},{"name":"negative:local","size":-1},{"name":"fraction:local","size":1.5},{"name":"string:local","size":"42"},{"name":"valid:local","size":42}]}`
+ ps:=`{"models":[{"name":"ambiguous:local","size_vram":42},{"name":"ambiguous:local","remote_host":"https://example.invalid"},{"name":"remote:local","remote_model":"other"},{"name":"valid:local","size_vram":0}]}`
+ c:=localClient(t,func(w http.ResponseWriter,r *http.Request){switch r.URL.Path{case "/api/tags":fmt.Fprint(w,tags);case "/api/ps":fmt.Fprint(w,ps);default:w.WriteHeader(404)}},2*time.Second)
+ models,e:=c.inventory(context.Background(),SystemInfo{MemoryKnown:true,MemoryAvailableBytes:100})
+ if e!=nil||len(models)!=5{t.Fatal(models,e)}
+ for _,m:=range models{if m.Name=="valid:local"{if m.SizeBytes!=42||m.Fit!="headroom"{t.Fatal(m)}}else if m.SizeBytes!=0||m.Fit!="unknown"{t.Fatal("malformed size reported as known",m)}}
+ running,e:=c.RunningModels(context.Background())
+ if e!=nil||len(running)!=1||running[0].Name!="valid:local"||!running[0].VRAMKnown||running[0].VRAMBytes!=0{t.Fatal(running,e)}
 }
