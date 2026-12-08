@@ -1,0 +1,38 @@
+name: Real Qwen evidence selection comparison
+on:
+  push:
+    paths:
+      - '.github/workflows/real-evidence-selection.yml'
+      - 'components/localplanner/real_evidence_selection_test.go'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: real-evidence-selection-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare-selection:
+    runs-on: windows-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: components/localplanner/go.mod
+          cache: false
+      - name: Compare exact field and complete source selection on pinned Qwen3
+        working-directory: components/localplanner
+        shell: pwsh
+        env:
+          NEXUS_REAL_EVIDENCE_SELECTION: '1'
+        run: |
+          $env:NEXUS_EVIDENCE_SELECTION_REPORT = Join-Path $env:GITHUB_WORKSPACE "nexus-evidence-selection.json"
+          go test -count=1 -v -timeout 20m -run "^Test(EvidenceSelectionResolution|StructuredExtractionValidation|RealEvidenceSelection)$" .
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: NEXUS-real-evidence-selection
+          path: nexus-evidence-selection.json
+          if-no-files-found: warn
