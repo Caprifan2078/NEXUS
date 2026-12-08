@@ -11,7 +11,7 @@ import (
 
 // A deliberately narrow adapter for a user-started, trusted loopback llama-server.
 // Reuse the bounded HTTP transport, not Ollama's discovery or request protocol.
-type LlamaClient struct { transport *Client; managedDone <-chan struct{}; managedSize uint64 }
+type LlamaClient struct { transport *Client; managedDone <-chan struct{}; managedSize uint64; managedContext int }
 var llamaAlias=regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 func NewLlamaClient(port int,timeout time.Duration)(*LlamaClient,error){
  c,e:=NewClient(port,timeout);if e!=nil{return nil,e}
@@ -69,6 +69,7 @@ func(c *LlamaClient)Chat(ctx context.Context,model string,messages []ChatMessage
  ctx,cancel:=context.WithTimeout(ctx,c.transport.http.Timeout);defer cancel()
  names,e:=c.Models(ctx);if e!=nil{return ChatReply{},e};if len(names)!=1||names[0]!=model{return ChatReply{},errors.New("local model not selected")}
  body:=map[string]any{"model":model,"messages":messages,"stream":false,"max_tokens":1024}
+ if e:=c.limitManagedChat(ctx,body);e!=nil{return ChatReply{},e}
  r,e:=c.transport.request(ctx,"POST","/v1/chat/completions",body);if e!=nil{return ChatReply{},e}
  if r["model"]!=model{return ChatReply{},errors.New("unexpected model")}
  choices,ok:=r["choices"].([]any);if !ok||len(choices)!=1{return ChatReply{},errors.New("invalid choices")}
