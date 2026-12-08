@@ -456,36 +456,23 @@
   const wanted=new Set(terms),seen=new Set(),candidates=[];
   for(const [rank,hit] of found.slice(0,20).entries()){
    const p=hit.part,d=kbDocs[p.doc],text=d.text;
-   // Bound expansion at either chunk edge. A line crossing a chunk boundary
-   // may be recovered only when the entire line fits the 1200-unit limit.
-   const before=Math.max(0,p.start-1201),after=Math.min(text.length,p.end+1201);
-   const prior=text.slice(before,p.start).lastIndexOf('\n');
-   let start=prior>=0?before+prior+1:before===0?0:p.start;
-   if(prior<0&&before>0){
-    const first=text.slice(p.start,after).indexOf('\n');
-    if(first<0)continue;
-    start=p.start+first+1;
-   }
-   for(;start<p.end;){
-    const window=text.slice(start,Math.min(text.length,start+1201));
-    const newline=window.indexOf('\n');
-    let end=newline>=0?start+newline:Math.min(text.length,start+1201);
-    if(newline<0&&end<text.length){
-     // Skip over a long line using a bounded scan of this chunk's vicinity.
-     const next=text.slice(end,after).indexOf('\n');
-     if(next<0)break;
-     start=end+next+1;continue;
+   // Read a bounded window. Ignore incomplete edge lines rather than
+   // pretending a partial record is a whole source.
+   const before=Math.max(0,p.start-1202),after=Math.min(text.length,p.end+1202),window=text.slice(before,after);
+   let offset=0,completeStart=before===0||text[before-1]==='\n';
+   while(offset<window.length){
+    const newline=window.indexOf('\n',offset),stop=newline<0?window.length:newline;
+    const start=before+offset,rawEnd=before+stop,end=rawEnd>start&&text[rawEnd-1]==='\r'?rawEnd-1:rawEnd;
+    if(completeStart&&(newline>=0||after===text.length)&&start<p.end&&end>p.start&&end>start&&end-start<=1200){
+     const key=p.doc+':'+start+':'+end;
+     if(!seen.has(key)){
+      seen.add(key);
+      const line=text.slice(start,end),matched=new Set(kbTokens(line).filter(t=>wanted.has(t))).size;
+      if(matched)candidates.push({rank,matched,source:{name:d.name,doc:p.doc+1,start:start+1,end,text:line}});
+     }
     }
-    const nextStart=end+1;
-    if(end>start&&text[end-1]==='\r')end--;
-    const key=p.doc+':'+start+':'+end;
-    if(end>p.start&&end-start<=1200&&!seen.has(key)){
-     seen.add(key);
-     const line=text.slice(start,end);
-     const matched=new Set(kbTokens(line).filter(t=>wanted.has(t))).size;
-     if(matched)candidates.push({rank,matched,source:{name:d.name,doc:p.doc+1,start:start+1,end,text:line}});
-    }
-    start=nextStart;
+    if(newline<0)break;
+    offset=newline+1;completeStart=true;
    }
   }
   candidates.sort((a,b)=>b.matched-a.matched||a.rank-b.rank||a.source.doc-b.source.doc||a.source.start-b.source.start);
