@@ -17,6 +17,7 @@ type ChatMessage struct {
 type ChatReply struct {
  Text string `json:"text"`
  Truncated bool `json:"truncated"`
+ Metrics *ChatMetrics `json:"metrics,omitempty"`
 }
 
 func validChat(messages []ChatMessage) bool {
