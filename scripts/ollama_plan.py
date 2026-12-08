@@ -49,6 +49,30 @@ class PlanError(ValueError):
 class UnsupportedTask(PlanError):
     """The model returned an explicit, structurally valid empty plan."""
 
+class EngineHTTPError(PlanError):
+    def __init__(self, status):
+        self.status = status
+        super().__init__("Ollama returned HTTP " + str(status))
+
+class EngineTimeout(PlanError):
+    pass
+
+def chat_failure(exc):
+    # Never relay exception strings or upstream bodies to the browser.
+    status = exc.status if isinstance(exc, EngineHTTPError) else None
+    retained = " Черновик остался в поле ввода."
+    if isinstance(exc, (EngineTimeout, TimeoutError)) or status in (408, 504):
+        return 504, "Модель не успела ответить. Сократите контекст или выберите более быструю модель." + retained
+    if status == 429:
+        return 429, "Локальный движок занят. Повторите запрос после завершения вычислений." + retained
+    if status == 413:
+        return 413, "Локальный движок отклонил размер запроса. Сократите текст или включите недавний контекст." + retained
+    if status in (400, 422):
+        return 502, "Локальный движок отклонил запрос. Проверьте модель и попробуйте сократить контекст." + retained
+    if status == 503:
+        return 503, "Локальный движок временно недоступен. Проверьте его состояние." + retained
+    return 502, "Не удалось получить ответ локальной модели."
+
 def unique_object(pairs):
     out = {}
     for key, value in pairs:
@@ -117,11 +141,13 @@ def local_request(method, path, body=None, *, port=11434, timeout=120):
         conn.request(method, path, body=payload, headers={"Content-Type": "application/json", "Accept": "application/json"})
         response = conn.getresponse()
         if response.status != 200:
-            raise PlanError("Ollama returned HTTP " + str(response.status))
+            raise EngineHTTPError(response.status)
         data = response.read(MAX_REPLY + 1)
         if len(data) > MAX_REPLY:
             raise PlanError("Ollama response exceeds limit")
         return strict_json(data.decode("utf-8", errors="strict"))
+    except TimeoutError as exc:
+        raise EngineTimeout("Local Ollama request timed out") from exc
     except (OSError, http.client.HTTPException, UnicodeError) as exc:
         raise PlanError("Local Ollama request failed") from exc
     finally:
@@ -682,7 +708,7 @@ def chat_model(messages, model, *, port=11434, timeout=120):
     check_local_model(model, port=port, timeout=timeout)
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        raise PlanError("Chat timeout exhausted")
+        raise EngineTimeout("Chat timeout exhausted")
     reply = local_request("POST", "/api/chat", {
         "model": model, "stream": False, "messages": messages,
         "options": {"num_predict": 1024},
