@@ -448,6 +448,49 @@
   const d=kbDocs[part.doc];
   return {name:d.name,doc:part.doc+1,start:part.start+1,end:part.end,text:part.snippet};
  }
+ // Optional exact-line extraction from the first twenty ranked fragments.
+ // Keep full original lines and exact UTF-16 spans; never cut a long line
+ // into an apparent complete record. This is lexical evidence, not an answer.
+ function kbMatchedLines(found,terms){
+  if(!terms.length)return [];
+  const wanted=new Set(terms),seen=new Set(),candidates=[];
+  for(const [rank,hit] of found.slice(0,20).entries()){
+   const p=hit.part,d=kbDocs[p.doc],text=d.text;
+   // Bound expansion at either chunk edge. A line crossing a chunk boundary
+   // may be recovered only when the entire line fits the 1200-unit limit.
+   const before=Math.max(0,p.start-1201),after=Math.min(text.length,p.end+1201);
+   const prior=text.slice(before,p.start).lastIndexOf('\n');
+   let start=prior>=0?before+prior+1:before===0?0:p.start;
+   if(prior<0&&before>0){
+    const first=text.slice(p.start,after).indexOf('\n');
+    if(first<0)continue;
+    start=p.start+first+1;
+   }
+   for(;start<p.end;){
+    const window=text.slice(start,Math.min(text.length,start+1201));
+    const newline=window.indexOf('\n');
+    let end=newline>=0?start+newline:Math.min(text.length,start+1201);
+    if(newline<0&&end<text.length){
+     // Skip over a long line using a bounded scan of this chunk's vicinity.
+     const next=text.slice(end,after).indexOf('\n');
+     if(next<0)break;
+     start=end+next+1;continue;
+    }
+    const nextStart=end+1;
+    if(end>start&&text[end-1]==='\r')end--;
+    const key=p.doc+':'+start+':'+end;
+    if(end>p.start&&end-start<=1200&&!seen.has(key)){
+     seen.add(key);
+     const line=text.slice(start,end);
+     const matched=new Set(kbTokens(line).filter(t=>wanted.has(t))).size;
+     if(matched)candidates.push({rank,matched,source:{name:d.name,doc:p.doc+1,start:start+1,end,text:line}});
+    }
+    start=nextStart;
+   }
+  }
+  candidates.sort((a,b)=>b.matched-a.matched||a.rank-b.rank||a.source.doc-b.source.doc||a.source.start-b.source.start);
+  return candidates.slice(0,3).map(x=>x.source);
+ }
  function renderKBHits(found,terms,mode='lexical'){
   kbSearchStatus.textContent=(mode==='hybrid'?'Комбинированное ранжирование. ':mode==='semantic'?'Ранжирование по смыслу. ':'')+'Найдено фрагментов: '+found.length+'. Показано: '+Math.min(20,found.length)+'.';
   const first=found.slice(0,3);
@@ -456,6 +499,15 @@
    send.textContent='Добавить первые '+first.length+' фрагмента в черновик ИИ';
    send.onclick=()=>window.dispatchEvent(new CustomEvent('nexus-knowledge-batch-draft',{detail:{query:kbQuery.value,sources:first.map(hit=>kbSource(hit.part))}}));
    kbResults.append(send);
+  }
+  if(mode!=='semantic'){
+   const lines=kbMatchedLines(found,terms);
+   if(lines.length){
+    const send=document.createElement('button');send.className='secondary kb-chat-lines';send.type='button';send.hidden=!kbAI;
+    send.textContent='Добавить строки с совпадениями ('+lines.length+')';
+    send.onclick=()=>window.dispatchEvent(new CustomEvent('nexus-knowledge-batch-draft',{detail:{query:kbQuery.value,sources:lines}}));
+    kbResults.append(send);
+   }
   }
   for(const hit of found.slice(0,20)){
    const p=hit.part,d=kbDocs[p.doc],card=document.createElement('article'),title=document.createElement('h3'),body=document.createElement('p'),meta=document.createElement('p'),send=document.createElement('button');
@@ -524,7 +576,7 @@
  window.addEventListener('nexus-knowledge-embed-ready',event=>{
   if(typeof event.detail!=='function')return;kbEmbed=event.detail;$('kbSemantic').hidden=false;kbControls();
  });
- window.addEventListener('nexus-knowledge-ai-ready',()=>{kbAI=true;for(const b of kbResults.querySelectorAll('.kb-chat,.kb-chat-batch'))b.hidden=false});
+ window.addEventListener('nexus-knowledge-ai-ready',()=>{kbAI=true;for(const b of kbResults.querySelectorAll('.kb-chat,.kb-chat-batch,.kb-chat-lines'))b.hidden=false});
  kbControls();
  let notebook={version:1,notes:[]},noteId=null,noteDirty=false,bookDirty=false,noteBusy=false,backupPending=false;
  const noteMsg=s=>$('noteStatus').textContent=s;
