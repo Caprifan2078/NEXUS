@@ -394,6 +394,8 @@ with ThreadingHTTPServer(("127.0.0.1",0),Llama) as server:
             page.locator("nav a[href='#audit']").click()
             expect(page.locator("#localPlannerGenerate")).to_be_disabled()
             expect(page.locator("#localPlannerBenchmark")).to_be_enabled()
+            expect(page.locator("#localPlannerModelFit")).to_contain_text("движком llama.cpp здесь не измеряется")
+            expect(page.locator("#localPlannerModelFit")).not_to_contain_text("Ollama")
             page.locator("#localPlannerBenchmark").click()
             expect(page.locator("#localPlannerBenchmarkStatus")).to_contain_text("120.0 токенов/с")
             expect(page.locator("#localPlannerBenchmarkStatus")).to_contain_text("загрузка модели: не измеряется")
