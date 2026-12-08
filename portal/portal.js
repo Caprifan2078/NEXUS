@@ -527,7 +527,7 @@
  kbSemanticBuild.onclick=async()=>{
   if(kbJob||kbSemanticJob||!kbEmbed||!kbIndex.length||kbIndex.length>128)return;
   if(!window.confirm('Передать все '+kbIndex.length+' фрагментов локальной модели BGE-M3 для построения индекса?'))return;
-  const controller=new AbortController();kbSemanticJob=controller;kbControls();kbVectors=null;
+  const controller=new AbortController(),previous=kbVectors;kbSemanticJob=controller;kbControls();
   const vectors=[];let digest=null;
   try{
    for(let i=0;i<kbIndex.length;){
@@ -539,11 +539,21 @@
     }
     kbSemanticStatus.textContent='Индекс: '+i+' / '+kbIndex.length+' фрагментов.';
     const result=validateVectors(await kbEmbed(batch,controller.signal),batch.length,digest);if(controller.signal.aborted)return;
-    digest=result.digest;vectors.push(...result.vectors);i+=batch.length;
+    digest=result.digest;
+    if(previous&&digest!==previous.digest)kbVectors=null;
+    vectors.push(...result.vectors);i+=batch.length;
    }
    kbVectors={digest,vectors};kbSemanticStatus.textContent='Готово: '+vectors.length+' фрагментов.';
-  }catch(e){if(!controller.signal.aborted)kbSemanticStatus.textContent='Индекс не построен: '+String(e.message||e)}
-  finally{if(controller.signal.aborted){kbVectors=null;kbSemanticStatus.textContent='Построение отменено.'}kbSemanticJob=null;kbControls()}
+  }catch(e){
+   if(!controller.signal.aborted){
+    if(e?.retryableEmbedding!==true)kbVectors=null;
+    kbSemanticStatus.textContent='Индекс не построен: '+String(e.message||e)+(kbVectors?'. Предыдущий индекс сохранён; его модель проверяется при поиске.':'');
+   }
+  }
+  finally{
+   if(controller.signal.aborted)kbSemanticStatus.textContent='Построение отменено.'+(kbVectors?' Предыдущий индекс сохранён; его модель проверяется при поиске.':'');
+   kbSemanticJob=null;kbControls()
+  }
  };
  async function searchKBSemantic(hybrid){
   if(kbJob||kbSemanticJob||!kbVectors||!kbEmbed||!kbQuery.value.trim()||kbQuery.value.length>160)return;
