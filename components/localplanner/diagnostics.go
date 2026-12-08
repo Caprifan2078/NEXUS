@@ -54,8 +54,7 @@ func(c *Client)inventory(ctx context.Context,system SystemInfo)([]ModelInfo,erro
  models:=[]ModelInfo{}
  for name,n:=range count{
   if n!=1||!allowed[name]{continue}
-  raw:=records[name];var size uint64
-  if number,ok:=raw["size"].(json.Number);ok{size,_=strconv.ParseUint(number.String(),10,64)}
+  raw:=records[name];size,_:=unsignedMetric(raw,"size")
   details,_:=raw["details"].(map[string]any)
   parameter,_:=details["parameter_size"].(string);quantization,_:=details["quantization_level"].(string)
   models=append(models,ModelInfo{Name:name,SizeBytes:size,ParameterSize:parameter,Quantization:quantization,Fit:assessModel(size,system.MemoryAvailableBytes,system.MemoryKnown)})
@@ -85,14 +84,14 @@ func(c *Client)RunningModels(ctx context.Context)([]RuntimeModelInfo,error){
  for _,v:=range entries{
   item,ok:=v.(map[string]any);if !ok{continue}
   name,ok:=item["name"].(string);if !ok||!validName(name){continue}
-  if remote(item["remote_host"])||remote(item["remote_model"]){continue}
   counts[name]++
+  if remote(item["remote_host"])||remote(item["remote_model"]){continue}
   records[name]=item
  }
  models:=make([]RuntimeModelInfo,0,len(records))
  for name,count:=range counts{
   if count!=1{continue}
-  raw:=records[name]
+  raw,ok:=records[name];if !ok{continue}
   item:=RuntimeModelInfo{Name:name}
   if value,ok:=unsignedMetric(raw,"size");ok{item.SizeBytes=value;item.SizeKnown=true}
   if value,ok:=unsignedMetric(raw,"size_vram");ok{item.VRAMBytes=value;item.VRAMKnown=true}
