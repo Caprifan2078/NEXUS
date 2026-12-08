@@ -67,7 +67,7 @@ func(c *LlamaClient)Generate(context.Context,string,string)(Plan,error){return P
 func(c *LlamaClient)Chat(ctx context.Context,model string,messages []ChatMessage)(ChatReply,error){
  if !llamaAlias.MatchString(model)||!validName(model)||!validChat(messages){return ChatReply{},errors.New("invalid chat")}
  ctx,cancel:=context.WithTimeout(ctx,c.transport.http.Timeout);defer cancel()
- names,e:=c.Models(ctx);if e!=nil||len(names)!=1||names[0]!=model{return ChatReply{},errors.New("local model not selected")}
+ names,e:=c.Models(ctx);if e!=nil{return ChatReply{},e};if len(names)!=1||names[0]!=model{return ChatReply{},errors.New("local model not selected")}
  body:=map[string]any{"model":model,"messages":messages,"stream":false,"max_tokens":1024}
  r,e:=c.transport.request(ctx,"POST","/v1/chat/completions",body);if e!=nil{return ChatReply{},e}
  if r["model"]!=model{return ChatReply{},errors.New("unexpected model")}
