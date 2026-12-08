@@ -82,5 +82,5 @@ func(c *LlamaClient)Chat(ctx context.Context,model string,messages []ChatMessage
  if m["function_call"]!=nil{return ChatReply{},errors.New("unexpected function call")}
  if calls:=m["tool_calls"];calls!=nil{a,ok:=calls.([]any);if !ok||len(a)!=0{return ChatReply{},errors.New("unexpected tool calls")}}
  text,ok:=m["content"].(string);if !ok||!validChatReply(text){return ChatReply{},errors.New("invalid text")}
- return ChatReply{Text:text,Truncated:reason=="length"},nil
+ return ChatReply{Text:text,Truncated:reason=="length",Metrics:llamaChatMetrics(r)},nil
 }
