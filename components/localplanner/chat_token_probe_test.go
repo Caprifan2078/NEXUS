@@ -3,32 +3,10 @@ package localplanner
 import (
  "context"
  "encoding/json"
- "errors"
  "net/http"
- "strconv"
  "testing"
  "time"
 )
-
-// Experimental only. The native endpoint applies the chat template and
-// tokenizes without inference. Do not silently estimate from UTF-8 bytes.
-func probeChatTokenCount(ctx context.Context,c *Client,body map[string]any)(int,error){
- r,e:=c.request(ctx,"POST","/v1/chat/completions/input_tokens",body);if e!=nil{return 0,e}
- if r["object"]!="response.input_tokens"{return 0,errors.New("invalid token count envelope")}
- return parseProbeTokenCount(r["input_tokens"])
-}
-func parseProbeTokenCount(v any)(int,error){
- number,ok:=v.(json.Number);if !ok{return 0,errors.New("missing integer token count")}
- n,e:=strconv.ParseUint(number.String(),10,32);if e!=nil||n==0||n>1<<20{return 0,errors.New("invalid token count")}
- return int(n),nil
-}
-
-// Conservative experimental output budget; leave one token of headroom.
-// No message trimming, no implicit generation, no automatic retry.
-func probeOutputBudget(input,contextSize,requested int)(int,bool){
- if input<=0||contextSize<=1||requested<=0||input>=contextSize-1{return 0,false}
- left:=contextSize-input-1;if requested<left{left=requested};return left,true
-}
 
 func TestProbeChatTokenCountHTTP(t *testing.T){
  for _,tt:=range []struct{name,raw string;status,want int}{
