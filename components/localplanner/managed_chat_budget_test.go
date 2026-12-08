@@ -69,10 +69,9 @@ func TestManagedChatBudget(t *testing.T){
   if tt.contextSize!=0{want=append(want,"/v1/chat/completions/input_tokens")}
   if tt.status==200{want=append(want,"/v1/chat/completions")}
   if !reflect.DeepEqual(routes,want){t.Fatal(routes,want)}
-  expectedBytes,_:=json.Marshal(messages)
   check:=func(body map[string]any,max int){
-   actual,_:=json.Marshal(body["messages"])
-   if len(body)!=4||body["model"]!="local-gguf"||body["stream"]!=false||body["max_tokens"]!=float64(max)||string(actual)!=string(expectedBytes){t.Fatal(body)}
+   raw,_:=json.Marshal(body["messages"]);var actual []ChatMessage
+   if e:=json.Unmarshal(raw,&actual);e!=nil||len(body)!=4||body["model"]!="local-gguf"||body["stream"]!=false||body["max_tokens"]!=float64(max)||!reflect.DeepEqual(actual,messages){t.Fatal(body,e)}
   }
   if tt.contextSize!=0{check(counted,1024)}
   if tt.status==200{check(generated,tt.max)}
@@ -84,7 +83,7 @@ func TestManagedChatBudgetDeadline(t *testing.T){
  c:=localClient(t,func(w http.ResponseWriter,r *http.Request){
   switch r.URL.Path{
   case "/v1/models":fmt.Fprint(w,`{"data":[{"id":"local-gguf"}]}`)
-  case "/v1/chat/completions/input_tokens":<-r.Context().Done()
+  case "/v1/chat/completions/input_tokens":select{case <-r.Context().Done():case <-time.After(500*time.Millisecond):}
   default:mu.Lock();generated=true;mu.Unlock();w.WriteHeader(500)
   }
  },time.Second)
