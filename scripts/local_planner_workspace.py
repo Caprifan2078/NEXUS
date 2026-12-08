@@ -184,8 +184,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = {"model":model,"status":"installed"}
             elif is_chat:
                 result = s.chat(messages, model, port=s.ollama_port, timeout=s.model_timeout)
-                if type(result) is not dict or set(result) != {"text", "truncated"} or type(result["text"]) is not str or not result["text"].strip() or len(result["text"].encode("utf-8")) > 32768 or type(result["truncated"]) is not bool:
+                if type(result) is not dict or not {"text", "truncated"} <= set(result) <= {"text", "truncated", "metrics"} or type(result["text"]) is not str or not result["text"].strip() or len(result["text"].encode("utf-8")) > 32768 or type(result["truncated"]) is not bool:
                     raise ValueError("Invalid chat reply")
+                metrics = result.get("metrics")
+                # Optional telemetry must never break otherwise valid chat.
+                if type(metrics) is not dict or set(metrics) != {"promptTokens", "outputTokens", "promptMs", "generationMs"} or not all(type(metrics[k]) is int and 1 <= metrics[k] <= 1 << 20 for k in ("promptTokens", "outputTokens")) or not all(type(metrics[k]) in (int, float) and 0 <= metrics[k] <= 86400000 for k in ("promptMs", "generationMs")):
+                    result = {"text": result["text"], "truncated": result["truncated"]}
             elif is_benchmark:
                 result = s.benchmark(model, port=s.ollama_port, timeout=s.model_timeout)
             else:
