@@ -10,7 +10,6 @@ import (
  "os"
  "os/exec"
  "path/filepath"
- "strconv"
  "strings"
  "sync"
  "time"
@@ -62,7 +61,7 @@ func managedEnvironment(env []string,key string)[]string{
  return append(out,"LLAMA_API_KEY="+key)
 }
 func managedArguments(model string,port,gpu int)[]string{
- return []string{"--model",model,"--alias",managedAlias,"--host","127.0.0.1","--port",strconv.Itoa(port),"--ctx-size","8192","--parallel","1","--n-gpu-layers",strconv.Itoa(gpu),"--no-webui"}
+ return managedArgumentsWithContext(model,port,gpu,managedContextTokens)
 }
 // Reject a server that accepts unauthenticated inference before sending private text.
 func managedAuthRequired(ctx context.Context,c *Client)bool{
@@ -72,7 +71,10 @@ func managedAuthRequired(ctx context.Context,c *Client)bool{
  return r.StatusCode==http.StatusUnauthorized||r.StatusCode==http.StatusForbidden
 }
 func StartManagedLlama(parent context.Context,executable,model string,gpu int,requestTimeout time.Duration)(*ManagedLlama,error){
- if gpu<0||gpu>999||parent.Err()!=nil{return nil,errors.New("invalid managed engine settings")}
+ return startManagedLlamaWithContext(parent,executable,model,gpu,requestTimeout,managedContextTokens)
+}
+func startManagedLlamaWithContext(parent context.Context,executable,model string,gpu int,requestTimeout time.Duration,contextTokens int)(*ManagedLlama,error){
+ if !validManagedContext(contextTokens)||gpu<0||gpu>999||parent.Err()!=nil{return nil,errors.New("invalid managed engine settings")}
  info,e:=InspectManagedGGUF(executable,model);if e!=nil{return nil,e}
  exe,gguf:=info.Executable,info.Model
  listener,e:=net.Listen("tcp4","127.0.0.1:0");if e!=nil{return nil,e}
@@ -83,7 +85,7 @@ func StartManagedLlama(parent context.Context,executable,model string,gpu int,re
  client,e:=NewLlamaClient(port,requestTimeout);if e!=nil{return nil,e}
  client.transport.apiKey=key
  client.managedSize=uint64(info.SizeBytes)
- cmd:=exec.Command(exe,managedArguments(gguf,port,gpu)...)
+ cmd:=exec.Command(exe,managedArgumentsWithContext(gguf,port,gpu,contextTokens)...)
  cmd.Dir=filepath.Dir(exe);cmd.Env=managedEnvironment(os.Environ(),key)
  // Do not leak model paths or key into the workspace's URL output or logs.
  if e=cmd.Start();e!=nil{return nil,errors.New("could not launch llama-server")}
