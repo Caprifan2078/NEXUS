@@ -292,6 +292,36 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(result["runtimeModels"], [])
         self.assertTrue(result["runtimeNote"])
 
+    def test_chat_phase_metrics_from_real_loopback(self):
+        messages = [{"role":"user","content":"fixture"}]
+        metrics = {"prompt_eval_count":42,"eval_count":9,
+                   "prompt_eval_duration":1250000000,"eval_duration":40000000}
+        base = {"done":True,"done_reason":"stop",
+                "message":{"role":"assistant","content":"ok"}}
+        cases = [
+            ({}, {"promptTokens":42,"outputTokens":9,"promptMs":1250.0,"generationMs":40.0}),
+            ({"prompt_eval_duration":0}, {"promptTokens":42,"outputTokens":9,"promptMs":0.0,"generationMs":40.0}),
+            ({"eval_duration":None}, None),
+            ({"eval_duration":-1}, None),
+            ({"eval_duration":1.5}, None),
+            ({"eval_duration":1 << 64}, None),
+            ({"eval_duration":86400000000001}, None),
+            ({"eval_count":0}, None),
+            ({"prompt_eval_count":1048577}, None),
+            ({"prompt_eval_count":"42"}, None),
+            ({"prompt_eval_duration":False}, None),
+        ]
+        for changes, expected in cases:
+            with self.subTest(changes=changes):
+                self.calls.clear()
+                self.reply = {**base, **metrics, **changes}
+                actual = p.chat_model(messages, MODEL, port=self.server.server_port, timeout=2)
+                want = {"text":"ok","truncated":False}
+                if expected is not None:
+                    want["metrics"] = expected
+                self.assertEqual(actual, want)
+                self.assertEqual([x[0] for x in self.calls],["/api/tags","/api/chat"])
+
     def test_benchmark_metrics_and_request_are_bounded(self):
         self.reply = {
             "done": True,
