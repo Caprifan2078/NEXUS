@@ -237,5 +237,24 @@ class WorkspaceTests(unittest.TestCase):
             self.assertIn("не успела",message)
             self.assertNotIn("private",message)
 
+    def test_chat_optional_phase_telemetry(self):
+        headers={"Origin":self.server.origin,"X-Nexus-Session":self.server.token,"Content-Type":"application/json"}
+        body=b'{"model":"mock:local","messages":[{"role":"user","content":"fixture"}]}'
+        base={"text":"ok","truncated":False}
+        valid={"promptTokens":42,"outputTokens":9,"promptMs":1250.0,"generationMs":40.0}
+        for metrics,expected in [(valid,{**base,"metrics":valid}),
+            (None,base), ([],base), ({**valid,"promptTokens":True},base),
+            ({**valid,"outputTokens":0},base), ({**valid,"promptMs":float("nan")},base),
+            ({**valid,"generationMs":float("inf")},base), ({**valid,"promptMs":-1},base),
+            ({**valid,"outputTokens":1048577},base), ({**valid,"secret":"private"},base)]:
+            with self.subTest(metrics=metrics):
+                self.server.chat=lambda *a, **kw: {**base,"metrics":metrics}
+                code,_,data=self.request("POST",self.server.page_path+"chat",body,headers)
+                self.assertEqual(code,200)
+                self.assertEqual(json.loads(data),expected)
+        self.server.chat=lambda *a,**kw:{**base,"unexpected":"private"}
+        self.assertEqual(self.request("POST",self.server.page_path+"chat",body,headers)[0],502)
+
+
 if __name__=="__main__":
     unittest.main()
