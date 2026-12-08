@@ -255,6 +255,8 @@ jobs:
         run: node portal/knowledge_index.test.cjs
       - name: Test knowledge source transfer and unchanged index
         run: node portal/knowledge_transfer.test.cjs
+      - name: Test atomic semantic index rebuild and model identity
+        run: node portal/knowledge_rebuild.test.cjs
       - name: Test retrieval prompt coverage and provenance
         run: node portal/retrieval_quality.test.cjs
       - name: Test matched-line retrieval and held-out prompt bounds
