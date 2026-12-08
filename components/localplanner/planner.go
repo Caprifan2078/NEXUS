@@ -134,7 +134,7 @@ func(c *Client)request(ctx context.Context,method,path string,body any)(map[stri
  req,e:=http.NewRequestWithContext(ctx,method,c.base+path,reader);if e!=nil{return nil,e}
  req.Header.Set("Accept","application/json");if c.apiKey!=""{req.Header.Set("Authorization","Bearer "+c.apiKey)};if body!=nil{req.Header.Set("Content-Type","application/json")}
  res,e:=c.http.Do(req);if e!=nil{return nil,fmt.Errorf("local Ollama request: %w",e)};defer res.Body.Close()
- if res.StatusCode!=200{return nil,fmt.Errorf("Ollama HTTP %d",res.StatusCode)}
+ if res.StatusCode!=200{return nil,&localEngineHTTPError{status:res.StatusCode}}
  raw,e:=io.ReadAll(io.LimitReader(res.Body,maxReply+1));if e!=nil{return nil,e}
  v,e:=strictValue(raw,maxReply);if e!=nil{return nil,e}
  out,ok:=v.(map[string]any);if !ok{return nil,errors.New("invalid Ollama response")};return out,nil
