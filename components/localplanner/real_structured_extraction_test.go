@@ -129,10 +129,20 @@ type extractionResult struct{
 }
 func extractionCompletion(ctx context.Context,client *LlamaClient,id,mode string,c extractionCase)extractionResult{
  result:=extractionResult{Model:id,Case:c.ID,Mode:mode,FieldTotal:len(c.Expected)}
- fail:=func(message string)extractionResult{result.Failure=message;return result}
  body:=map[string]any{"model":"local-gguf","messages":[]ChatMessage{{Role:"user",Content:extractionPrompt(c)}},"stream":false,"max_tokens":160,"temperature":0,"seed":42,"cache_prompt":false}
  if id=="qwen3-4b"{body["reasoning_effort"]="none"}
  if mode=="schema"{body["response_format"]=extractionSchema(c)}
+ result=runExtractionRequest(ctx,client,body,result)
+ if result.Failure!=""{return result}
+ if result.FinishReason=="stop"{
+  fields,shape,grounded:=parseExtraction(result.Answer,c);result.Shape=shape;result.Grounded=grounded
+  if shape{for k,want:=range c.Expected{if fields[k]==want{result.FieldCorrect++}}}
+  result.Correct=shape&&grounded&&result.FieldCorrect==result.FieldTotal
+ }
+ return result
+}
+func runExtractionRequest(ctx context.Context,client *LlamaClient,body map[string]any,result extractionResult)extractionResult{
+ fail:=func(message string)extractionResult{result.Failure=message;return result}
  countCtx,stop:=context.WithTimeout(ctx,2*time.Second)
  count,e:=probeChatTokenCount(countCtx,client.transport,body);stop()
  if e!=nil{return fail("token count unavailable")};result.InputTokens=count
@@ -148,13 +158,9 @@ func extractionCompletion(ctx context.Context,client *LlamaClient,id,mode string
  if result.FinishReason=="stop"&&!validChatReply(result.Answer){return fail("invalid completed answer")}
  result.Metrics=llamaChatMetrics(reply)
  if result.Metrics==nil||result.Metrics.PromptTokens!=count||result.Metrics.CachedTokens==nil||*result.Metrics.CachedTokens!=0{return fail("missing or inconsistent cold phase telemetry")}
- if result.FinishReason=="stop"{
-  fields,shape,grounded:=parseExtraction(result.Answer,c);result.Shape=shape;result.Grounded=grounded
-  if shape{for k,want:=range c.Expected{if fields[k]==want{result.FieldCorrect++}}}
-  result.Correct=shape&&grounded&&result.FieldCorrect==result.FieldTotal
- }
  return result
 }
+
 func TestRealStructuredExtraction(t *testing.T){
  if os.Getenv("NEXUS_REAL_STRUCTURED_EXTRACTION")!="1"{t.Skip("real structured extraction experiment not requested")}
  if runtime.GOOS!="windows"||runtime.GOARCH!="amd64"{t.Fatal("Windows amd64 required")}
