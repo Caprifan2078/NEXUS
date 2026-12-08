@@ -27,7 +27,7 @@ func SystemContext(ctx context.Context) SystemInfo {
 	gpus, gpuStatus, gpuNote := detectGPUs(ctx)
 	memoryNote := ""
 	if runtime.GOOS == "linux" {
-		memoryNote = "RAM: оценка учитывает видимые лимиты cgroup v2 и начисленный файловый кэш; скрытые ограничения и cgroup v1 не измеряются."
+		memoryNote = "RAM: оценка учитывает видимые лимиты cgroup v2 процесса NEXUS. Файловый кэш входит в использованную память. Скрытые ограничения и cgroup v1 не измеряются; отдельный Ollama может иметь другие лимиты."
 	}
 	return SystemInfo{
 		OS: runtime.GOOS, Arch: runtime.GOARCH, CPUThreads: runtime.NumCPU(),
