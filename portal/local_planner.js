@@ -660,7 +660,7 @@
  }
  window.addEventListener('nexus-knowledge-draft',event=>insertKnowledgeDraft(event.detail.query,[event.detail]));
  window.addEventListener('nexus-knowledge-batch-draft',event=>{
-  const d=event.detail;if(d&&Array.isArray(d.sources)&&d.sources.length>=2&&d.sources.length<=3)insertKnowledgeDraft(d.query,d.sources);
+  const d=event.detail;if(d&&Array.isArray(d.sources)&&d.sources.length>=1&&d.sources.length<=3)insertKnowledgeDraft(d.query,d.sources);
  });
  window.dispatchEvent(new Event('nexus-knowledge-ai-ready'));
  async function enableSemanticSearch(){
