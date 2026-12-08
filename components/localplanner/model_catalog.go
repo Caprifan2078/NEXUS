@@ -46,6 +46,7 @@ func CatalogModels()[]CatalogModel{
    }
    item.MemoryNote+=" Это не гарантия запуска."
   }
+  item.MemoryNote+=catalogEvidenceNote(entry.ID,entry.digest,PinnedLlamaVersion,available,known)
   out=append(out,item)
  }
  return out
