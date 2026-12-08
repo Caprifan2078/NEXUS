@@ -444,14 +444,25 @@
   }
   return [...hits.values()].sort((a,b)=>b.score-a.score||(a.lexicalRank??Infinity)-(b.lexicalRank??Infinity)||a.part.doc-b.part.doc||a.part.start-b.part.start);
  }
+ function kbSource(part){
+  const d=kbDocs[part.doc];
+  return {name:d.name,doc:part.doc+1,start:part.start+1,end:part.end,text:part.snippet};
+ }
  function renderKBHits(found,terms,mode='lexical'){
   kbSearchStatus.textContent=(mode==='hybrid'?'Комбинированное ранжирование. ':mode==='semantic'?'Ранжирование по смыслу. ':'')+'Найдено фрагментов: '+found.length+'. Показано: '+Math.min(20,found.length)+'.';
+  const first=found.slice(0,3);
+  if(first.length>=2){
+   const send=document.createElement('button');send.className='secondary kb-chat-batch';send.type='button';send.hidden=!kbAI;
+   send.textContent='Добавить первые '+first.length+' фрагмента в черновик ИИ';
+   send.onclick=()=>window.dispatchEvent(new CustomEvent('nexus-knowledge-batch-draft',{detail:{query:kbQuery.value,sources:first.map(hit=>kbSource(hit.part))}}));
+   kbResults.append(send);
+  }
   for(const hit of found.slice(0,20)){
    const p=hit.part,d=kbDocs[p.doc],card=document.createElement('article'),title=document.createElement('h3'),body=document.createElement('p'),meta=document.createElement('p'),send=document.createElement('button');
    title.textContent=(p.doc+1)+'. '+d.name;meta.className='help';meta.textContent='Позиции UTF-16 '+(p.start+1)+'–'+p.end+(mode==='hybrid'?' · ранг по словам: '+(hit.lexicalRank??'—')+' · ранг по смыслу: '+(hit.semanticRank??'—'):mode==='semantic'?' · близость '+hit.score.toFixed(3):' · слов запроса: '+hit.matched+'/'+terms.length);
    body.textContent=p.snippet;body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';
    send.className='secondary kb-chat';send.type='button';send.textContent='Добавить в черновик ИИ';send.hidden=!kbAI;
-   send.onclick=()=>window.dispatchEvent(new CustomEvent('nexus-knowledge-draft',{detail:{query:kbQuery.value,name:d.name,doc:p.doc+1,start:p.start+1,end:p.end,text:p.snippet}}));
+   send.onclick=()=>window.dispatchEvent(new CustomEvent('nexus-knowledge-draft',{detail:{query:kbQuery.value,...kbSource(p)}}));
    card.append(title,meta,body,send);kbResults.append(card);
   }
  };
@@ -513,7 +524,7 @@
  window.addEventListener('nexus-knowledge-embed-ready',event=>{
   if(typeof event.detail!=='function')return;kbEmbed=event.detail;$('kbSemantic').hidden=false;kbControls();
  });
- window.addEventListener('nexus-knowledge-ai-ready',()=>{kbAI=true;for(const b of kbResults.querySelectorAll('.kb-chat'))b.hidden=false});
+ window.addEventListener('nexus-knowledge-ai-ready',()=>{kbAI=true;for(const b of kbResults.querySelectorAll('.kb-chat,.kb-chat-batch'))b.hidden=false});
  kbControls();
  let notebook={version:1,notes:[]},noteId=null,noteDirty=false,bookDirty=false,noteBusy=false,backupPending=false;
  const noteMsg=s=>$('noteStatus').textContent=s;
