@@ -491,10 +491,18 @@
    const lines=kbMatchedLines(found,terms);
    const identical=lines.length===first.length&&lines.every((line,i)=>line.doc===first[i].part.doc+1&&line.start===first[i].part.start+1&&line.end===first[i].part.end);
    if(lines.length&&!identical){
+    const details=document.createElement('details'),summary=document.createElement('summary'),note=document.createElement('p'),list=document.createElement('ol');
+    details.className='kb-matched-lines';summary.textContent='Строки с совпадениями ('+lines.length+')';note.className='help';
+    note.textContent='Отбор из первых 20 найденных фрагментов. Это исходные записи, а не готовый ответ; совпадения могут быть неполными.';
+    for(const line of lines){
+     const item=document.createElement('li'),meta=document.createElement('p'),body=document.createElement('p');
+     meta.className='help';meta.textContent='Источник №'+line.doc+': '+line.name+'; позиции UTF-16 '+line.start+'–'+line.end;
+     body.textContent=line.text;body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';item.append(meta,body);list.append(item);
+    }
     const send=document.createElement('button');send.className='secondary kb-chat-lines';send.type='button';send.hidden=!kbAI;
     send.textContent='Добавить строки с совпадениями ('+lines.length+')';
     send.onclick=()=>window.dispatchEvent(new CustomEvent('nexus-knowledge-batch-draft',{detail:{query:kbQuery.value,sources:lines}}));
-    kbResults.append(send);
+    details.append(summary,note,list,send);kbResults.append(details);
    }
   }
   for(const hit of found.slice(0,20)){
