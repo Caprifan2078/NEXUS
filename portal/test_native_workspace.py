@@ -305,6 +305,39 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             assert len(embed_calls)==2
             assert embed_calls[0]["input"]==["машина","яблоко"]
             assert embed_calls[1]["input"]==["автомобиль"]
+            # Importing only exact duplicates must retain the real vector
+            # index and visible search results, with no additional embeddings.
+            page.locator("#kbImport").click()
+            expect(page.locator("#kbStatus")).to_contain_text("Индексы сохранены")
+            expect(page.locator("#kbStatus")).to_contain_text("точных повторов: 2")
+            expect(page.locator("#kbSemanticStatus")).to_contain_text("Готово: 2 фрагментов.")
+            expect(page.locator("#kbSemanticSearch")).to_be_enabled()
+            expect(page.locator("#kbResults article")).to_have_count(2)
+            assert len(embed_calls)==2
+            # Transfer two ranked sources into a draft, not an inference call.
+            before_chat=len(chat_calls)
+            page.locator("#kbResults .kb-chat-batch").click() if not page.locator("#chatInput").input_value() else None
+            if page.locator("#chat").is_visible():
+                draft=page.locator("#chatInput").input_value()
+                assert "Источник №1: travel.txt" in draft and "Источник №2: food.txt" in draft
+                assert "машина" in draft and "яблоко" in draft
+                assert draft.count("Вопрос:")==1
+                assert len(chat_calls)==before_chat
+                page.locator("#chatInput").fill("")
+                page.locator("nav a[href='#knowledge']").click()
+            else:
+                # The earlier chat may hold a draft; explicitly approve append.
+                original=page.locator("#chatInput").input_value()
+                page.once("dialog",lambda d:d.accept())
+                page.locator("#kbResults .kb-chat-batch").click()
+                expect(page.locator("#chat")).to_be_visible()
+                draft=page.locator("#chatInput").input_value()
+                assert draft.startswith(original+"\\n\\n".replace("\\n","\n"))
+                assert "Источник №1: travel.txt" in draft and "Источник №2: food.txt" in draft
+                assert len(chat_calls)==before_chat
+                page.locator("#chatInput").fill(original)
+                page.locator("nav a[href='#knowledge']").click()
+
             page.locator("#kbQuery").fill("яблоко автомобиль")
             page.locator("#kbHybridSearch").click()
             expect(page.locator("#kbSearchStatus")).to_contain_text("Комбинированное ранжирование")
