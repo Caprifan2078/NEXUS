@@ -186,5 +186,56 @@ class WorkspaceTests(unittest.TestCase):
                 finish.set()
         self.assertEqual(calls,[200,200])
 
+    def test_chat_upstream_status_and_recovery(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        status = 200
+        class Engine(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+            def do_GET(self):
+                payload = b'{"models":[{"name":"mock:local"}]}'
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                if status != 200:
+                    self.send_error(status, "private upstream diagnostic")
+                    return
+                payload = b'{"done":true,"done_reason":"stop","message":{"role":"assistant","content":"ok"}}'
+                self.send_response(200)
+                self.send_header("Content-Length",str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+        with ThreadingHTTPServer(("127.0.0.1",0),Engine) as engine:
+            thread = threading.Thread(target=engine.serve_forever, kwargs={"poll_interval":0.01}, daemon=True)
+            thread.start()
+            self.server.ollama_port = engine.server_port
+            headers={"Origin":self.server.origin,"X-Nexus-Session":self.server.token,"Content-Type":"application/json"}
+            body=b'{"model":"mock:local","messages":[{"role":"user","content":"private draft"}]}'
+            try:
+                for status,want,hint in [(400,502,"отклонил запрос"),(408,504,"не успела"),(413,413,"размер запроса"),(429,429,"занят"),(503,503,"временно недоступен"),(504,504,"не успела"),(500,502,"Не удалось")]:
+                    code,_,data=self.request("POST",self.server.page_path+"chat",body,headers)
+                    self.assertEqual(code,want)
+                    self.assertIn(hint,json.loads(data)["error"])
+                    self.assertNotIn(b"private",data)
+                    self.assertTrue(self.server.inference_slot.acquire(blocking=False))
+                    self.server.inference_slot.release()
+                status=200
+                code,_,data=self.request("POST",self.server.page_path+"chat",body,headers)
+                self.assertEqual(code,200)
+                self.assertEqual(json.loads(data),{"text":"ok","truncated":False})
+            finally:
+                engine.shutdown()
+                thread.join(timeout=2)
+
+    def test_chat_timeout_classification(self):
+        for exc in (TimeoutError("private"),p.EngineTimeout("private")):
+            code,message=p.chat_failure(exc)
+            self.assertEqual(code,504)
+            self.assertIn("не успела",message)
+            self.assertNotIn("private",message)
+
 if __name__=="__main__":
     unittest.main()
