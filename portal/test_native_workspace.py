@@ -119,6 +119,8 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             expect(page.locator("#audit")).to_be_visible()
             expect(page.locator("#localPlannerModelsStatus")).to_contain_text("Доступно локальных моделей: 1")
             expect(page.locator("#localPlannerSystemStatus")).to_contain_text("потоков CPU")
+            if sys.platform.startswith("linux"):
+                expect(page.locator("#localPlannerSystemStatus")).to_contain_text("видимые лимиты cgroup v2")
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("mock:local")
             expect(page.locator("#localPlannerRuntimeStatus")).to_contain_text("VRAM")
             expect(page.locator("#localPlannerGenerate")).to_be_disabled()
