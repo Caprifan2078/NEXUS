@@ -316,28 +316,21 @@ with ThreadingHTTPServer(("127.0.0.1",0),Ollama) as server:
             assert len(embed_calls)==2
             # Transfer two ranked sources into a draft, not an inference call.
             before_chat=len(chat_calls)
-            page.locator("#kbResults .kb-chat-batch").click() if not page.locator("#chatInput").input_value() else None
-            if page.locator("#chat").is_visible():
-                draft=page.locator("#chatInput").input_value()
-                assert "Источник №1: travel.txt" in draft and "Источник №2: food.txt" in draft
-                assert "машина" in draft and "яблоко" in draft
-                assert draft.count("Вопрос:")==1
-                assert len(chat_calls)==before_chat
-                page.locator("#chatInput").fill("")
-                page.locator("nav a[href='#knowledge']").click()
-            else:
-                # The earlier chat may hold a draft; explicitly approve append.
-                original=page.locator("#chatInput").input_value()
+            original=page.locator("#chatInput").input_value()
+            if original:
                 page.once("dialog",lambda d:d.accept())
-                page.locator("#kbResults .kb-chat-batch").click()
-                expect(page.locator("#chat")).to_be_visible()
-                draft=page.locator("#chatInput").input_value()
-                assert draft.startswith(original+"\\n\\n".replace("\\n","\n"))
-                assert "Источник №1: travel.txt" in draft and "Источник №2: food.txt" in draft
-                assert len(chat_calls)==before_chat
-                page.locator("#chatInput").fill(original)
-                page.locator("nav a[href='#knowledge']").click()
-
+            page.locator("#kbResults .kb-chat-batch").click()
+            expect(page.locator("#chat")).to_be_visible()
+            draft=page.locator("#chatInput").input_value()
+            excerpt=draft[len(original)+2:] if original else draft
+            if original:
+                assert draft.startswith(original+"\n\n")
+            assert "Источник №1: travel.txt" in excerpt and "Источник №2: food.txt" in excerpt
+            assert "машина" in excerpt and "яблоко" in excerpt
+            assert excerpt.count("Вопрос:")==1
+            assert len(chat_calls)==before_chat
+            page.locator("#chatInput").fill(original)
+            page.locator("nav a[href='#knowledge']").click()
             page.locator("#kbQuery").fill("яблоко автомобиль")
             page.locator("#kbHybridSearch").click()
             expect(page.locator("#kbSearchStatus")).to_contain_text("Комбинированное ранжирование")
